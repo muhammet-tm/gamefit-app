@@ -66,7 +66,10 @@ function registerHooks() {
  * `indexPath` is absolute. Each distinct path is its own module instance, so
  * two versions of the function can be loaded side by side.
  */
+const loaded = new Map();
 export async function loadHandler(indexPath) {
+  // Node caches the module, so a second import would not call Deno.serve again.
+  if (loaded.has(indexPath)) return loaded.get(indexPath);
   registerHooks();
   globalThis.__coachG ??= { state: null };
   let handler = null;
@@ -78,6 +81,7 @@ export async function loadHandler(indexPath) {
   if (typeof handler !== 'function') {
     throw new Error(`${indexPath} did not call Deno.serve on import`);
   }
+  loaded.set(indexPath, handler);
   return handler;
 }
 

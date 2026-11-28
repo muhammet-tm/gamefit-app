@@ -60,3 +60,11 @@ ios/App/build/
 # during the 2026-08-25 security pass.
 .obsidian/
 /gamefit-app/
+
+# Coach evaluation harness (eval/). The API key file, the downloaded dataset
+# sample and run outputs stay out of git. The results of a paid run are study
+# data: keep them with the paper, or add one chosen run on purpose with
+# `git add -f eval/results/<run-id>`.
+/eval/.env
+/eval/data/
+/eval/results/

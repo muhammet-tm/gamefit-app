@@ -48,6 +48,13 @@ jobs:
       - name: Unit tests
         run: npm run test:unit
 
+      # The coach evaluation harness (eval/). No API call is made and no key is
+      # needed: these check that the harness builds the same request bytes as
+      # the real coach-g handler, the adaptation rule's decision for every
+      # case, the parsers and string checks, and the run engine against a stub.
+      - name: Evaluation harness tests
+        run: npm run test:eval
+
       - name: Build
         run: npm run build
 
