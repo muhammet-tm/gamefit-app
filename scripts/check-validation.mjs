@@ -4,8 +4,8 @@
 // Usage: node scripts/check-validation.mjs [--list]
 //
 // validation.js is the layer that turns a bad form value into a sentence a
-// person can act on. Three screens depend on it (Profile, Train, Personal
-// Records) and all three read only what validate() returns: { ok, data } or
+// person can act on. Four screens depend on it (Profile, Train, Personal
+// Records, the Friends tab) and all four read only what validate() returns: { ok, data } or
 // { ok, message }. Nothing else in the app tests that contract, and it rests
 // on a library whose defaults can move underneath it:
 //
@@ -48,7 +48,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { inspect } from 'node:util';
 import {
-  profileSchema, prSchema, workoutDurationSchema, CHAT_MAX_LENGTH, validate,
+  profileSchema, prSchema, workoutDurationSchema, friendEmailSchema,
+  FRIEND_EMAIL_MAX_LENGTH, CHAT_MAX_LENGTH, validate,
 } from '../src/lib/validation.js';
 
 const LIST = process.argv.includes('--list');
@@ -274,11 +275,44 @@ const durationCases = [
   ['1e20 (beyond safe integers)', 1e20, fail(DURATION_MAX)],
 ];
 
+// ── Friend invite ──────────────────────────────────────────────────────────
+// The same rule invite_friend() applies in the database: trimmed, lowercased,
+// one @, a dot in the domain, no spaces, 254 characters at most.
+const EMAIL_EMPTY = "Enter your friend's email address";
+const EMAIL_LONG = 'That email address is too long';
+const EMAIL_INVALID = 'Enter a valid email address, like name@example.com';
+const EMAIL_254 = `${'a'.repeat(241)}@example.test`;
+const EMAIL_255 = `${'a'.repeat(242)}@example.test`;
+
+const friendEmailCases = [
+  ['a plain address', 'aisha@example.test', pass('aisha@example.test')],
+  ['trimmed and lowercased', '  Aisha.Khan+gym@Example.TEST ', pass('aisha.khan+gym@example.test')],
+  ['a subdomain', 'a@mail.example.test', pass('a@mail.example.test')],
+  ['the shortest shape', 'a@b.cd', pass('a@b.cd')],
+  ['254 characters', EMAIL_254, pass(EMAIL_254)],
+  ['255 characters', EMAIL_255, fail(EMAIL_LONG)],
+  ['empty string', '', fail(EMAIL_EMPTY)],
+  ['only spaces', '   ', fail(EMAIL_EMPTY)],
+  ['no @', 'aisha.example.test', fail(EMAIL_INVALID)],
+  ['nothing before the @', '@example.test', fail(EMAIL_INVALID)],
+  ['nothing after the @', 'aisha@', fail(EMAIL_INVALID)],
+  ['no dot in the domain', 'aisha@example', fail(EMAIL_INVALID)],
+  ['a one-letter ending', 'aisha@example.t', fail(EMAIL_INVALID)],
+  ['two @ signs', 'aisha@@example.test', fail(EMAIL_INVALID)],
+  ['a space inside', 'aisha khan@example.test', fail(EMAIL_INVALID)],
+  ['two addresses', 'a@example.test, b@example.test', fail(EMAIL_INVALID)],
+  ['null', null, fail(EMAIL_INVALID)],
+  ['undefined', undefined, fail(EMAIL_INVALID)],
+  ['a number', 42, fail(EMAIL_INVALID)],
+  ['an object', {}, fail(EMAIL_INVALID)],
+];
+
 // ── Run ────────────────────────────────────────────────────────────────────
 const groups = [
   ['profileSchema', profileSchema, profileCases],
   ['prSchema', prSchema, prCases],
   ['workoutDurationSchema', workoutDurationSchema, durationCases],
+  ['friendEmailSchema', friendEmailSchema, friendEmailCases],
 ];
 
 // Long enough to print every message in full; only the padded 50 and 60
@@ -313,6 +347,11 @@ for (const [name, schema, cases] of groups) {
 }
 
 total += 1;
+if (FRIEND_EMAIL_MAX_LENGTH !== 254) {
+  mismatches.push({ name: 'FRIEND_EMAIL_MAX_LENGTH', label: 'value', input: undefined, expected: 254, actual: FRIEND_EMAIL_MAX_LENGTH });
+}
+
+total += 1;
 if (CHAT_MAX_LENGTH !== 500) {
   mismatches.push({ name: 'CHAT_MAX_LENGTH', label: 'value', input: undefined, expected: 500, actual: CHAT_MAX_LENGTH });
 }
@@ -334,5 +373,5 @@ for (const m of mismatches) {
   console.error(`      actual    ${show(m.actual)}`);
 }
 console.error('\nIf the change is intended, update the row in scripts/check-validation.mjs and say why in');
-console.error('the commit. A changed message or parsed value reaches Profile, Train and Personal Records.');
+console.error('the commit. A changed message or parsed value reaches Profile, Train, Personal Records and the Friends tab.');
 process.exit(1);

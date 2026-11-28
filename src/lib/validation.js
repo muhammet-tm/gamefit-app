@@ -48,6 +48,20 @@ export const workoutDurationSchema = z.coerce
   .min(1, 'Workouts must be at least 1 minute')
   .max(600, 'Workouts are capped at 600 minutes (10 hours) per session');
 
+// A friend's email address for an invite. invite_friend() in the database
+// checks the same three things again (it is the check that counts); this one
+// exists so the person sees a sentence. The address is trimmed and lowercased
+// because that is how the server stores and compares it.
+export const FRIEND_EMAIL_MAX_LENGTH = 254;
+const FRIEND_EMAIL_INVALID = 'Enter a valid email address, like name@example.com';
+export const friendEmailSchema = z
+  .string({ error: FRIEND_EMAIL_INVALID })
+  .trim()
+  .toLowerCase()
+  .min(1, "Enter your friend's email address")
+  .max(FRIEND_EMAIL_MAX_LENGTH, 'That email address is too long')
+  .regex(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, FRIEND_EMAIL_INVALID);
+
 export const CHAT_MAX_LENGTH = 500;
 
 /** Returns { ok, data } or { ok:false, message } with the first human message. */
