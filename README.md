@@ -189,8 +189,8 @@ Not done yet, and worth being straight about:
   not been reviewed by a lawyer.
 - QA has been automated (Playwright plus direct API tests) but the app has not
   had a full pass on physical devices.
-- The marketplace screen is a placeholder and the friends leaderboard is not
-  built.
+- The marketplace screen is a placeholder. The friends leaderboard has no
+  block list and sends no notification when an invite arrives.
 
 `CLAUDE.md` carries the current engineering context and the reasoning behind the
 decisions above.
