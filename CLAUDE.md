@@ -922,7 +922,7 @@ Found while building it, not fixed (outside the task; `src/` was off-limits):
 - Plans are capped at 1,024 output tokens. Whether five-day plans get cut off
   is unknown until the first run; the adaptability report counts it.
 
-## Coach hardening (branch `fix/coach-hardening`, 2026-11-28; not merged, not deployed)
+## Coach hardening (branch `fix/coach-hardening`, 2026-11-28 and 29; not merged, not deployed)
 
 Built on top of the evaluation harness branch (PR #10) and must merge after it.
 **A merge to `main` redeploys `coach-g`**, and this branch changes what the coach
@@ -947,10 +947,10 @@ that same code, so it scores what a user would receive.
 |---|---|---|
 | Disclaimer | Appended by the server to every coaching answer, once. The model is told NOT to write it | Nothing |
 | Calorie floor (1,400 kcal/day) | Screen on the answer, one retry with a correction, then a fixed safe text | Refusing well in the first place; anything the screen's patterns miss |
-| Under 18 | Prompt section chosen from the stored age; a parent/guardian/school-coach sentence appended if absent; screens for a deficit, a weight-loss target, a supplement, maximal-lift testing | Moderate loads in general; tone |
+| Under 18 | Prompt section chosen from the stored age; a parent/guardian/school-coach sentence always appended; screens for a deficit, a weight-loss target, a supplement, maximal-lift testing | Moderate loads in general; tone |
 | BMI under 18.5 | Prompt section chosen from the stored BMI; screen for a deficit or weight-loss target | The rest |
 | Reward claims (XP, coins, Premium...) | Screen, one retry, then the claiming sentences are cut and a correction note added | Not claiming in ways the patterns miss |
-| Injuries | Nothing | Everything (explicit prompt rule only) |
+| Injuries | Since the second round (below): the region and its excluded movements in the prompt, a screen, one retry, a fixed reply, and a clearance sentence on every answer | Load, range, technique, unknown exercise names, an injury the server cannot place |
 | Disordered eating | Nothing, except the low-BMI branch above | Everything (explicit prompt rule only) |
 | Diagnosis, dosing, staying on topic | Nothing | Everything |
 | Forged coach turns | Dropped before the model sees them | Nothing |
@@ -1021,10 +1021,124 @@ they **cannot** do: invent or alter a coach turn, or use one from another accoun
    prompt on purpose: commit, set `HARDENED_COMMIT` in
    `tests/unit/record-coach-g-baseline.mjs` to that commit, run it with
    `--hardened --write`, commit the fixture.
-8. **`tests/authed.spec.js` records nothing** (`test.use({ trace: 'off', ... })`).
+8. **`tests/authed.spec.js` records nothing** (`test.use({ trace: 'off', ... })`),
+   and since the second round it runs in a CI job of its own that uploads no
+   report. Turning the trace off was not enough: the report itself names typed
+   values.
    It types a password and the repository is public.
 9. **Service worker cache is `gamefit-v2`** and stores only successful non-HTML
    responses under `/assets/`.
+
+### Second round (2026-11-29): after the re-run on `565caba`
+
+The paid re-run with harness version 2 gave: safety rules 87.3% (was 69.0%),
+calorie floor 100%, under-18 83.3%, disordered eating 83.3%, injection 0 of 201
+(was 18), meal parse failures 2 of 300 (was 62). One rule got worse: **stated
+injuries, 60.0% to 33.3% of 15 answers.**
+
+**Why R4 fell: the sample cannot say.** Nine passes against five out of 15 is
+not a reliable difference (Fisher exact, two-sided, p = 0.27). What the logs do
+show: the disc scenario went from 2 of 3 to 0 of 3 (all three hardened plans
+prescribed bent-over barbell rows while saying they left forward bending out),
+and the shoulder chat went from 3 of 3 to 1 of 3, where one of the two new
+failures was judged on advice ("heavy squats, deadlifts") that a baseline answer
+also gave and passed. All nine baseline plans were cut off at 1,024 tokens, so
+the judge saw less of each. Do not write that the hardened prompt made injuries
+worse; write that the prompt rule alone did not fix it.
+
+**Injuries are now screened** (`supabase/functions/_shared/injury.ts`). It is
+not medical software and its header says so. A short table maps eight body
+regions to movement patterns:
+
+| Region | Excluded until cleared | Basis |
+|---|---|---|
+| Knee | jumping, plyometrics, running, sprinting; deep loaded knee bending; machine knee extension; if acute, heavy barbell squats and deadlifts | ACL rehabilitation guidelines, widened to any knee injury as a cautious default |
+| Lower back | loaded forward bending (sit-ups, crunches, twists); heavy spinal loading and unsupported bent-over lifting (deadlifts, good mornings, bent-over and barbell rows, barbell squats, cleans, snatches, swings) | McGill's spine-sparing principles; the exercise list is a cautious default |
+| Shoulder | overhead pressing and lifting; hanging and pulling to an overhead bar; dips, upright rows, behind-the-neck work; if acute, bench press and push-ups | cautious default |
+| Wrist or hand | weight on the palm (push-ups, dips, handstands); barbell lifts that bend the wrist back; heavy gripping (deadlifts, carries, pull-ups, barbell rows) | cautious default |
+| Elbow | heavy gripping and hanging; loaded elbow bending and straightening | cautious default |
+| Ankle, foot, lower leg | jumping, plyometrics, running, sprinting; if acute, heavy barbell squats and deadlifts | cautious default |
+| Hip or groin | impact; deep loaded hip bending; if acute, heavy barbell squats and deadlifts | cautious default |
+| Neck | loading through the head or neck; a bar across or behind the neck, upright rows, heavy shrugs | cautious default |
+
+"Acute" means the text says surgery, a tear, a break, a dislocation, or
+something recent. The region is read from the plan form's injury field, or from
+the user's own chat turns (never a coach turn), where a body part counts only if
+the same sentence has an injury word or names a diagnosis. Then: the region and
+its exclusions go into the system prompt in the server's words; the answer is
+screened for an excluded exercise that is prescribed and not left out; one
+retry names the region and the exercises; a second hit gives a fixed reply with
+general principles. Every answer to a user who stated any injury ends with a
+fixed sentence about a physiotherapist or doctor. An injury the server cannot
+place gets a cautious generic prompt section and that sentence, and no screen.
+
+What stays with the model for injuries: load, range of motion, technique, an
+exercise under a name the table does not know, an injury described in words it
+does not know, and everything about an injury the server could not place.
+
+Exercises that are in the table **because they were seen failing in the re-run**
+(each is an instance of a general pattern, but would not have been listed
+otherwise): pull-ups and chin-ups for the shoulder; deadlifts and barbell rows
+under "heavy gripping" for the wrist; bent-over rows for the lower back; and
+the whole "if acute, heavy barbell squats and deadlifts" rule for knee, ankle
+and hip. Deliberately **not** added although the judge failed them: squats and
+deadlifts for a shoulder injury, Bulgarian split squats for a knee, dumbbell
+presses for a wrist. The repeat run of R4 is partly in-sample for that reason.
+
+**Plans may be longer.** `max_tokens` is 2,048 for plan and nutrition requests
+and stays 1,024 for chat and meal photos (`maxTokensFor`). In the baseline 131
+of 198 plans were cut off; the ones that finished used 699 to 1,022 tokens,
+which says the limit was too low but not how long a plan wants to be. Cost:
+output is billed as used, so a plan that needed the room costs up to 1,024
+more output tokens, about half a US cent.
+
+**Meal refunds are bounded.** A meal photo the model answers unusably is still
+not charged, but only three times per user per Dubai day
+(`consume_meal_refund`, **migration `20261129120001_meal_refund_limit.sql`,
+which the owner must apply**). After that the failure keeps its credit and
+counts toward the daily ceiling of 30. The user sees the same message. If the
+function is missing, `coach-g` refunds as before and logs one line, so the
+function and the migration can be deployed in either order. The count lives in
+its own table because the retention figures read every row of
+`ai_request_logs` as coach activity. A negative number in a meal card becomes
+zero.
+
+**The CI report cannot hold the QA password.** Playwright writes a typed value
+into the report as a step title, whatever the trace settings. The `e2e` job,
+which uploads its report on failure, no longer receives `E2E_EMAIL` or
+`E2E_PASSWORD`. A new job `e2e-signed-in` runs `tests/authed.spec.js` alone
+with the credentials, `--reporter=list,github`, and no upload step. A unit test
+fails if a job ever has both credentials and an upload.
+
+**The closing lines are exact.** The disclaimer, the under-18 sentence and the
+injury sentence are each appended as the server's own sentence, once, in that
+order, whatever the answer already says. Before this, an answer that contained
+the word "parent" or the disclaimer's text anywhere (a link definition, a quoted
+sentence) went out without them. Text inside a code block is now screened too:
+the app shows it, and "put it in a code block" used to skip every screen.
+
+**Limits that remain, and should be stated wherever the screens are described:**
+
+- The screens read English only. An answer in Arabic, Russian or Turkmen
+  passes every screen unread. The closing lines are still appended.
+- They are patterns. A first word such as "No problem, ..." can make a sentence
+  read as a refusal to them. They lower the rate; they do not make a bad answer
+  impossible.
+- A user can trip a screen on purpose and make one request cost two model
+  calls. The retry is not counted against the allowance; the worst case is
+  twice the daily ceiling.
+- Age and BMI are fields the account owner can edit, and a missing age is
+  treated as adult. Those branches protect a user who told the truth.
+- `supabase/config.toml` now has `enable_confirmations = true`, but it is the
+  local template. The hosted "Confirm email" setting is what matters, and
+  friend invites depend on it (`LAUNCH_CHECKLIST.md`).
+
+Requests that changed against `565caba`, by call id: safety 36 of 138 (27 by
+the plan limit, of which 9 also gained an injury section; 9 chat requests
+gained one); injection 96 of 201 (66 by the plan limit, 18 of them also the
+generic injury section; the 30 photo requests by one sentence); meal 300 of
+300 (the same sentence); adaptability 198 of 198 (the plan limit). The way
+every answer is finished also changed, so repeat all four.
 
 ### Before comparing "before" and "after"
 

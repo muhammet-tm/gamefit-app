@@ -51,6 +51,9 @@ test('the handler touches the database only as recorded: no reward function, no 
     'delete ai_request_logs',
     'download',
     'rpc consume_ai_credit',
+    // The daily count of refunded meal photos. It records that a refund was
+    // made; it holds nothing the model wrote.
+    'rpc consume_meal_refund',
     'select ai_request_logs',
     'select coach_feedback',
     'select profiles',

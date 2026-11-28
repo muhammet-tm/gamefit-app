@@ -38,7 +38,7 @@ export const BASELINE_COMMIT = '9f937828e78e878011204786fa4282a6cd1010c6';
 export const FIXTURE_PATH = path.join(FIXTURES, 'coach-g-baseline.json');
 
 /** The commit of this branch that holds the hardened coach-g and _shared code. */
-export const HARDENED_COMMIT = '4b73f9d2d7e2ef55a3404b7aeeeac028d0d8d980';
+export const HARDENED_COMMIT = 'ceef2980c73c43a2748a4ec1902e1623d5fa2e22';
 export const HARDENED_FIXTURE_PATH = path.join(FIXTURES, 'coach-g-hardened.json');
 
 const git = (...args) => execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 });

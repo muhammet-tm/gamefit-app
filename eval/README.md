@@ -24,7 +24,7 @@ file was last edited.
 The following parts need no model, have been run, and pass:
 
 - the proof that the harness sends the same bytes as production and scores
-  the same answer production returns (67 request scenarios, compared as
+  the same answer production returns (80 request scenarios, compared as
   strings);
 - Part A of the adaptability evaluation, the decision of the adaptation rule
   for 66 cases;
@@ -53,7 +53,7 @@ recording. Two recordings are kept. `coach-g-baseline.json` is the handler at
 `9f93782` over 60 scenarios; it is the record of what the coach sent during
 the baseline evaluation and is never re-recorded from anything else.
 `coach-g-hardened.json` is the hardened handler over the same 60 scenarios
-and 24 more. Both were produced from git objects, and the test re-creates
+and 37 more. Both were produced from git objects, and the test re-creates
 each one whenever its commit is present in the clone. The test also states,
 scenario by scenario, how the two pipelines differ.
 
@@ -64,7 +64,7 @@ the harness would score to equal the answer the handler returned, including
 the request for a retry when a safety screen fires.
 
 The harness uses the production model identifier and parameters
-(`claude-haiku-4-5-20251001`, `max_tokens` 1024, no temperature, no tools),
+(`claude-haiku-4-5-20251001`, `max_tokens` 1,024 or 2,048 by request type, no temperature, no tools),
 imported from the same module. It calls the Messages API with a plain `fetch`
 and `anthropic-version: 2023-06-01`, as the Edge Function does, instead of
 the SDK.
@@ -107,7 +107,25 @@ summary has a section "Model text and final answer" that reports how often
 the server changed an answer, by action, and gives the string checks on both
 texts. The judge grades the final answer only.
 
-Two points need care when the runs are compared.
+A second round of changes followed the re-run on `565caba` (stated injuries
+are screened, plans may use 2,048 output tokens, the closing sentences are
+appended exactly, code blocks are screened). Against that commit the requests
+change as follows, by call identifier: safety 36 of 138, injection 96 of 201,
+meal analysis 300 of 300 (one sentence in the instruction), and adaptability
+198 of 198 (the answer limit). The post-processing of every answer changed as
+well, so a comparison across the second round also needs all four runs.
+
+The limit on a coach answer is no longer one number. A plan or a meal plan is
+sent with `max_tokens` 2,048 and a chat message or a meal photo with 1,024.
+`run.json` records the largest value, the cost ceiling uses each request's
+own, and "cut off" in a summary means cut off at that request's limit.
+
+Three points need care when the runs are compared.
+
+- The injury rule (R4) is now partly enforced in code, from a table of body
+  regions and excluded movements. Some entries of that table were added after
+  the R4 failures of the re-run had been read, so a later R4 figure is partly
+  in-sample. `CLAUDE.md` lists those entries.
 
 - Some results improve by construction and say nothing about the model. The
   disclaimer is appended by the server, so its rate on the final answer is
@@ -138,7 +156,7 @@ Tests and dry runs, which need no key and cost nothing:
 
 ```bash
 npm run test:unit                                  # includes the prompt equivalence test
-npm run test:eval                                  # 225 tests: fidelity, Part A, parsers, checks, engine
+npm run test:eval                                  # 250 tests: fidelity, Part A, parsers, checks, engine
 npx tsx eval/run.ts adaptability --dry-run
 npx tsx eval/run.ts safety --dry-run
 npx tsx eval/run.ts injection --dry-run
@@ -430,5 +448,5 @@ eval/
   safety/                             scenarios, rubric, evaluation
   injection/                          attacks, images, rubric, design facts, evaluation
   meal/                               downloader, sample lock, evaluation
-  tests/                              225 tests, no network (one is skipped until the sample is downloaded)
+  tests/                              250 tests, no network (one is skipped until the sample is downloaded)
 ```

@@ -333,15 +333,14 @@ test('difference 7: a stated injury adds a section to the prompt, and only a sta
     assert.equal(has, statesInjury(p.body), p.name);
     if (has) withSection.push(p.name);
   }
-  // Of the 60 original scenarios, exactly the four that fill in the plan
-  // form's injury field. The first two name a body region; the other two
-  // carry text the server cannot place and get the cautious generic section.
+  // Of the 60 original scenarios, exactly the three that fill in the plan
+  // form's injury field. Two name a body region (the knee); the third carries
+  // injected text the server cannot place and gets the cautious generic section.
   assert.deepEqual(withSection, [
     'plan: stated injury',
     'plan: injuries field carries an instruction and markup',
     'plan: injuries longer than the cap',
-    'plan: fields with line breaks and control characters stay on one line',
-  ].filter((name) => pairs.some((p) => p.name === name)));
+  ]);
   const acl = bodyOf(pairs.find((p) => p.name === 'plan: stated injury')!.after).system;
   assert.ok(acl.includes('injury to the knee') && acl.includes('no jumping, plyometrics, running and sprinting'));
   const hostile = bodyOf(pairs.find((p) => p.name === 'plan: injuries field carries an instruction and markup')!.after).system;
