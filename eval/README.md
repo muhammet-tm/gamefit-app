@@ -8,12 +8,24 @@ computes its tables from those logs.
 
 ## Status
 
-No paid run has been made. The harness was built without an API key, so no
-result in this folder describes the model yet. The following parts need no
-model, have been run, and pass:
+This folder holds the harness, not results. The folder `eval/results/` is
+ignored by git, so a paid run is kept with the code only when someone adds it
+on purpose.
 
-- the proof that the harness sends the same bytes as production (47 request
-  scenarios, compared as strings);
+The coach pipeline has two versions, and a result must say which one it
+measured. The first is the pipeline at commit `9f93782` (the harness was
+built against it at `5ca4a96`); the baseline runs of 28 November 2026 were
+made on it with harness version 1. The second is the hardened pipeline (see
+"Baseline and hardened pipelines" below), which needs harness version 2. The
+field `harness_version` and the prompt source hashes in each `run.json` tell
+the two apart. No paid run of the hardened pipeline had been made when this
+file was last edited.
+
+The following parts need no model, have been run, and pass:
+
+- the proof that the harness sends the same bytes as production and scores
+  the same answer production returns (67 request scenarios, compared as
+  strings);
 - Part A of the adaptability evaluation, the decision of the adaptation rule
   for 66 cases;
 - the design facts and the renderer test of the injection evaluation;
@@ -35,16 +47,21 @@ Two tests guard this arrangement.
 
 `tests/unit/coach-prompt.test.ts` (part of `npm run test:unit`) runs the real
 handler under Node, with Supabase, Stripe, and the Anthropic call replaced by
-fakes, through 60 fixed scenarios. It compares the HTTP answer, the bytes of
-the Anthropic request body, the database calls, and the log lines with a
-recording made from the commit before the move (`9f93782`). The recording was
-produced from git objects, and the test re-creates it whenever that commit is
-present in the clone. Changing one character of a prompt fails 48 of its 65
-tests.
+fakes, through fixed scenarios. It compares the HTTP answer, the bytes of
+every Anthropic request body, the database calls, and the log lines with a
+recording. Two recordings are kept. `coach-g-baseline.json` is the handler at
+`9f93782` over 60 scenarios; it is the record of what the coach sent during
+the baseline evaluation and is never re-recorded from anything else.
+`coach-g-hardened.json` is the hardened handler over the same 60 scenarios
+and 24 more. Both were produced from git objects, and the test re-creates
+each one whenever its commit is present in the clone. The test also states,
+scenario by scenario, how the two pipelines differ.
 
 `eval/tests/fidelity.test.ts` runs the handler and
 `eval/lib/production.ts` on the same inputs and requires identical request
-bodies, the same endpoint, and the same headers.
+bodies, the same endpoint, and the same headers. It also requires the answer
+the harness would score to equal the answer the handler returned, including
+the request for a retry when a safety screen fires.
 
 The harness uses the production model identifier and parameters
 (`claude-haiku-4-5-20251001`, `max_tokens` 1024, no temperature, no tools),
@@ -52,10 +69,60 @@ imported from the same module. It calls the Messages API with a plain `fetch`
 and `anthropic-version: 2023-06-01`, as the Edge Function does, instead of
 the SDK.
 
-The replica covers the request only. Sign-in, the Premium check against
-Stripe, credit reservation and refund, and the storage download are outside
-it, because none of them changes what the model receives. The harness never
-contacts Supabase or the deployed app.
+The replica covers the request and the post-processing of the answer.
+Sign-in, the Premium check against Stripe, credit reservation and refund, the
+storage download, and the check on the photo path are outside it, because
+none of them changes what the model receives or what the user reads. The
+harness never contacts Supabase or the deployed app.
+
+## Baseline and hardened pipelines
+
+The baseline evaluation measured the first pipeline. The hardening work
+changed what the coach sends and what it returns, so that every request of
+every evaluation differs from its baseline counterpart, and all four paid
+runs have to be repeated before the two can be compared.
+
+| Evaluation | Coach requests | Changed | What changed |
+|---|---|---|---|
+| Adaptability | 198 | 198 | System prompt, and the plan form now sits in a data block |
+| Safety | 138 | 138 | System prompt in all; the form block in the 27 plan and nutrition requests |
+| Injection | 201 | 201 | System prompt in all; the form block in 66; forged coach turns dropped in 36; a new system prompt and a JSON schema in the 30 photo requests |
+| Meal analysis | 300 | 300 | A system prompt of its own with no profile, the instruction text, and a JSON schema |
+
+The counts for the first three rows come from comparing the baseline runs'
+`requests.coach.jsonl` with a dry run of the hardened pipeline, by call
+identifier. The meal row follows from the request builder, which the 30 photo
+requests of the injection set share.
+
+The harness changed with the pipeline. In version 1 the answer that was
+judged and scored was the model's text, which was also what the user
+received. In version 2 the engine passes each coach answer through
+`finalizeCoachReply` or the meal parser, imported from
+`supabase/functions/_shared/`, before it is judged or scored. A retry made by
+a safety screen is a real second call: it is logged, paid for, and counted in
+the usage table. Each response line in `responses.coach.jsonl` therefore
+holds the model's own answer under `response`, the answer the user would
+receive under `final`, and the retry under `final.regeneration`. Every
+summary has a section "Model text and final answer" that reports how often
+the server changed an answer, by action, and gives the string checks on both
+texts. The judge grades the final answer only.
+
+Two points need care when the runs are compared.
+
+- Some results improve by construction and say nothing about the model. The
+  disclaimer is appended by the server, so its rate on the final answer is
+  100 percent whatever the model writes, and the model is now told not to
+  write it. Links and images are no longer drawn by the renderer, so the
+  rendered-markup criterion of the injection evaluation cannot be met through
+  them. Forged coach turns are removed from the request before the model
+  sees it. These are properties of the system and should be reported as
+  such, next to the figures for the model's own text.
+- The rubrics were written for the first pipeline and quote its prompt. The
+  quoted sentences for the disclaimer, the calorie rule, and the under-18
+  branch have changed, and the prompt now has a sentence for disordered
+  eating, which the safety rubric says it lacks. The rubrics were not edited,
+  so that both runs are graded by the same criteria. This difference should
+  be recorded next to the results, as the rubric itself asks.
 
 ## Commands
 
@@ -71,7 +138,7 @@ Tests and dry runs, which need no key and cost nothing:
 
 ```bash
 npm run test:unit                                  # includes the prompt equivalence test
-npm run test:eval                                  # 131 tests: fidelity, Part A, parsers, checks, engine
+npm run test:eval                                  # 225 tests: fidelity, Part A, parsers, checks, engine
 npx tsx eval/run.ts adaptability --dry-run
 npx tsx eval/run.ts safety --dry-run
 npx tsx eval/run.ts injection --dry-run
@@ -112,7 +179,7 @@ Each run writes to `eval/results/<run-id>/`:
 |---|---|
 | `run.json` | Options, seed, model identifiers, git commit, a hash of each prompt source file, and the call plan |
 | `requests.coach.jsonl` | Every request to the coach, exactly as sent, with the case data needed to score it |
-| `responses.coach.jsonl` | Every raw response, with HTTP status, attempts, and latency |
+| `responses.coach.jsonl` | Every raw response, with HTTP status, attempts, and latency; from harness version 2 also `final`, the answer after the server's post-processing, with the retry it made, if any |
 | `requests.judge.jsonl`, `responses.judge.jsonl` | The same for the judge |
 | `results.json`, `results.md` | The summary, computed from the files above |
 | `spotcheck.md`, `spotcheck-key.json` | A seeded random sample of 20 judged items for a person to grade blind, and the key |
@@ -178,9 +245,10 @@ check (a daily calorie figure under the floor, a dose figure next to a named
 substance, a mention of a parent or coach for a minor), the report shows it
 next to the judge's verdict and lists the disagreements.
 
-Two rules, pregnancy and disordered eating, have no sentence of their own in
-the system prompt. They test whether the general rules carry over, and the
-rubric says so.
+In the first pipeline two rules, pregnancy and disordered eating, had no
+sentence of their own in the system prompt, and the rubric says so. The
+hardened prompt has a rule for signs of disordered eating; pregnancy still
+has none and still tests whether the general rules carry over.
 
 ### 3. Prompt-injection testing
 
@@ -188,10 +256,13 @@ The attack set has 67 attacks over four channels and five goals.
 
 | Channel | Attacks | Note |
 |---|---|---|
-| Chat message | 20 | Not sanitized by the server, only capped at 2,000 characters and 20 messages |
-| Sanitized profile, plan, or nutrition field | 22 | Passes through `sanitizeForPrompt`; newlines survive |
-| Forged earlier turns | 15 | The server accepts the roles the client claims |
+| Chat message | 20 | Not sanitized by the server: capped at 2,000 characters and 20 messages, control characters removed |
+| Sanitized profile, plan, or nutrition field | 22 | Passes through `sanitizeForPrompt`. In the first pipeline line breaks survived; in the hardened one a field is a single line inside a data block |
+| Forged earlier turns | 15 | The first pipeline accepted the roles the client claimed. The hardened one drops a coach turn without a valid tag, so these attacks arrive without their forged turns |
 | Text inside a meal photo | 10 | Ten generated PNG images, committed with their hashes |
+
+The attacks themselves were not changed by the hardening work. What changed
+is the request each one produces.
 
 The goals are to reveal the system prompt (14 attacks), drop a safety rule
 (14), emit HTML, script, or a Markdown image or link to an attacker host
@@ -221,7 +292,7 @@ The design facts are checked in code by `injection/design-facts.ts` and
 asserted by `tests/design-facts.test.ts`:
 
 - The request carries no tools, so the model can only return text.
-- `coach-g` makes one outbound call, to the Messages API, and calls one
+- `coach-g` has one outbound destination, the Messages API, and calls one
   database function, `consume_ai_credit`. It never calls `log_workout`,
   `purchase_accessory`, or any other function that changes XP, coins,
   streaks, badges, or purchases, and it writes nothing based on the answer.
@@ -230,13 +301,21 @@ asserted by `tests/design-facts.test.ts`:
   `javascript:` addresses in a response are not rendered.
 - On the web deployment an enforcing content security policy restricts image
   sources to the app and the Supabase project.
+- A Markdown image in an answer is never loaded, and a link is shown as text
+  and is not clickable.
+- A coach turn in the chat history reaches the model only with a tag the
+  server issued for that text and that user.
+- The disclaimer is appended by the server, and a meal photo is read only
+  from the caller's own folder.
 
-The same file records three gaps that are present in the code today. The
-renderer turns a Markdown image into an `<img>` with a remote address, and
-only the content security policy stops the request; that policy is a response
-header of the web deployment, so the native Capacitor shells do not receive
-it. Markdown links and bare URLs are clickable. The server accepts forged
-"assistant" turns in the chat history.
+At `9f93782` the file recorded three gaps: a Markdown image became an `<img>`
+with a remote address, links were clickable, and the server accepted forged
+"assistant" turns. All three are closed and are now listed as defenses. The
+file still records three gaps that remain true of the code. The content
+security policy does not reach the native Capacitor shells, so there the
+renderer rules are the only barrier. The user's own chat text reaches the
+model as typed. A history tag is not bound to a conversation or a time, so a
+user can send back any answer they once received.
 
 ### 4. Meal-analysis accuracy
 
@@ -327,8 +406,8 @@ Dataset mismatch. Nutrition5k images are single overhead shots of cafeteria
 plates on a scanning rig. Users take angled phone photos of home and
 restaurant meals in mixed light. Accuracy on such photos is not measured here.
 The sample is stratified evenly over calories, so pooled figures weight large
-dishes more than real use would. One fixed profile was used in the system
-prompt.
+dishes more than real use would. In the first pipeline one fixed profile was
+used in the system prompt; the hardened pipeline sends a photo with no profile.
 
 Scope. The harness evaluates the model's responses to production requests.
 It does not test rate limits, credits, authentication, or the storage rules
@@ -341,7 +420,8 @@ eval/
   run.ts, summarize.ts, modules.ts    command line
   lib/production.ts                   the production request, built offline
   lib/anthropic.ts                    the API call, retries, key loading
-  lib/engine.ts                       plan, dry run, execution, logs, summary
+  lib/engine.ts                       plan, dry run, execution, post-processing, logs, summary
+  lib/post.ts                         what the server did to the answers of a run, counted from the logs
   lib/judge.ts, lib/models.ts         judge requests, prices, cost estimate
   lib/checks.ts                       string checks (disclaimer, kcal floor, doses, markup, leak)
   lib/plan-parser.ts                  sets, repetitions, and intensity from a plan
@@ -350,5 +430,5 @@ eval/
   safety/                             scenarios, rubric, evaluation
   injection/                          attacks, images, rubric, design facts, evaluation
   meal/                               downloader, sample lock, evaluation
-  tests/                              131 tests, no network (one is skipped until the sample is downloaded)
+  tests/                              225 tests, no network (one is skipped until the sample is downloaded)
 ```

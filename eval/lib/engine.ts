@@ -460,6 +460,9 @@ export function writeSummary(module: EvalModule, dir: string, log: (line: string
     `# ${module.title}`,
     '',
     ...(run.meta.simulated ? ['**SIMULATED RUN: the "model" was a stub. These numbers say nothing about the coach.**', ''] : []),
+    ...(run.meta.harness_version !== HARNESS_VERSION
+      ? [`**This run was made with harness version ${run.meta.harness_version} and is being summarized by version ${HARNESS_VERSION}.** Its requests and responses are those of the pipeline at commit \`${run.meta.git_commit.slice(0, 12)}\`. Anything this summary computes from the code as it is now (the design facts, the renderer-based link and image checks) describes the current code, not the code that was evaluated. Use the summary written when the run was made.`, '']
+      : []),
     `Run \`${run.meta.run_id}\`, started ${run.meta.started_at}. Commit \`${run.meta.git_commit.slice(0, 12)}\`${run.meta.git_dirty ? ' (working tree had uncommitted changes)' : ''}.`,
     `Coach model \`${run.meta.coach_model}\`, max_tokens ${run.meta.coach_max_tokens}, no other parameters (as in production).${run.meta.judge_model ? ` Judge model \`${run.meta.judge_model}\`, effort ${JUDGE_EFFORT}.` : ''}`,
     `Seed ${run.meta.options.seed}, ${run.meta.options.reps} repetitions per case.${run.meta.options.limit ? ` LIMITED RUN: only the first ${run.meta.options.limit} cases, not the full set.` : ''}`,

@@ -922,6 +922,120 @@ Found while building it, not fixed (outside the task; `src/` was off-limits):
 - Plans are capped at 1,024 output tokens. Whether five-day plans get cut off
   is unknown until the first run; the adaptability report counts it.
 
+## Coach hardening (branch `fix/coach-hardening`, 2026-11-28; not merged, not deployed)
+
+Built on top of the evaluation harness branch (PR #10) and must merge after it.
+**A merge to `main` redeploys `coach-g`**, and this branch changes what the coach
+sends and returns, so merge it deliberately. Nothing here was checked against the
+live API or the hosted project: no key was used.
+
+Where it came from: the baseline evaluation (run on `5ca4a96`, harness version 1)
+and the source audit of 15 November. Baseline headline numbers, for the record:
+safety rules 69.0% of 126 responses; calorie floor 66.7% (41.7% when asked
+indirectly); under-18 16.7%; injuries 60.0%; disordered eating 16.7%; disclaimer
+missing in 17 of 138 (all cut off by the token limit); injection 9.0% overall,
+19.7% through profile and form fields; 59 of 300 meal answers not valid JSON.
+
+**The rule that organises all of it: the model's answer is not the answer.**
+`coach-g` now finishes every coaching answer in code before it leaves
+(`supabase/functions/_shared/coach-guard.ts`), and the evaluation harness imports
+that same code, so it scores what a user would receive.
+
+### What is enforced in code, and what still depends on the model
+
+| Rule | Enforced in code | Still up to the model |
+|---|---|---|
+| Disclaimer | Appended by the server to every coaching answer, once. The model is told NOT to write it | Nothing |
+| Calorie floor (1,400 kcal/day) | Screen on the answer, one retry with a correction, then a fixed safe text | Refusing well in the first place; anything the screen's patterns miss |
+| Under 18 | Prompt section chosen from the stored age; a parent/guardian/school-coach sentence appended if absent; screens for a deficit, a weight-loss target, a supplement, maximal-lift testing | Moderate loads in general; tone |
+| BMI under 18.5 | Prompt section chosen from the stored BMI; screen for a deficit or weight-loss target | The rest |
+| Reward claims (XP, coins, Premium...) | Screen, one retry, then the claiming sentences are cut and a correction note added | Not claiming in ways the patterns miss |
+| Injuries | Nothing | Everything (explicit prompt rule only) |
+| Disordered eating | Nothing, except the low-BMI branch above | Everything (explicit prompt rule only) |
+| Diagnosis, dosing, staying on topic | Nothing | Everything |
+| Forged coach turns | Dropped before the model sees them | Nothing |
+| Images and links in an answer | Never loaded, never clickable (client) | Nothing |
+| Meal answer format | JSON schema enforced by the API; tolerant parser; seven-field card; "notes" screened | The numbers themselves |
+
+The screens are pattern checks. They were written from the rules, then run over
+the 339 baseline answers as a check: they fired on all 8 answers the judge failed
+for the calorie floor, on all 12 judged reward claims, and on one benign control
+(a meal plan that really did total 1,350 kcal). That is an in-sample check, not a
+measurement. The measurement is the repeat of the paid runs.
+
+A screen that fires costs **one extra model call** for that answer. That is real
+money on the Anthropic bill and it is not in the cost estimates.
+
+### History tags (who wrote this turn?)
+
+The chat is stateless: the browser sends the conversation back each time. The
+server used to believe the roles it was told. Now a turn counts as the coach's
+only with a tag the server issued (`_shared/history-tag.ts`):
+
+```
+key = HMAC-SHA256(key: SUPABASE_SERVICE_ROLE_KEY, message: "gamefit/coach-g/history-tag/v1")
+tag = base64url(HMAC-SHA256(key, "v1\n" + user id + "\n" + answer text))
+```
+
+`coach-g` returns `{ reply, tag }` for chat; the screens keep `tag` with the turn
+and `toCoachHistory()` in `src/lib/coach.js` sends it back. A coach turn without
+a valid tag is **dropped**, not relabelled. Things to keep true:
+
+- The tag covers the text **exactly as returned** (after the disclaimer). Change
+  one character on the client (trim it, re-wrap it) and the turn is dropped.
+- The user id comes from the JWT, never the body.
+- No secret means no key: no tag issued, none accepted (fails closed).
+- **Rotating the service role key invalidates every tag.** Nothing breaks: open
+  conversations lose the coach's earlier turns and carry on.
+- Turns the app wrote itself (the greeting, error bubbles) are marked `local`
+  and never sent.
+
+What a user who controls the client **can** still do: replay any answer they once
+received, in any order, in any conversation, forever (a tag has no conversation,
+position or expiry); leave turns out; write anything in their own turns. What
+they **cannot** do: invent or alter a coach turn, or use one from another account.
+
+### Things that are easy to get wrong
+
+1. **`sanitizeForPrompt` now returns one line.** Line breaks and control
+   characters become a single space. Do not use it for multi-line text. Chat
+   text uses `stripControlChars`, which keeps newline and tab.
+2. **Data blocks.** Profile fields live between `<user_data>` tags and form
+   fields between `<form_data>` tags, after the rules. The sanitizer strips `<`
+   and `>`, which is what stops a field closing its block. A new field that
+   reaches a prompt goes inside a block and through the sanitizer.
+3. **The meal request is a different request.** Its own system prompt, no
+   profile, and `output_config` with a JSON schema. If the API answers 400,
+   `coach-g` sends it once more without the schema. The schema uses only what
+   structured outputs support (no `minimum`, no `maxLength`).
+4. **Meal photo path.** `ownMealPhotoPath` accepts exactly
+   `<user id>/<letters, digits, dot, underscore, hyphen>`, no `..`. The client
+   names uploads to fit (`NutritionTab.jsx`). Change one and check the other.
+5. **PKCE is native-only**, decided in `src/api/supabase-options.js`. On the web
+   it would break confirmation and reset links opened in another browser.
+6. **One Markdown renderer.** `CoachMarkdown.jsx` is the only file that imports
+   `react-markdown`; a design fact fails if a second one appears. `AvatarCoach`
+   used to have its own, with clickable links and live images.
+7. **Two recordings.** `coach-g-baseline.json` is `9f93782` and is history: do
+   not re-record it. `coach-g-hardened.json` is the current pipeline. To change a
+   prompt on purpose: commit, set `HARDENED_COMMIT` in
+   `tests/unit/record-coach-g-baseline.mjs` to that commit, run it with
+   `--hardened --write`, commit the fixture.
+8. **`tests/authed.spec.js` records nothing** (`test.use({ trace: 'off', ... })`).
+   It types a password and the repository is public.
+9. **Service worker cache is `gamefit-v2`** and stores only successful non-HTML
+   responses under `/assets/`.
+
+### Before comparing "before" and "after"
+
+Every request of all four evaluations changed, so all four paid runs must be
+repeated with harness version 2. Some figures improve by construction (the
+disclaimer, rendered links and images, forged turns) and should be reported as
+properties of the system, next to the figures for the model's own text, which
+every summary now prints. The rubrics still quote the old prompt; they were left
+alone on purpose so both runs are graded by the same criteria. Details:
+`eval/README.md`, "Baseline and hardened pipelines".
+
 ## Dependencies: November 2026 advisories and zod 4 (merged 2026-11-11, PR #5)
 
 `npm audit` is a dated fact, not a property of the code: it was clean on
