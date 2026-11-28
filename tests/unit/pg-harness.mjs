@@ -39,7 +39,11 @@ const SUPABASE_SHIM = `
   create table auth.users (
     id uuid primary key,
     email text,
-    raw_user_meta_data jsonb not null default '{}'::jsonb
+    raw_user_meta_data jsonb not null default '{}'::jsonb,
+    -- Read by invite_friend(): only an account that has confirmed its email
+    -- can receive an invite. Supabase leaves this NULL until confirmation.
+    email_confirmed_at timestamptz default now(),
+    created_at timestamptz not null default now()
   );
   create function auth.uid() returns uuid language sql stable as $$
     select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
