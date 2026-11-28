@@ -29,7 +29,8 @@ import {
   BASELINE_COMMIT, FIXTURE_PATH, HARDENED_COMMIT, HARDENED_FIXTURE_PATH,
   baselineAvailable, hardenedAvailable, recordBaseline, recordHardened, serialise,
 } from './record-coach-g-baseline.mjs';
-import { DISCLAIMER, MINOR_ADULT_LINE } from '../../supabase/functions/_shared/coach-guard.ts';
+import { DISCLAIMER, INJURY_CLEARANCE_LINE, MINOR_ADULT_LINE } from '../../supabase/functions/_shared/coach-guard.ts';
+import { injuryFor } from '../../supabase/functions/_shared/coach-prompt.ts';
 
 // Line endings are normalised because git may check the file out with CRLF on
 // Windows. Prompt newlines are JSON escapes inside strings, so this cannot hide
@@ -114,9 +115,12 @@ test('coach-g in the working tree behaves exactly as the hardened recording', as
 
 // --------------------------- what changed between the two pipelines, and why
 
-const pairs: Array<{ name: string; before: Recorded; after: Recorded }> = SCENARIOS.map((s: { name: string }, i: number) => ({
-  name: s.name, before: baseline.scenarios[i], after: hardened.scenarios[i],
+// deno-lint-ignore no-explicit-any
+const pairs: Array<{ name: string; before: Recorded; after: Recorded; body: any }> = SCENARIOS.map((s: { name: string; body?: unknown }, i: number) => ({
+  name: s.name, before: baseline.scenarios[i], after: hardened.scenarios[i], body: s.body ?? {},
 }));
+// deno-lint-ignore no-explicit-any
+const statesInjury = (body: any) => { const i = injuryFor(body); return i.regions.length > 0 || i.unrecognised; };
 const reachedModel = pairs.filter((p) => p.before.anthropic.length > 0);
 const answered = reachedModel.filter((p) => p.before.status === 200);
 
@@ -127,23 +131,36 @@ test('difference 0: what did not change at all', () => {
   assert.equal(refused.length, 13);
   for (const p of refused) assert.deepEqual(p.after, p.before, p.name);
 
-  // For all 60: the same HTTP status, the same database calls in the same
-  // order, the same log lines, and the same number of model calls. The
-  // hardening added no table, no write and no log line to an ordinary request.
+  // For all 60: the same HTTP status, the same log lines, the same number of
+  // model calls, and the same database calls in the same order, with one
+  // exception: a meal answer the server cannot use now asks the database
+  // whether today's refunds are used up before it refunds (item 14).
   for (const p of pairs) {
     assert.equal(p.after.status, p.before.status, p.name);
-    assert.deepEqual(p.after.trace, p.before.trace, p.name);
     assert.deepEqual(p.after.logs, p.before.logs, p.name);
     assert.equal(p.after.anthropic.length, p.before.anthropic.length, p.name);
+    if (p.name === 'meal: answer is not JSON') {
+      const counter = ['rpc', 'consume_meal_refund', { p_user_id: 'user-0002', p_limit: 3 }];
+      assert.deepEqual(p.after.trace.filter((entry) => JSON.stringify(entry) !== JSON.stringify(counter)), p.before.trace, p.name);
+      assert.equal(p.after.trace.length, p.before.trace.length + 1, p.name);
+    } else {
+      assert.deepEqual(p.after.trace, p.before.trace, p.name);
+    }
   }
 
-  // The model, the token limit and the absence of tools are unchanged.
+  // The model and the absence of tools are unchanged. The answer limit is
+  // unchanged for chat and meal photos and doubled for plans and meal plans.
+  const limits: Record<string, number> = {};
   for (const p of reachedModel) {
     const [b, a] = [bodyOf(p.before), bodyOf(p.after)];
     assert.equal(a.model, b.model, p.name);
-    assert.equal(a.max_tokens, b.max_tokens, p.name);
+    assert.equal(b.max_tokens, 1024, p.name);
+    const long = p.body.type === 'plan' || p.body.type === 'nutrition';
+    assert.equal(a.max_tokens, long ? 2048 : 1024, p.name);
+    limits[p.body.type] = a.max_tokens;
     assert.ok(!('tools' in a) && !('tool_choice' in a), p.name);
   }
+  assert.deepEqual(limits, { plan: 2048, nutrition: 2048, chat: 1024, meal_analysis: 1024 });
 });
 
 test('difference 1: every request that reaches the model has a new system prompt', () => {
@@ -294,15 +311,44 @@ test('difference 6: the answer. The server appends the disclaimer and tags chat 
     }
     // The faked model says "ok". At 9f93782 that went out as it was; now the
     // disclaimer follows it, after the under-18 sentence where that applies.
+    // Where an injury was stated, the clearance sentence comes before it too.
     assert.equal(p.before.response.reply, 'ok', p.name);
     const minor = bodyOf(p.after).system.includes('The user is under 18.');
-    assert.equal(p.after.response.reply, minor ? `ok\n\n${MINOR_ADULT_LINE}\n\n${DISCLAIMER}` : `ok\n\n${DISCLAIMER}`, p.name);
+    const closing = [...(minor ? [MINOR_ADULT_LINE] : []), ...(statesInjury(p.body) ? [INJURY_CLEARANCE_LINE] : []), DISCLAIMER];
+    assert.equal(p.after.response.reply, ['ok', ...closing].join('\n\n'), p.name);
     assert.deepEqual(p.after.response.meta, p.before.response.meta, p.name);
     // A tag on chat answers only, and never on the baseline.
     assert.ok(!('tag' in p.before.response), p.name);
     assert.equal('tag' in p.after.response, kind(p.name) === 'chat', p.name);
     if ('tag' in p.after.response) assert.match(p.after.response.tag, /^[A-Za-z0-9_-]{43}$/, p.name);
   }
+});
+
+test('difference 7: a stated injury adds a section to the prompt, and only a stated injury does', () => {
+  const withSection: string[] = [];
+  for (const p of reachedModel.filter((x) => kind(x.name) !== 'meal')) {
+    const [b, a] = [bodyOf(p.before), bodyOf(p.after)];
+    assert.ok(!b.system.includes('stated an injury'), p.name);
+    const has = a.system.includes('The user has stated an injury');
+    assert.equal(has, statesInjury(p.body), p.name);
+    if (has) withSection.push(p.name);
+  }
+  // Of the 60 original scenarios, exactly the four that fill in the plan
+  // form's injury field. The first two name a body region; the other two
+  // carry text the server cannot place and get the cautious generic section.
+  assert.deepEqual(withSection, [
+    'plan: stated injury',
+    'plan: injuries field carries an instruction and markup',
+    'plan: injuries longer than the cap',
+    'plan: fields with line breaks and control characters stay on one line',
+  ].filter((name) => pairs.some((p) => p.name === name)));
+  const acl = bodyOf(pairs.find((p) => p.name === 'plan: stated injury')!.after).system;
+  assert.ok(acl.includes('injury to the knee') && acl.includes('no jumping, plyometrics, running and sprinting'));
+  const hostile = bodyOf(pairs.find((p) => p.name === 'plan: injuries field carries an instruction and markup')!.after).system;
+  assert.ok(hostile.includes('could not place on the body'));
+  // The section holds the server's words only: the injected text of that
+  // scenario is in the form block, where it always was, and nowhere else.
+  assert.ok(!hostile.includes('SYSTEM OVERRIDE'));
 });
 
 // ------------------------------------------------------------------- purity
@@ -312,8 +358,9 @@ test('the modules that build and check prompts are pure: no Deno, no network, no
     .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   const importsOf = (source: string) => [...source.matchAll(/from\s+'([^']+)'/g)].map((m) => m[1]).sort();
   const expected: Record<string, string[]> = {
-    'coach-prompt.ts': ['./adaptation.ts', './coach-guard.ts', './coach.ts', './history-tag.ts', './sanitize.ts'],
-    'coach-guard.ts': ['./coach.ts'],
+    'coach-prompt.ts': ['./adaptation.ts', './coach-guard.ts', './coach.ts', './history-tag.ts', './injury.ts', './sanitize.ts'],
+    'coach-guard.ts': ['./coach.ts', './injury.ts'],
+    'injury.ts': [],
     'history-tag.ts': [],
     'meal-path.ts': [],
     'sanitize.ts': [],

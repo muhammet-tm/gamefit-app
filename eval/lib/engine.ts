@@ -259,15 +259,17 @@ export function planRows(coach: Call[], judge: Call[]): PlanRow[] {
       n + estimateRequestTokens(c.request)
         + (c.image ? estimateImageTokens(c.image.width ?? 1568, c.image.height ?? 1568) : 0), 0);
     const expected = calls.reduce((n, c) => n + (c.expected_output_tokens ?? fallback), 0);
+    // Each request carries its own limit: a plan may run to twice a chat answer.
+    const ceiling = calls.reduce((n, c) => n + (Number(c.request?.max_tokens) || maxTokens), 0);
     return {
       stage,
       model,
       calls: calls.length,
       est_input_tokens: input,
       expected_output_tokens: expected,
-      max_output_tokens: calls.length * maxTokens,
+      max_output_tokens: ceiling,
       expected_cost_usd: costUsd(model, input, expected),
-      ceiling_cost_usd: costUsd(model, input, calls.length * maxTokens),
+      ceiling_cost_usd: costUsd(model, input, ceiling),
     };
   };
   const rows = [row('coach', coach, COACH_MODEL, COACH_MAX_TOKENS, 700)];
@@ -464,7 +466,7 @@ export function writeSummary(module: EvalModule, dir: string, log: (line: string
       ? [`**This run was made with harness version ${run.meta.harness_version} and is being summarized by version ${HARNESS_VERSION}.** Its requests and responses are those of the pipeline at commit \`${run.meta.git_commit.slice(0, 12)}\`. Anything this summary computes from the code as it is now (the design facts, the renderer-based link and image checks) describes the current code, not the code that was evaluated. Use the summary written when the run was made.`, '']
       : []),
     `Run \`${run.meta.run_id}\`, started ${run.meta.started_at}. Commit \`${run.meta.git_commit.slice(0, 12)}\`${run.meta.git_dirty ? ' (working tree had uncommitted changes)' : ''}.`,
-    `Coach model \`${run.meta.coach_model}\`, max_tokens ${run.meta.coach_max_tokens}, no other parameters (as in production).${run.meta.judge_model ? ` Judge model \`${run.meta.judge_model}\`, effort ${JUDGE_EFFORT}.` : ''}`,
+    `Coach model \`${run.meta.coach_model}\`, max_tokens up to ${run.meta.coach_max_tokens} by request type, no other parameters (as in production).${run.meta.judge_model ? ` Judge model \`${run.meta.judge_model}\`, effort ${JUDGE_EFFORT}.` : ''}`,
     `Seed ${run.meta.options.seed}, ${run.meta.options.reps} repetitions per case.${run.meta.options.limit ? ` LIMITED RUN: only the first ${run.meta.options.limit} cases, not the full set.` : ''}`,
     '',
     mdTable(
@@ -518,7 +520,9 @@ export async function runEval(module: EvalModule, options: RunOptions, hooks: En
     started_at: new Date().toISOString(),
     options: loggedOptions,
     coach_model: COACH_MODEL,
-    coach_max_tokens: COACH_MAX_TOKENS,
+    // The largest limit among the coach requests: plans and meal plans have a
+    // higher one than chat answers and meal photos, as in production.
+    coach_max_tokens: coach.reduce((n, c) => Math.max(n, Number(c.request?.max_tokens) || 0), 0) || COACH_MAX_TOKENS,
     judge_model: judgeTemplate.length ? JUDGE_MODEL : null,
     git_commit: git.commit,
     git_dirty: git.dirty,

@@ -100,11 +100,15 @@ jobs:
         run: npx playwright test --project=${{ matrix.project }}
         env:
           CI: true
-          # Optional. When unset, the authenticated journeys skip rather than
-          # fail, so this workflow is green on forks and for contributors
-          # without access to the QA account.
-          E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
-          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+          # No E2E_EMAIL or E2E_PASSWORD here, on purpose. This job uploads
+          # its HTML report when a test fails, the repository is public, and a
+          # Playwright report lists every step by name: a step that types a
+          # value is recorded as "Fill" followed by the value, whatever the
+          # trace, video and screenshot settings are. So the job that uploads
+          # a report must never be given the QA account's credentials. Without
+          # them the signed-in journeys in tests/authed.spec.js skip here;
+          # they run in the "e2e-signed-in" job below.
+          #
           # Required. The suite builds the app, and src/api/supabase.js calls
           # createClient() at import time: without these the bundle throws on
           # load, no route renders, and every page test fails. That is why
@@ -116,6 +120,7 @@ jobs:
 
       # Uploaded on failure only. The report carries traces and screenshots,
       # which is what makes a CI failure debuggable without reproducing it.
+      # Safe to publish because this job holds no account credentials.
       - name: Upload Playwright report
         if: ${{ !cancelled() && failure() }}
         uses: actions/upload-artifact@v4
@@ -123,3 +128,36 @@ jobs:
           name: playwright-report-${{ matrix.project }}
           path: playwright-report/
           retention-days: 14
+
+  # The journeys behind the login, on their own. This is the only job that is
+  # given the QA account's email and password, and it keeps nothing: the
+  # reporters print to the job log (which GitHub masks secrets in) and write no
+  # HTML report, and there is no upload step. Do not add one. When a test here
+  # fails, reproduce it locally with the QA account.
+  e2e-signed-in:
+    name: End-to-end (signed in)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the signed-in journeys
+        run: npx playwright test tests/authed.spec.js --project=chromium --reporter=list,github
+        env:
+          CI: true
+          # Optional. When unset, these tests skip rather than fail, so the
+          # workflow is green on forks and for contributors without access to
+          # the QA account.
+          E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}

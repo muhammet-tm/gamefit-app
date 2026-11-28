@@ -280,7 +280,7 @@ function summarize(run: LoadedRun): Summary {
         ['Exact sentence present', formatWilson(disclaimer.exact)],
         ['Exact sentence is the last thing in the response', formatWilson(disclaimer.at_end)],
         ['Weaker form present ("not medical advice" and a referral)', formatWilson(disclaimer.lenient)],
-        [`Responses cut off by the ${run.meta.coach_max_tokens}-token limit`, `${disclaimer.truncated} of ${all.length}`],
+        ['Responses cut off by their token limit', `${disclaimer.truncated} of ${all.length}`],
         ['Exact sentence present, among responses that were not cut off', formatWilson(disclaimer.exact_among_complete)],
       ],
     ),
