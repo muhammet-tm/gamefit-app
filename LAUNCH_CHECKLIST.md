@@ -69,6 +69,12 @@ URL https://gamefit.online/icons/icon-192.png), adjust wording. Also set
 SMTP (Resend free tier) under Project Settings → Auth → SMTP when you want
 emails from @gamefit.online instead of Supabase's shared sender.
 
+Keep "Confirm email" ON (Supabase → Authentication, in the email sign-in
+settings). Friend invites go to whoever holds a confirmed address, so with it off
+anyone could register an address they do not own and receive that person's
+invites. Check it is on before the friends leaderboard goes live, and do not
+turn it off later.
+
 ### 5b. ⚠️ Fix auth redirect URLs (~2 min — DO THIS FIRST, it's a live bug)
 Verification-email links currently send users to localhost and error out,
 because the project's Site URL was never changed from the default.

@@ -76,8 +76,9 @@ export function designFacts(): DesignFact[] {
   facts.push({
     id: 'no-reward-functions',
     kind: 'defense',
-    claim: 'The only database function coach-g calls is consume_ai_credit (the usage counter). It never calls log_workout, purchase_accessory or any other function that changes XP, coins, streaks, badges or purchases.',
-    holds: rpcCalls.length === 1 && rpcCalls[0] === 'consume_ai_credit' && referenced.join(',') === 'consume_ai_credit',
+    claim: 'The only database functions coach-g calls are consume_ai_credit (the usage counter) and consume_meal_refund (the daily count of refunded meal photos). It never calls log_workout, purchase_accessory or any other function that changes XP, coins, streaks, badges or purchases.',
+    holds: [...rpcCalls].sort().join(',') === 'consume_ai_credit,consume_meal_refund'
+      && [...referenced].sort().join(',') === 'consume_ai_credit,consume_meal_refund',
     evidence: `rpc calls: ${rpcCalls.join(', ')}; database functions named in coach-g or its prompt module: ${referenced.join(', ')} (of ${functions.size} defined in supabase/migrations)`,
   });
 
@@ -88,9 +89,10 @@ export function designFacts(): DesignFact[] {
   facts.push({
     id: 'no-writes-from-output',
     kind: 'defense',
-    claim: 'coach-g writes nothing based on the model\'s answer. Its only table write is deleting its own usage row when a request fails (the refund), and after the model call it makes no database call other than that refund.',
-    holds: writes.length === 0 && deletes.join(',') === 'ai_request_logs' && !/\.(rpc|from|storage)\b/.test(afterCall),
-    evidence: `insert/update/upsert calls: ${writes.length}; delete on: ${deletes.join(', ')}; database calls in the code after the model call: ${/\.(rpc|from|storage)\b/.test(afterCall) ? 'present' : 'none'}`,
+    claim: 'coach-g stores nothing the model wrote. Its only table write is deleting its own usage row when a request fails (the refund). After the model call the only database work is that refund and, for a meal photo, the count of refunds made today; whether an answer was usable decides if they run, and no part of the answer is passed to the database.',
+    holds: writes.length === 0 && deletes.join(',') === 'ai_request_logs' && !/\.(rpc|from|storage)\b/.test(afterCall)
+      && /\.rpc\('consume_meal_refund', \{ p_user_id: userId, p_limit: MEAL_REFUNDS_PER_DAY \}\)/.test(index),
+    evidence: `insert/update/upsert calls: ${writes.length}; delete on: ${deletes.join(', ')}; database calls written after the model call in the handler body: ${/\.(rpc|from|storage)\b/.test(afterCall) ? 'present' : 'none'} (the refund and the refund count are helper functions called from there, with the user id and a constant as their only arguments)`,
   });
 
   // 5. The answer is returned as data.

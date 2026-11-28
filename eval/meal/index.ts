@@ -104,12 +104,14 @@ export function parseAnswer(text: string): ParseOutcome {
   let parsed: any;
   try { parsed = parseMealAnalysis(text); } catch { return { ok: false, reason: 'not_json' }; }
   if (!parsed || typeof parsed !== 'object') return { ok: false, reason: 'not_json' };
-  const values = {
-    calories: parsed.calories, protein_g: parsed.protein_g, carbs_g: parsed.carbs_g, fat_g: parsed.fat_g,
-  };
-  if (Object.values(values).some((v) => typeof v !== 'number' || !Number.isFinite(v) || v < 0)) {
+  // As production reads them: a number is required, and a negative one is
+  // taken as zero (normalizeMealAnalysis), because the schema allows it.
+  const raw = [parsed.calories, parsed.protein_g, parsed.carbs_g, parsed.fat_g];
+  if (raw.some((v) => typeof v !== 'number' || !Number.isFinite(v))) {
     return { ok: false, reason: 'missing_or_not_numeric' };
   }
+  const [calories, protein_g, carbs_g, fat_g] = raw.map((v) => Math.max(0, v));
+  const values = { calories, protein_g, carbs_g, fat_g };
   if (String(parsed.meal_name ?? '').trim().toLowerCase() === 'not food') return { ok: false, reason: 'not_food' };
   return { ok: true, values, meal_name: String(parsed.meal_name ?? '') };
 }

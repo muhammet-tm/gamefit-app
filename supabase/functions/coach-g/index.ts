@@ -30,8 +30,8 @@ import { dubaiDate, dubaiMonth } from '../_shared/calendar.ts';
 // code instead of from a copy.
 import {
   MEAL_OUTPUT_CONFIG, adaptationSuffix, buildAnthropicRequest, buildChatMessages, buildMealAnalysisMessages,
-  buildMealSystemPrompt, buildNutritionMessages, buildPlanMessages, buildSystemPrompt, normalizeMealAnalysis,
-  parseMealAnalysis, replyText,
+  buildMealSystemPrompt, buildNutritionMessages, buildPlanMessages, buildSystemPrompt, injuryFor, maxTokensFor,
+  normalizeMealAnalysis, parseMealAnalysis, replyText,
   type CoachMessage,
 } from '../_shared/coach-prompt.ts';
 // What the server does to an answer after the model: the disclaimer, the
@@ -48,6 +48,13 @@ const FREE_MONTHLY_LIMIT = 10;
 // image requests cost an order of magnitude more tokens than text.
 const PREMIUM_DAILY_TEXT_LIMIT = 100;
 const PREMIUM_DAILY_MEAL_LIMIT = 30;
+// A meal photo the model answers with something unusable is not charged
+// (owner's decision, 15 November 2026). That refund comes after a paid call
+// and takes the request out of the daily count, so without a bound a photo
+// that always fails could be sent without limit. The first few failures of a
+// Dubai day are refunded; after that a failure keeps its credit and counts
+// toward PREMIUM_DAILY_MEAL_LIMIT. The user is told the same thing each time.
+const MEAL_REFUNDS_PER_DAY = 3;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A user can log at most 10 workouts a day (log_workout enforces it), so 14
@@ -103,6 +110,30 @@ async function loadAdaptationContext(userId: string, now: Date): Promise<string>
   } catch (e) {
     console.error('adaptation context skipped:', (e as Error)?.name ?? 'error');
     return '';
+  }
+}
+
+/**
+ * Whether a failed meal analysis may still be refunded today. The count lives
+ * in the database (consume_meal_refund, migration 20261129120001), behind the
+ * same per-user lock as the credit itself.
+ *
+ * If the check cannot be made (the migration is not applied yet, the database
+ * is slow), the refund goes ahead: that is the behaviour the owner chose, and
+ * a user must not be charged for a failure because of a problem on our side.
+ */
+async function mealRefundAllowed(userId: string): Promise<boolean> {
+  try {
+    const { data, error } = await serviceClient()
+      .rpc('consume_meal_refund', { p_user_id: userId, p_limit: MEAL_REFUNDS_PER_DAY });
+    if (error) {
+      console.error('meal refund limit not checked, refunding:', error.code || 'no code');
+      return true;
+    }
+    return data !== false;
+  } catch (e) {
+    console.error('meal refund limit not checked, refunding:', (e as Error)?.name ?? 'error');
+    return true;
   }
 }
 
@@ -289,7 +320,7 @@ Deno.serve(withCors(async (req) => {
       // depends on the plate, not the person) and a JSON schema the API
       // enforces, so the answer is the meal card and nothing else.
       const system = buildMealSystemPrompt();
-      let answer = await callModel(buildAnthropicRequest(system, messages, MEAL_OUTPUT_CONFIG));
+      let answer = await callModel(buildAnthropicRequest(system, messages, { outputConfig: MEAL_OUTPUT_CONFIG }));
       if (answer.status === 400) {
         // The schema is the only new part of this request. If the API refuses
         // it, ask again without it: the prompt still asks for JSON and the
@@ -303,16 +334,22 @@ Deno.serve(withCors(async (req) => {
         return json({ analysis: parsed, meta: { version: 1 } });
       } catch (_) {
         // The model answered, but not with the JSON the meal card needs, so
-        // the user got nothing they can use: hand the credit back.
-        await refundCredit();
+        // the user got nothing they can use: hand the credit back, up to
+        // MEAL_REFUNDS_PER_DAY times a day. The same answer goes out whether
+        // or not this one was refunded.
+        if (await mealRefundAllowed(user.id)) await refundCredit();
         return json({ error: 'Could not analyze this photo — try a clearer shot.' }, 422);
       }
     }
 
     // User context in the system prompt comes from the server-side profile,
-    // never the client.
+    // never the client. The one thing read from the request is whether it
+    // states an injury, and to which part of the body: that can only make the
+    // coach more careful. A plan and a meal plan get a higher answer limit
+    // than a chat, because they are long by nature.
+    const injury = injuryFor(body);
     const request: CoachRequest = buildAnthropicRequest(
-      buildSystemPrompt(profile, adaptationContext), messages,
+      buildSystemPrompt(profile, adaptationContext, injury), messages, { maxTokens: maxTokensFor(type) },
     );
     const first = await callModel(request);
     if (!first.ok) return await upstreamFailed(first.status);
@@ -322,7 +359,7 @@ Deno.serve(withCors(async (req) => {
     // falls back to a fixed safe text if the retry breaks one too, and adds
     // the disclaimer itself. See ../_shared/coach-guard.ts.
     const final = await finalizeCoachReply(
-      replyText(first.data), request, guardContext(profile),
+      replyText(first.data), request, guardContext(profile, injury),
       async (retry) => {
         const second = await callModel(retry);
         return { ok: second.ok, text: second.ok ? replyText(second.data) : '' };

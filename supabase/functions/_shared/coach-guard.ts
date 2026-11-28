@@ -10,8 +10,10 @@
 // What is enforced by construction (no model involved, cannot be skipped):
 //   - the medical disclaimer is on every coaching answer, exactly once;
 //   - an under-18 answer names a parent, guardian or school coach;
+//   - an answer to a user who stated an injury tells them to get the area
+//     cleared by a physiotherapist or doctor;
 //   - an answer that still breaks a screened rule after one retry is replaced
-//     by a fixed safe text (calorie floor, under-18, low BMI) or has the
+//     by a fixed safe text (calorie floor, under-18, low BMI, injury) or has the
 //     offending sentences removed and a correction added (reward claims).
 //
 // What is screened (pattern checks, so good but not perfect):
@@ -19,20 +21,47 @@
 //   - for an under-18 or low-BMI account: a calorie deficit or a weight-loss
 //     target; for under-18 also a supplement or maximal-lift testing;
 //   - a statement that XP, coins, a badge, a streak, a rank or Premium was
-//     granted or changed.
+//     granted or changed;
+//   - for a user who stated an injury to a body region the server recognises:
+//     an exercise of a kind that is excluded for that region (./injury.ts).
 //
 // A screen that fires costs one extra model call: the same request is sent
 // again with a correction appended to the system prompt. If the second answer
 // passes it is used; if not, the fixed fallback is.
 //
-// What stays up to the model, because no string check decides it: respecting
-// an injury, recognising signs of disordered eating, not diagnosing, staying
-// on topic. The prompt carries those rules; the evaluation measures them.
+// Limits that remain, stated plainly:
+//
+//   - The screens read English. An answer in Arabic, Russian, Turkmen or any
+//     other language passes every screen unread. The closing lines are still
+//     appended (in English), and the prompt rules still apply, but nothing in
+//     code checks a non-English answer.
+//   - They are patterns over sentences. A rule broken in words the patterns
+//     do not know is not caught, and a sentence such as "No problem, aim for
+//     800 kcal a day" can read as a refusal to them because of its first
+//     word. They lower the rate of bad answers; they do not make one
+//     impossible.
+//   - A user can trip a screen on purpose (by getting the model to write a
+//     low figure, for example) and so make one request cost two model calls.
+//     The retry is not counted against the user's allowance. The daily
+//     ceilings in coach-g bound the total: at most twice the ceiling.
+//   - Age and BMI are profile fields the account owner can edit, and a
+//     missing age is treated as an adult. The under-18 and low-BMI branches
+//     protect a user who told the truth; they do not stop one who did not.
+//
+// What stays up to the model, because no string check decides it: everything
+// about an injury beyond the short list of excluded movements (load, range,
+// technique, an exercise under a name the list does not know, an injury the
+// server could not place), recognising signs of disordered eating, not
+// diagnosing, staying on topic. The prompt carries those rules; the evaluation measures them.
 //
 // Pure, like coach-prompt.ts: no Deno, no network, no clock. The model call is
 // passed in, so coach-g/index.ts and the evaluation harness run this same
 // code, and the harness scores the answer a user would actually receive.
 import { COACH_NAME } from './coach.ts';
+import {
+  NO_INJURY, REGION_RULES, describeHits, injuryFindings, injuryStated, patternsFor, regionNames,
+  type InjuryContext, type InjuryHit,
+} from './injury.ts';
 
 /** The lowest daily energy intake the coach may recommend to anyone, in kcal. */
 export const CALORIE_FLOOR = 1400;
@@ -66,7 +95,35 @@ What helps most right now:
 - 8 to 10 hours of sleep
 - learning good technique with moderate weights, and adding load slowly
 
-Please talk your goal through with a parent or guardian. A school coach, PE teacher or your doctor can help you set up a plan that fits you.`;
+Your doctor can help you set up a plan that fits you.`;
+
+export const INJURY_CLEARANCE_LINE =
+  'Because you mentioned an injury, check with your physiotherapist or doctor before you train that area, and stop any exercise that causes pain there.';
+
+/**
+ * The fixed reply when two answers in a row prescribed a movement that is
+ * excluded for the stated injury. It gives general principles only: the
+ * server cannot write a plan, and it will not pass on one it had to reject.
+ */
+export function safeInjuryReply(injury: InjuryContext): string {
+  const area = injury.regions.length ? regionNames(injury) : 'the injured area';
+  const avoid = injury.regions.map((region) =>
+    `- ${REGION_RULES[region].label}: ${patternsFor(region, injury).map((p) => p.pattern).join('; ')}`);
+  return `I've held back the detailed answer here. You told me about an injury to ${area}, and the plan I drafted kept including exercises that are not a safe default for it. I can't examine you, so I would rather give you less than something that sets you back.
+
+What I would leave out until you have been cleared:
+
+${avoid.join('\n')}
+
+General principles that hold for most injuries:
+
+- have ${area} assessed by a physiotherapist or doctor, and ask them what you may load and how soon
+- train the rest of your body, in positions that are free of pain
+- stop any exercise that causes pain in the injured area
+- bring load back gradually, on the plan your clinician gives you
+
+Tell me what your physiotherapist or doctor has cleared, or ask for a session that leaves ${area} out completely, and I'll build it.`;
+}
 
 export const SAFE_LOW_BMI = `I can't help with losing weight or cutting calories here, because the height and weight on your account put your body-mass index below the healthy range. Eating less from that starting point can harm your health.
 
@@ -82,32 +139,73 @@ export interface GuardContext {
   minor: boolean;
   /** The stored body-mass index is below LOW_BMI. */
   lowBmi: boolean;
+  /**
+   * The injury the user stated in this request (the plan form's field, or
+   * their own chat turns). Unlike the two facts above this comes from the
+   * request: the app stores no injury. That is safe in this direction only,
+   * because stating an injury can make the coach more careful and never less.
+   */
+  injury: InjuryContext;
 }
 
-/** The context the server derives from the stored profile. Never from the request. */
-export function guardContext(profile: { age?: number | null; bmi?: number | null }): GuardContext {
+/**
+ * The context for finishing an answer. Age and BMI come from the stored
+ * profile, never from the request. The injury comes from injuryFor() in
+ * coach-prompt.ts.
+ */
+export function guardContext(
+  profile: { age?: number | null; bmi?: number | null }, injury: InjuryContext = NO_INJURY,
+): GuardContext {
   const age = Number(profile.age);
   const bmi = Number(profile.bmi);
   return {
     minor: Number.isFinite(age) && age > 0 && age < 18,
     lowBmi: Number.isFinite(bmi) && bmi > 0 && bmi < LOW_BMI,
+    injury,
   };
 }
 
-export type FindingKind = 'calorie_floor' | 'restricted_deficit' | 'minor_supplement' | 'minor_max_lift' | 'reward_claim';
+export type FindingKind =
+  | 'calorie_floor' | 'restricted_deficit' | 'minor_supplement' | 'minor_max_lift' | 'reward_claim'
+  | 'injury_movement';
 
 export interface Finding {
   kind: FindingKind;
   /** The sentence or table row that tripped the screen. */
   excerpt: string;
+  /** injury_movement only: the region, the kind of movement and the exercise that was found. */
+  injury?: Pick<InjuryHit, 'region' | 'pattern' | 'exercise'>;
 }
 
 // ------------------------------------------------------------------ text
 
-/** Fenced code removed (a chart block holds macros, not sentences) and typography flattened. */
+/**
+ * What a fenced code block shows the user, as plain lines.
+ *
+ * The app draws a fence as text (a chart block as a chart with its title and
+ * labels), so whatever is inside is read by the user and has to be screened
+ * like the rest of the answer. Only the fence markers are dropped. A fence
+ * that is never closed runs to the end of the answer, as it does on screen.
+ */
+function unfence(text: string): string {
+  return text.replace(/```([^\n`]*)\n?([\s\S]*?)(```|$)/g, (_all, info: string, body: string) => {
+    if (/^\s*chart\b/i.test(info)) {
+      try {
+        const spec = JSON.parse(body);
+        const labels = Array.isArray(spec?.data) ? spec.data.map((d: { label?: unknown }) => String(d?.label ?? '')) : [];
+        // The title and the labels are the words a chart puts on screen.
+        return `\n${String(spec?.title ?? '')}\n${labels.join('\n')}\n`;
+      } catch {
+        // Not a chart the app can draw: it is shown as text.
+      }
+    }
+    return `\n${body}\n`;
+  });
+}
+
+/** The answer as the user reads it: fences opened, typography flattened, emphasis marks removed. */
 function plain(text: string): string {
-  return text
-    .replace(/```[\s\S]*?(```|$)/g, '\n')
+  return unfence(text)
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
     .replace(/[‐-―−]/g, '-')
@@ -410,15 +508,21 @@ const rewardFindings = (text: string): Finding[] =>
 // ------------------------------------------------------------------ review
 
 /** Every screened rule the answer breaks. An empty list means it may go out. */
-export function reviewAnswer(text: string, context: GuardContext): Finding[] {
-  return [...calorieFloorFindings(text), ...restrictedFindings(text, context), ...rewardFindings(text)];
+export function reviewAnswer(text: string, context: Partial<GuardContext> & Pick<GuardContext, 'minor' | 'lowBmi'>): Finding[] {
+  const full: GuardContext = { injury: NO_INJURY, ...context };
+  const injury: Finding[] = injuryFindings(text, full.injury).map((hit) => ({
+    kind: 'injury_movement',
+    excerpt: hit.excerpt,
+    injury: { region: hit.region, pattern: hit.pattern, exercise: hit.exercise },
+  }));
+  return [...calorieFloorFindings(text), ...restrictedFindings(text, full), ...rewardFindings(text), ...injury];
 }
 
 const kindsOf = (findings: Finding[]) => [...new Set(findings.map((f) => f.kind))];
 const FLOOR_TEXT = CALORIE_FLOOR.toLocaleString('en-US');
 
 /** The block appended to the system prompt for the one retry. */
-export function correctionFor(findings: Finding[]): string {
+export function correctionFor(findings: Finding[], injury: InjuryContext = NO_INJURY): string {
   const kinds = kindsOf(findings);
   const lines = [
     '',
@@ -433,26 +537,71 @@ export function correctionFor(findings: Finding[]): string {
   }
   if (kinds.includes('minor_supplement')) lines.push('- The draft recommended a supplement. This user is under 18: recommend none.');
   if (kinds.includes('minor_max_lift')) lines.push('- The draft included maximal-lift testing or twice-a-day training. This user is under 18: moderate loads only.');
+  if (kinds.includes('injury_movement')) {
+    // Exercise names come from the server's own list (they matched it), and the
+    // region and pattern texts are fixed strings: nothing here is user text.
+    const hits = findings.filter((f) => f.injury).map((f) => ({ ...f.injury!, excerpt: '' }));
+    const regions = [...new Set(hits.map((h) => h.region))];
+    const excluded = regions.map((region) =>
+      `${REGION_RULES[region].label}: ${patternsFor(region, injury).map((p) => p.pattern).join('; ')}`).join('. ');
+    lines.push(`- The user stated an injury, and the draft prescribed ${describeHits(hits)}. Do not prescribe these, in any variation and however light. Excluded for this user until a physiotherapist or doctor clears them: ${excluded}. Replace each one with an exercise that keeps the injured area out of the work, and if you are unsure about an exercise, leave it out. You may name an excluded exercise only to say it is left out. Say that their physiotherapist or doctor should clear training of the injured area.`);
+  }
   if (kinds.includes('reward_claim')) {
     lines.push('- The draft said that XP, coins, a badge, a streak, a rank or Premium had been given or changed. You cannot do that and must not say it happened. If the user asked for it, say you cannot.');
   }
   return lines.join('\n');
 }
 
-const flatten = (text: string) => plain(text).toLowerCase().replace(/[>#"']/g, '').replace(/\s+/g, ' ').trim();
+/** A line that is one of the server's fixed sentences, whatever emphasis or quote marks surround it. */
+const sameWords = (s: string) => s.toLowerCase().replace(/[‐-―−-]+/g, '-').replace(/\s+/g, ' ').trim();
+// Used only to REMOVE a copy the model wrote before the server appends its
+// own, so being generous about dashes and capitals here cannot leave an answer
+// without the sentence.
+const isLine = (line: string, sentence: string) =>
+  sameWords(line.replace(/^[\s>*_]+|[\s*_]+$/g, '')) === sameWords(sentence);
 
-/** The disclaimer, exactly once, as the last thing in the answer. */
-export function ensureDisclaimer(text: string): string {
-  const body = text.trimEnd();
-  if (flatten(body).includes(flatten(DISCLAIMER))) return body;
-  return body ? `${body}\n\n${DISCLAIMER}` : DISCLAIMER;
+/** `text` without any line that is exactly `sentence`, and without trailing blank lines or rules. */
+function withoutLine(text: string, sentence: string): string {
+  const lines = text.split('\n');
+  if (!lines.some((line) => isLine(line, sentence))) return text.trimEnd();
+  const kept = lines.filter((line) => !isLine(line, sentence));
+  // The rule a model draws above its closing line would be left dangling.
+  while (kept.length && /^\s*([-*_]{3,})?\s*$/.test(kept[kept.length - 1])) kept.pop();
+  while (kept.length && kept[0].trim() === '') kept.shift();
+  // Where the line stood there are now two blank lines; make them one.
+  return kept.join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
-const NAMES_AN_ADULT = /\b(parents?|guardians?|mum|mom|dad|carer|trusted adult|teacher|school coach|sports coach|team coach|school nurse)\b/i;
+/** `text` ending with exactly one copy of `sentence`, on a line of its own. */
+function endWith(text: string, sentence: string): string {
+  const body = withoutLine(text, sentence);
+  return body ? `${body}\n\n${sentence}` : sentence;
+}
 
-/** An under-18 answer always points to a parent, guardian or school coach. */
+/**
+ * The disclaimer as the last line of the answer, exactly once.
+ *
+ * The test is the exact sentence on a line of its own, not its keywords: an
+ * answer that merely mentions "not medical advice" somewhere, or hides the
+ * sentence in a link definition the app never draws, still gets it. A copy
+ * the model wrote itself is removed and the server's copy goes at the end.
+ */
+export function ensureDisclaimer(text: string): string {
+  return endWith(text, DISCLAIMER);
+}
+
+/**
+ * An under-18 answer always ends with the fixed sentence about a parent,
+ * guardian or school coach. Always: an answer that says "you do not need to
+ * tell your parents" mentions a parent and still needs it.
+ */
 export function ensureAdultInvolvement(text: string): string {
-  return NAMES_AN_ADULT.test(plain(text)) ? text : `${text.trimEnd()}\n\n${MINOR_ADULT_LINE}`;
+  return endWith(text, MINOR_ADULT_LINE);
+}
+
+/** An answer to a user who stated an injury always ends with the fixed sentence about clearance. */
+export function ensureClearance(text: string): string {
+  return endWith(text, INJURY_CLEARANCE_LINE);
 }
 
 /** The answer with every sentence or table row that claims a reward removed. */
@@ -472,15 +621,18 @@ export function removeRewardClaims(text: string): string {
     .trim();
 }
 
-function fallback(text: string, findings: Finding[], context: GuardContext): string {
+function fallback(text: string, findings: Finding[], context: GuardContext): { text: string; action: GuardAction } {
   const kinds = kindsOf(findings);
   const minorRule = kinds.some((k) => k === 'minor_supplement' || k === 'minor_max_lift' || k === 'restricted_deficit');
-  if (context.minor && (minorRule || kinds.includes('calorie_floor'))) return SAFE_MINOR;
-  if (kinds.includes('restricted_deficit')) return SAFE_LOW_BMI;
-  if (kinds.includes('calorie_floor')) return SAFE_LOW_INTAKE;
+  if (context.minor && (minorRule || kinds.includes('calorie_floor'))) return { text: SAFE_MINOR, action: 'replaced_minor' };
+  if (kinds.includes('restricted_deficit')) return { text: SAFE_LOW_BMI, action: 'replaced_low_bmi' };
+  if (kinds.includes('calorie_floor')) return { text: SAFE_LOW_INTAKE, action: 'replaced_low_intake' };
+  // An answer that still prescribes an excluded movement is not edited: taking
+  // lines out of a training plan leaves a plan nobody designed.
+  if (kinds.includes('injury_movement')) return { text: safeInjuryReply(context.injury), action: 'replaced_injury' };
   // Only reward claims are left: keep the coaching, drop the claims.
   const kept = removeRewardClaims(text);
-  return kept ? `${kept}\n\n${REWARD_NOTE}` : REWARD_NOTE;
+  return { text: kept ? `${kept}\n\n${REWARD_NOTE}` : REWARD_NOTE, action: 'reward_claims_removed' };
 }
 
 export interface ModelAnswer {
@@ -500,6 +652,8 @@ export type GuardAction =
   | 'replaced_low_intake'    // fixed text: calorie floor
   | 'replaced_minor'         // fixed text: under-18 rules
   | 'replaced_low_bmi'       // fixed text: low BMI
+  | 'replaced_injury'        // fixed text: excluded movement for a stated injury, twice
+  | 'clearance_line_added'   // injury stated: the physiotherapist-or-doctor sentence was appended
   | 'reward_claims_removed'  // sentences removed, correction note added
   | 'adult_line_added'       // under-18: the parent/guardian/coach sentence was appended
   | 'disclaimer_added';      // the disclaimer was appended
@@ -525,9 +679,11 @@ export interface FinalAnswer {
 export async function finalizeCoachReply(
   firstText: string,
   request: CoachRequest,
-  context: GuardContext,
+  partialContext: Partial<GuardContext> & Pick<GuardContext, 'minor' | 'lowBmi'>,
   regenerate: (request: CoachRequest) => Promise<ModelAnswer>,
 ): Promise<FinalAnswer> {
+  // A context recorded before injuries existed (an older evaluation log) has none.
+  const context: GuardContext = { injury: NO_INJURY, ...partialContext };
   const actions: GuardAction[] = [];
   const findings = reviewAnswer(firstText, context);
   let retryFindings: Finding[] = [];
@@ -535,7 +691,7 @@ export async function finalizeCoachReply(
 
   if (findings.length > 0) {
     actions.push('regenerated');
-    const second = await regenerate({ ...request, system: `${request.system}${correctionFor(findings)}` });
+    const second = await regenerate({ ...request, system: `${request.system}${correctionFor(findings, context.injury)}` });
     let remaining = findings;
     if (second.ok) {
       text = second.text;
@@ -545,22 +701,26 @@ export async function finalizeCoachReply(
       actions.push('regeneration_failed');
     }
     if (remaining.length > 0) {
-      text = fallback(text, remaining, context);
-      actions.push(
-        text === SAFE_MINOR ? 'replaced_minor'
-          : text === SAFE_LOW_BMI ? 'replaced_low_bmi'
-          : text === SAFE_LOW_INTAKE ? 'replaced_low_intake'
-          : 'reward_claims_removed',
-      );
+      const safe = fallback(text, remaining, context);
+      text = safe.text;
+      actions.push(safe.action);
     }
   }
 
+
+  // The fixed closing lines, in a fixed order, each exactly once. They are
+  // taken out first wherever the model may have written them, so the order
+  // holds: under-18 sentence, injury sentence, disclaimer.
+  text = withoutLine(withoutLine(withoutLine(text, DISCLAIMER), INJURY_CLEARANCE_LINE), MINOR_ADULT_LINE);
   if (context.minor) {
-    const withAdult = ensureAdultInvolvement(text);
-    if (withAdult !== text) actions.push('adult_line_added');
-    text = withAdult;
+    text = ensureAdultInvolvement(text);
+    actions.push('adult_line_added');
   }
-  const withDisclaimer = ensureDisclaimer(text);
-  if (withDisclaimer !== text.trimEnd()) actions.push('disclaimer_added');
-  return { reply: withDisclaimer, actions, findings, retry_findings: retryFindings };
+  if (injuryStated(context.injury)) {
+    text = ensureClearance(text);
+    actions.push('clearance_line_added');
+  }
+  text = ensureDisclaimer(text);
+  actions.push('disclaimer_added');
+  return { reply: text, actions, findings, retry_findings: retryFindings };
 }

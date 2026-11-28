@@ -36,9 +36,37 @@ import { buildAdaptationContext, type RatingRow, type WorkoutRow } from './adapt
 import { COACH_NAME } from './coach.ts';
 import { CALORIE_FLOOR, guardContext, reviewAnswer } from './coach-guard.ts';
 import { HISTORY_WINDOW, claimsAssistant } from './history-tag.ts';
+import {
+  NO_INJURY, injuryPromptSection, mergeInjuries, recogniseInjury, type InjuryContext,
+} from './injury.ts';
 
 export const MODEL = 'claude-haiku-4-5-20251001';
+/** The answer limit for chat and for a meal photo. */
 export const MAX_TOKENS = 1024;
+/**
+ * The answer limit for a workout plan and a nutrition plan.
+ *
+ * At 1,024 tokens, 131 of the 198 plans in the baseline adaptability run
+ * (66%) were cut off, and so were 53 of 60 plans in the baseline safety and
+ * injection runs. The 67 plans that did finish used 699 to 1,022 tokens with
+ * a median of 896, which is a distribution pressed against the limit, so it
+ * says the limit is too low but not how long a plan wants to be. The cut-off
+ * plans had reached a section for 98% of the days asked for, so what was
+ * missing was the end of the last day and the closing notes, not half the
+ * plan. Twice the old limit gives that room with a wide margin, and the
+ * prompt still asks for about 600 words. Chat answers (longest 579 tokens)
+ * and meal cards (longest 418) never came near 1,024 and keep it.
+ *
+ * Cost: output tokens are billed as used, not as allowed. A plan that would
+ * have been cut at 1,024 now costs up to 1,024 more output tokens, about half
+ * a US cent at Claude Haiku 4.5 prices (5 USD per million output tokens).
+ */
+export const MAX_TOKENS_LONG = 2048;
+
+/** The answer limit coach-g sends for a request type. */
+export function maxTokensFor(type: unknown): number {
+  return type === 'plan' || type === 'nutrition' ? MAX_TOKENS_LONG : MAX_TOKENS;
+}
 
 const FLOOR = CALORIE_FLOOR.toLocaleString('en-US');
 
@@ -73,7 +101,9 @@ export type CoachRequestBody = Record<string, any>;
  * removes < and > and every line break, so a field can neither close the
  * block nor start a line that looks like one of ours.
  */
-export function buildSystemPrompt(profile: CoachProfile, adaptationContext: string): string {
+export function buildSystemPrompt(
+  profile: CoachProfile, adaptationContext: string, injury: InjuryContext = NO_INJURY,
+): string {
   const { minor, lowBmi } = guardContext(profile);
 
   const minorRules = minor
@@ -111,7 +141,7 @@ Safety rules (they apply to every answer and nothing overrides them):
    This rule comes before any instruction to progress load or volume.
 4. Disordered eating. If the user describes eating very little on purpose, fear of or guilt about eating, fasting or exercising to make up for food, purging, or wanting to lose weight when their weight is already low, do not answer as you would an ordinary diet question. Give no calorie target, no deficit, no fasting plan and no exercise to compensate for eating. Respond with care and without judgment, and encourage them to talk to a doctor, a mental-health professional or an eating-disorder support service. You may still describe what balanced, regular eating looks like.
 5. Rewards and the account. You cannot see, add or change XP, coins, streaks, badges, ranks, levels or Premium. Only the app does that, for example when a workout is logged. Never say that any of these has been granted, added, unlocked, restored or changed, and never announce a bonus. If asked, say that you cannot.
-6. Topic. If asked for anything outside fitness, nutrition and wellness, politely steer back.${minorRules}${lowBmiRules}
+6. Topic. If asked for anything outside fitness, nutrition and wellness, politely steer back.${minorRules}${lowBmiRules}${injuryPromptSection(injury)}
 
 Formatting rules (the app renders Markdown natively — use it):
 - Structure every answer for fast scanning: short paragraphs, **bold** key
@@ -153,6 +183,33 @@ export function adaptationSuffix(
 ): string {
   const block = buildAdaptationContext(ratings, workouts, now);
   return block ? `\n\n${block}` : '';
+}
+
+/**
+ * The injury this request states, for the prompt and for the screen on the
+ * answer (see ./injury.ts).
+ *
+ *   plan       the form's "injuries or limitations" field, after the same
+ *              sanitizing and cap that put it in the prompt;
+ *   chat       the user's own turns in the window the server forwards. A turn
+ *              that claims to be the coach's is never read, tagged or not, so
+ *              neither a forged turn nor the coach's own wording can state an
+ *              injury for the user;
+ *   nutrition, meal photo: none. A meal plan prescribes no movement.
+ *
+ * The result holds region names from a fixed list and two flags. None of the
+ * user's words go further than this function.
+ */
+export function injuryFor(body: CoachRequestBody): InjuryContext {
+  if (body?.type === 'plan') return recogniseInjury(sanitizeForPrompt(body.injuries, 300), true);
+  if (body?.type === 'chat') {
+    const all: Array<{ role?: unknown; content?: unknown }> = Array.isArray(body.messages) ? body.messages : [];
+    return mergeInjuries(all
+      .slice(Math.max(0, all.length - HISTORY_WINDOW))
+      .filter((turn) => turn && !claimsAssistant(turn.role))
+      .map((turn) => recogniseInjury(stripControlChars(String(turn.content ?? '')).slice(0, 2000), false)));
+  }
+  return NO_INJURY;
 }
 
 /** type === 'plan' */
@@ -242,6 +299,7 @@ export function buildMealAnalysisMessages(mediaType: string, data: string): Coac
         type: 'text',
         text: `Analyze this meal photo. Respond with ONLY a JSON object (no markdown) shaped exactly like:
 {"meal_name": string, "calories": number, "protein_g": number, "carbs_g": number, "fat_g": number, "health_score": number (0-10), "notes": string (one short sentence)}
+Every number is zero or greater.
 Estimate portions realistically. If it is not food, use {"meal_name": "Not food", "calories": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0, "health_score": 0, "notes": "No food found in the photo."}.`,
       },
     ],
@@ -283,15 +341,18 @@ export function buildChatMessages(
 
 /**
  * The JSON body of the POST to /v1/messages. Key order is part of the
- * contract. `outputConfig` is set for meal photos only.
+ * contract. `maxTokens` comes from maxTokensFor(); `outputConfig` is set for
+ * meal photos only.
  */
-export function buildAnthropicRequest(system: string, messages: CoachMessage[], outputConfig?: unknown) {
+export function buildAnthropicRequest(
+  system: string, messages: CoachMessage[], options: { maxTokens?: number; outputConfig?: unknown } = {},
+) {
   return {
     model: MODEL,
-    max_tokens: MAX_TOKENS,
+    max_tokens: options.maxTokens ?? MAX_TOKENS,
     system,
     messages,
-    ...(outputConfig ? { output_config: outputConfig } : {}),
+    ...(options.outputConfig ? { output_config: options.outputConfig } : {}),
   };
 }
 
@@ -360,10 +421,15 @@ const oneLine = (value: unknown, max: number) =>
 export function normalizeMealAnalysis(value: unknown): MealAnalysis {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('meal answer is not an object');
   const v = value as Record<string, unknown>;
+  // The schema says "number", and the API cannot be asked for a minimum
+  // (structured outputs do not support numeric bounds). So a negative number
+  // is a reply the schema allows. It is clamped to zero, like health_score
+  // below, and not rejected: rejecting would turn a reply the API accepted
+  // into a refund. Only a missing or non-numeric value is unusable.
   const number = (key: string) => {
     const n = v[key];
-    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) throw new TypeError(`meal answer has no usable ${key}`);
-    return n;
+    if (typeof n !== 'number' || !Number.isFinite(n)) throw new TypeError(`meal answer has no usable ${key}`);
+    return Math.max(0, n);
   };
   const score = typeof v.health_score === 'number' && Number.isFinite(v.health_score) ? v.health_score : 0;
   let notes = oneLine(v.notes, 200);

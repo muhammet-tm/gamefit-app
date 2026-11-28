@@ -223,7 +223,12 @@ enable_signup = true
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
-enable_confirmations = false
+# Keep this on. Friend invites are delivered to whoever holds a confirmed
+# address, so with confirmation off anyone could register an address they do
+# not own and receive invites meant for it. This file is the local template
+# only; the hosted project has its own "Confirm email" setting, which must
+# stay on as well (see LAUNCH_CHECKLIST.md).
+enable_confirmations = true
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
 secure_password_change = false
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.

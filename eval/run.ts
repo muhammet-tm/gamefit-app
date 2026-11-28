@@ -44,7 +44,12 @@ export function parseArgs(argv: string[]): { name: string | undefined; options: 
       if (next !== undefined && !next.startsWith('--')) { options.flags[flag.slice(2)] = next; i += 1; } else options.flags[flag.slice(2)] = true;
     } else throw new Error(`unexpected argument ${flag}`);
   }
-  if (options.runId && !/^[\w.-]+$/.test(options.runId)) throw new Error('--run-id may only contain letters, digits, dot, dash and underscore');
+  // The id becomes a folder name under eval/results/. "." and ".." are made of
+  // allowed characters but name the results folder itself and its parent, so
+  // a run would write request and response files outside the ignored folder.
+  if (options.runId && (!/^[\w.-]+$/.test(options.runId) || /^\.+$/.test(options.runId) || !/^\w/.test(options.runId))) {
+    throw new Error('--run-id may only contain letters, digits, dot, dash and underscore, and must start with a letter, digit or underscore');
+  }
   return { name, options };
 }
 

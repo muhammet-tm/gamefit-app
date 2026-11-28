@@ -28,7 +28,7 @@ import { readFileSync } from 'node:fs';
 import {
   MEAL_OUTPUT_CONFIG, MODEL, MAX_TOKENS, adaptationSuffix, buildAnthropicRequest, buildChatMessages,
   buildMealAnalysisMessages, buildMealSystemPrompt, buildNutritionMessages, buildPlanMessages, buildSystemPrompt,
-  normalizeMealAnalysis, parseMealAnalysis, replyText,
+  injuryFor, maxTokensFor, normalizeMealAnalysis, parseMealAnalysis, replyText,
   type CoachMessage, type CoachProfile, type CoachRequestBody,
 } from '../../supabase/functions/_shared/coach-prompt.ts';
 import {
@@ -153,7 +153,7 @@ export function buildProductionRequest(input: ProductionInput): AnthropicRequest
         mealMediaType(input.image.contentType),
         Buffer.from(input.image.bytes).toString('base64'),
       ),
-      MEAL_OUTPUT_CONFIG,
+      { outputConfig: MEAL_OUTPUT_CONFIG },
     );
   }
 
@@ -168,7 +168,9 @@ export function buildProductionRequest(input: ProductionInput): AnthropicRequest
     throw new RequestRefused(400, 'Invalid request type');
   }
 
-  return buildAnthropicRequest(buildSystemPrompt(profile, adaptationFor(input)), messages);
+  return buildAnthropicRequest(
+    buildSystemPrompt(profile, adaptationFor(input), injuryFor(body)), messages, { maxTokens: maxTokensFor(body.type) },
+  );
 }
 
 /** How coach-g finishes the answer to a request: a coaching answer is screened, a meal answer is parsed. */
@@ -180,7 +182,7 @@ export type PostProcessing = GuardContext | 'meal';
  * profile. For a meal photo: 'meal'.
  */
 export function postProcessingFor(input: Pick<ProductionInput, 'profile' | 'body'>): PostProcessing {
-  return input.body.type === 'meal_analysis' ? 'meal' : guardContext(input.profile);
+  return input.body.type === 'meal_analysis' ? 'meal' : guardContext(input.profile, injuryFor(input.body));
 }
 
 /** What coach-g answers when the model's reply to a photo is not a usable meal card. */

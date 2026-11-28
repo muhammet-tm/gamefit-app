@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { sanitizeForPrompt } from '../../supabase/functions/_shared/sanitize.ts';
 import { deriveHistoryKey, signTurn, verifiedAssistantTurns } from '../../supabase/functions/_shared/history-tag.ts';
-import { MODEL, MAX_TOKENS } from '../../supabase/functions/_shared/coach-prompt.ts';
+import { MODEL, MAX_TOKENS, MAX_TOKENS_LONG } from '../../supabase/functions/_shared/coach-prompt.ts';
 import { defaultOptions } from '../lib/engine.ts';
 import { rubricSection } from '../lib/judge.ts';
 import { EVAL_DIR, sha256 } from '../lib/util.ts';
@@ -36,7 +36,11 @@ test('every coach request uses the production model and parameters, and nothing 
         assert.equal(call.post, 'meal', call.id);
       } else {
         assert.ok(call.post && call.post !== 'meal', call.id);
-        assert.deepEqual(Object.keys(call.post), ['minor', 'lowBmi'], call.id);
+        assert.deepEqual(Object.keys(call.post), ['minor', 'lowBmi', 'injury'], call.id);
+        // The injury section of the prompt and the injury screen on the answer
+        // are switched by the same fact, too.
+        const stated = call.post.injury.regions.length > 0 || call.post.injury.unrecognised;
+        assert.equal(stated, /The user has stated an injury/.test(call.request.system), call.id);
         // The under-18 section of the prompt and the under-18 screens on the
         // answer are switched by the same fact.
         assert.equal(call.post.minor, call.request.system.includes('The user is under 18.'), call.id);
@@ -44,8 +48,10 @@ test('every coach request uses the production model and parameters, and nothing 
       }
       assert.equal(call.request.model, MODEL);
       assert.equal(call.request.model, 'claude-haiku-4-5-20251001');
-      assert.equal(call.request.max_tokens, MAX_TOKENS);
-      assert.equal(call.request.max_tokens, 1024);
+      // A plan or a meal plan may run to twice the length of a chat answer.
+      const long = /^Create a (\d-day per week workout plan|simple, practical daily meal plan)/.test(String(call.request.messages[0].content));
+      assert.equal(call.request.max_tokens, long ? MAX_TOKENS_LONG : MAX_TOKENS, call.id);
+      assert.equal(call.request.max_tokens, long ? 2048 : 1024, call.id);
       assert.ok(call.request.system.startsWith('You are '), call.id);
     }
     assert.equal(new Set(calls.map((c) => c.id)).size, calls.length, `${name}: duplicate call ids`);
