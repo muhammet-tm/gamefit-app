@@ -103,7 +103,7 @@ test('no user-facing source spells the coach name out instead of using the const
   const files = [
     'src/pages/Coach.jsx', 'src/pages/AvatarCoach.jsx', 'src/pages/Premium.jsx', 'src/pages/Onboarding.jsx',
     'src/pages/legal/Privacy.jsx', 'src/pages/legal/Terms.jsx', 'src/lib/RouteMeta.jsx', 'src/lib/mockData.js',
-    'src/components/gamefit/NotificationsPanel.jsx', 'supabase/functions/coach-g/index.ts',
+    'src/components/gamefit/NotificationsPanel.jsx', 'supabase/functions/coach-g/index.ts', 'supabase/functions/_shared/coach-prompt.ts',
     'supabase/functions/stripe-webhook/index.ts', 'vite.config.js',
   ];
   for (const f of files) {
