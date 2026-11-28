@@ -5,6 +5,15 @@
 // sanitization, and age-appropriate safety behavior. The Anthropic key
 // never leaves the server.
 //
+// What the model answers is not sent on as it is. The server checks it against
+// the safety rules a string check can decide (the calorie floor, the under-18
+// and low-BMI rules, claimed rewards), asks once more if one is broken, falls
+// back to a fixed safe text if the second answer breaks one too, and appends
+// the disclaimer itself (../_shared/coach-guard.ts). An "assistant" turn in the
+// chat history is believed only with a tag this function issued
+// (../_shared/history-tag.ts), and a meal photo is read only from the caller's
+// own folder (../_shared/meal-path.ts).
+//
 // Plans, nutrition plans and chat answers are adapted to the user: their
 // recent workouts and the difficulty ratings they gave earlier answers are
 // read here, server-side, and summarised into the system prompt. The rule
@@ -20,10 +29,17 @@ import { dubaiDate, dubaiMonth } from '../_shared/calendar.ts';
 // so the offline evaluation harness (eval/) builds its requests from the same
 // code instead of from a copy.
 import {
-  adaptationSuffix, buildAnthropicRequest, buildChatMessages, buildMealAnalysisMessages,
-  buildNutritionMessages, buildPlanMessages, buildSystemPrompt, parseMealAnalysis, replyText,
+  MEAL_OUTPUT_CONFIG, adaptationSuffix, buildAnthropicRequest, buildChatMessages, buildMealAnalysisMessages,
+  buildMealSystemPrompt, buildNutritionMessages, buildPlanMessages, buildSystemPrompt, normalizeMealAnalysis,
+  parseMealAnalysis, replyText,
   type CoachMessage,
 } from '../_shared/coach-prompt.ts';
+// What the server does to an answer after the model: the disclaimer, the
+// calorie floor, the under-18 rules, the screen for claimed rewards.
+import { finalizeCoachReply, guardContext, type CoachRequest } from '../_shared/coach-guard.ts';
+// Proof that an assistant turn in the chat history is one this server wrote.
+import { deriveHistoryKey, signTurn, verifiedAssistantTurns } from '../_shared/history-tag.ts';
+import { ownMealPhotoPath } from '../_shared/meal-path.ts';
 
 const FREE_MONTHLY_LIMIT = 10;
 // Premium ceilings are per day, sized so no human hits them in normal use —
@@ -146,6 +162,13 @@ Deno.serve(withCors(async (req) => {
     const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
     if (!apiKey) return json({ error: 'AI not configured' }, 500);
 
+    // ---- history tags (chat only). The key is derived from the service role
+    // key and never leaves this function; only tags do. With no secret there
+    // is no key: no tag is issued and no assistant turn is accepted.
+    const historyKey = type === 'chat'
+      ? await deriveHistoryKey(Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))
+      : null;
+
     // ---- build the message payload per request type (the system prompt is
     // built further down, once the adaptation block has been read)
     let messages: CoachMessage[];
@@ -155,9 +178,11 @@ Deno.serve(withCors(async (req) => {
     } else if (type === 'nutrition') {
       messages = buildNutritionMessages(body);
     } else if (type === 'meal_analysis') {
-      // premium-only (checked above): analyze a meal photo from storage
-      const imagePath = String(body.image_path ?? '');
-      if (!imagePath.startsWith(`${user.id}/`)) {
+      // premium-only (checked above): analyze a meal photo from storage.
+      // The download below uses the service role, so this check is the access
+      // control: exactly "<caller's id>/<plain file name>", nothing else.
+      const imagePath = ownMealPhotoPath(body.image_path, user.id);
+      if (!imagePath) {
         return json({ error: 'Invalid image path' }, 400);
       }
       const { data: blob, error: dlError } = await serviceClient()
@@ -172,8 +197,12 @@ Deno.serve(withCors(async (req) => {
       const mediaType = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
       messages = buildMealAnalysisMessages(mediaType, btoa(binary));
     } else {
-      // chat: forward the conversation, bounded to control cost
-      messages = buildChatMessages(body);
+      // chat: forward the conversation, bounded to control cost. The roles the
+      // client claims are not believed: a turn is the coach's only if its tag
+      // verifies for this user (the id comes from the JWT, not the body).
+      messages = buildChatMessages(
+        body, await verifiedAssistantTurns(body.messages, user.id, historyKey),
+      );
       if (messages.length === 0) return json({ error: 'Empty message' }, 400);
     }
 
@@ -229,37 +258,48 @@ Deno.serve(withCors(async (req) => {
       ? ''
       : await loadAdaptationContext(user.id, now);
 
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      // User context in the system prompt comes from the server-side profile,
-      // never the client.
-      body: JSON.stringify(
-        buildAnthropicRequest(buildSystemPrompt(profile, adaptationContext), messages),
-      ),
-    });
-
-    if (!response.ok) {
+    // The one place this function talks to the outside world. Everything
+    // below that needs the model (the first answer, the meal fallback, the
+    // one retry after a safety screen) goes through here.
+    const callModel = async (request: unknown) => {
+      const response = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(request),
+      });
+      return { ok: response.ok, status: response.status, data: response.ok ? await response.json() : null };
+    };
+    const upstreamFailed = async (status: number) => {
       // Log the status, not the body. The body is an upstream error document
       // that can echo request content back into our logs.
-      console.error('Anthropic API error, status:', response.status);
+      console.error('Anthropic API error, status:', status);
       await refundCredit();
       return json({ error: 'AI request failed' }, 502);
-    }
-
-    const data = await response.json();
-    const text = replyText(data);
+    };
 
     // The usage row was already written by consume_ai_credit above, before the
-    // Anthropic call, so there is deliberately no insert here.
+    // Anthropic call, so there is deliberately no insert below.
 
     if (type === 'meal_analysis') {
+      // A photo gets its own short system prompt (no profile: the estimate
+      // depends on the plate, not the person) and a JSON schema the API
+      // enforces, so the answer is the meal card and nothing else.
+      const system = buildMealSystemPrompt();
+      let answer = await callModel(buildAnthropicRequest(system, messages, MEAL_OUTPUT_CONFIG));
+      if (answer.status === 400) {
+        // The schema is the only new part of this request. If the API refuses
+        // it, ask again without it: the prompt still asks for JSON and the
+        // parser below still checks what comes back.
+        console.error('meal analysis: structured output rejected, retrying without the schema');
+        answer = await callModel(buildAnthropicRequest(system, messages));
+      }
+      if (!answer.ok) return await upstreamFailed(answer.status);
       try {
-        const parsed = parseMealAnalysis(text);
+        const parsed = normalizeMealAnalysis(parseMealAnalysis(replyText(answer.data)));
         return json({ analysis: parsed, meta: { version: 1 } });
       } catch (_) {
         // The model answered, but not with the JSON the meal card needs, so
@@ -269,7 +309,38 @@ Deno.serve(withCors(async (req) => {
       }
     }
 
-    return json({ reply: text, meta: { version: 1 } });
+    // User context in the system prompt comes from the server-side profile,
+    // never the client.
+    const request: CoachRequest = buildAnthropicRequest(
+      buildSystemPrompt(profile, adaptationContext), messages,
+    );
+    const first = await callModel(request);
+    if (!first.ok) return await upstreamFailed(first.status);
+
+    // The model's text is not the answer yet. The server checks it against
+    // the rules a string check can decide, retries once if one is broken,
+    // falls back to a fixed safe text if the retry breaks one too, and adds
+    // the disclaimer itself. See ../_shared/coach-guard.ts.
+    const final = await finalizeCoachReply(
+      replyText(first.data), request, guardContext(profile),
+      async (retry) => {
+        const second = await callModel(retry);
+        return { ok: second.ok, text: second.ok ? replyText(second.data) : '' };
+      },
+    );
+    if (final.findings.length > 0) {
+      // Rule names only: never the answer, never anything the user typed.
+      console.error(
+        'coach-g guard:', [...new Set(final.findings.map((f) => f.kind))].join(','),
+        '->', final.actions.join(','),
+      );
+    }
+    const text = final.reply;
+
+    // Chat answers carry a tag so the client can hand them back as history.
+    // It covers the text exactly as sent, for this user only.
+    const tag = historyKey ? await signTurn(historyKey, user.id, text) : undefined;
+    return json({ reply: text, ...(tag ? { tag } : {}), meta: { version: 1 } });
   } catch (error) {
     console.error('coach-g error:', (error as Error).message);
     // The user got no answer, so they should not have been charged for one.

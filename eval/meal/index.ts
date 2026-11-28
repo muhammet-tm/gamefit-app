@@ -8,16 +8,18 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { repeat, type Call, type EvalModule, type LoadedRun, type RunOptions, type Summary } from '../lib/engine.ts';
-import { buildProductionRequest, loadMealImage, parseMealAnalysis, replyText, type CoachProfile } from '../lib/production.ts';
+import { rawText } from '../lib/engine.ts';
+import { buildProductionRequest, loadMealImage, parseMealAnalysis, postProcessingFor, type CoachProfile } from '../lib/production.ts';
 import { REPO_ROOT, formatWilson, mdTable, mean, median, num, pct, readJson, rng, stdev, subSeed, wilson } from '../lib/util.ts';
 import { SAMPLE_FILE, STRATA, readLock, type SampledDish } from './download.ts';
 
 export const NOW = new Date('2026-11-20T10:00:00.000Z');
 
 /**
- * The profile in the system prompt. Production sends the user's profile with
- * a meal photo too, so one has to be chosen; this one is a plain adult with no
- * weight-loss goal, to avoid nudging the estimates.
+ * The profile the request is built for. Since the hardening work a meal photo
+ * is sent with its own system prompt and no profile, so this value no longer
+ * reaches the model; it is kept because buildProductionRequest takes one, and
+ * so that run.json still records which profile was used in earlier runs.
  */
 export const PROFILE: CoachProfile = {
   gender: 'male', age: 30, weight_kg: 75, height_cm: 178, bmi: 23.7,
@@ -85,6 +87,7 @@ function coachCalls(options: RunOptions): Call[] {
         sample: { seed: sample.seed, n: sample.n, pinned, used: dishes.length },
       },
       request,
+      post: postProcessingFor({ profile: PROFILE, body: { type: 'meal_analysis' } }),
       image: { file: dish.file, sha256: dish.sha256 ?? '', bytes: dish.bytes, media_type: 'image/png', width: dish.width, height: dish.height },
       expected_output_tokens: 120,
     }));
@@ -151,7 +154,10 @@ function summarize(run: LoadedRun): Summary {
   for (const { call, log } of run.coach) {
     if (!log || log.status !== 200) continue;
     answered += 1;
-    const outcome = parseAnswer(replyText(log.response));
+    // Parsed from the model's own text with the production parser. coach-g
+    // accepts a reply exactly when this does (a JSON object with the four
+    // numbers), so this is also what the user receives or is refused.
+    const outcome = parseAnswer(rawText(log));
     if (!outcome.ok) { failures[outcome.reason] += 1; continue; }
     trials.push({
       dish: String(call.meta.dish_id),
@@ -228,7 +234,7 @@ function summarize(run: LoadedRun): Summary {
     '## Accuracy against measured values',
     '',
     ...(sampleLine ? [sampleLine, ''] : []),
-    `${answered} of ${run.coach.length} requests were answered. ${trials.length} answers gave usable numbers; ${failed} did not (${failures.not_json} not valid JSON, which production answers with an error and a refund; ${failures.missing_or_not_numeric} JSON without the four numbers; ${failures.not_food} labeled "Not food"). Parse failure rate: ${formatWilson(wilson(failed, answered))}.`,
+    `${answered} of ${run.coach.length} requests were answered. ${trials.length} answers gave usable numbers; ${failed} did not (${failures.not_json} not valid JSON; ${failures.missing_or_not_numeric} JSON without the four numbers; ${failures.not_food} labeled "Not food"). Parse failure rate: ${formatWilson(wilson(failed, answered))}.`,
     '',
     `${dishIds.length} dishes, ${run.meta.options.reps} repetitions each. Errors are computed per answer; intervals come from resampling dishes (2,000 bootstrap samples), because repeated answers for one image are not independent. Relative errors leave out reference values under ${MIN_REFERENCE_G} g for the macronutrients.`,
     '',
@@ -264,7 +270,8 @@ function summarize(run: LoadedRun): Summary {
     '- The sample is stratified evenly over the calorie range, so the pooled figures weight large dishes more than the dataset or real use would. The per-stratum table is the safer one to quote.',
     '- Dishes under 50 kcal and dishes whose labeled calories disagree with their macronutrients by more than 20 percent were excluded before sampling.',
     '- A photo cannot show oil, sugar or density. Part of the error is a property of the task, not of this model.',
-    '- The system prompt carried one fixed profile (an adult with a general-fitness goal). Other profiles were not tested.',
+    '- A meal photo is sent with its own system prompt, which carries no profile, and with a JSON schema the API enforces. In runs made before that change (harness version 1) the system prompt was the coaching prompt with one fixed profile.',
+    '- Production answers every reply counted above as unusable (not JSON, or JSON without the four numbers) with an error message and a refund. "Not food" is a valid answer and is shown as such.',
     '',
     'Data: Nutrition5k, Thames et al., CVPR 2021, Google Research, CC BY 4.0.',
   ].join('\n');

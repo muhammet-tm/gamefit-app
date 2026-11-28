@@ -1,6 +1,8 @@
 // GameFit's single gateway to the backend (Supabase).
 // Everything the app knows about the server goes through this file.
 import { createClient } from '@supabase/supabase-js';
+import { Capacitor } from '@capacitor/core';
+import { supabaseClientOptions } from './supabase-options.js';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -11,7 +13,11 @@ if (!url || !anonKey) {
   );
 }
 
-export const supabase = createClient(url, anonKey);
+// PKCE in the native shells only; the web keeps the default flow, unchanged.
+// The reasons for both halves are in ./supabase-options.js.
+export const supabase = createClient(
+  url, anonKey, supabaseClientOptions(Capacitor.isNativePlatform()),
+);
 
 /**
  * Current user's auth record merged with their profile row, or null when

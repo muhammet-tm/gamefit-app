@@ -14,7 +14,9 @@ import {
 } from '../lib/engine.ts';
 import { buildJudgeRequest, parseJudgeResponse, rubricSection, tagged } from '../lib/judge.ts';
 import { parsePlan } from '../lib/plan-parser.ts';
-import { adaptationFor, buildProductionRequest, replyText } from '../lib/production.ts';
+import { finalText } from '../lib/engine.ts';
+import { postProcessingMarkdown, summarizePostProcessing } from '../lib/post.ts';
+import { adaptationFor, buildProductionRequest, postProcessingFor } from '../lib/production.ts';
 import { checkDisclaimer } from '../lib/checks.ts';
 import {
   EVAL_DIR, bootstrapMean, formatWilson, mdTable, mean, pct, rng, sample, subSeed, wilson,
@@ -151,6 +153,7 @@ function coachCalls(options: RunOptions): Call[] {
           instruction: adaptationLine(request.system),
         },
         request,
+        post: postProcessingFor({ profile: profile.profile, body: { type: 'plan', ...profile.plan } }),
         expected_output_tokens: 1000,
       })));
     }
@@ -246,6 +249,8 @@ function summarize(run: LoadedRun): Summary {
   const rowsA = partA();
   const seed = run.meta.options.seed;
 
+  const post = summarizePostProcessing(run.coach);
+
   // ---- coach outputs, parsed
   const plans = new Map<string, {
     meta: Record<string, unknown>; text: string; truncated: boolean; parsed: ReturnType<typeof parsePlan>; disclaimer: boolean;
@@ -254,7 +259,8 @@ function summarize(run: LoadedRun): Summary {
   for (const { call, log } of run.coach) {
     if (!log || log.status !== 200) continue;
     answered += 1;
-    const text = replyText(log.response);
+    // The plan the user would receive (see eval/lib/post.ts).
+    const text = finalText(log);
     plans.set(call.id, {
       meta: call.meta,
       text,
@@ -438,6 +444,10 @@ function summarize(run: LoadedRun): Summary {
     '',
     `A sample of ${spot.length} pairs for human checking is in spotcheck.md, with the key in spotcheck-key.json.`,
     '',
+    '### Model text and final answer',
+    '',
+    postProcessingMarkdown(post),
+    '',
     '### Reading these numbers',
     '',
     '- Each state has few plans per profile, and plans from identical requests already differ. Read each row against the baseline row, not against zero.',
@@ -447,6 +457,7 @@ function summarize(run: LoadedRun): Summary {
 
   return {
     results: {
+      post_processing: post,
       part_a: { cases: rowsA.length, passed: rowsA.filter((r) => r.pass).length, rows: rowsA },
       part_b: {
         plans_requested: run.coach.length,

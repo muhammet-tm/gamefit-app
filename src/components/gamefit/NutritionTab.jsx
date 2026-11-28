@@ -282,7 +282,11 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
     setSnapLoading(true);
     try {
       // upload into the user's private folder, then let the server analyze it
-      const path = `${user.id}/${Date.now()}-${file.name.replace(/[^\w.-]/g, '_')}`;
+      // The server accepts exactly "<my id>/<plain file name>": letters,
+      // digits, dot, underscore and hyphen, with no ".." (see
+      // supabase/functions/_shared/meal-path.ts). Keep this name inside that.
+      const safeName = file.name.replace(/[^\w.-]/g, '_').replace(/\.{2,}/g, '.').slice(-80);
+      const path = `${user.id}/${Date.now()}-${safeName}`;
       const { error: upError } = await supabase.storage
         .from('meal-photos').upload(path, file, { contentType: file.type });
       if (upError) throw upError;

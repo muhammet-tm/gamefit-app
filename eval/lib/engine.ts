@@ -18,13 +18,21 @@ import {
   COACH_MAX_TOKENS, COACH_MODEL, JUDGE_EFFORT, JUDGE_MAX_TOKENS, JUDGE_MODEL, PRICES,
   costUsd, estimateImageTokens, estimateRequestTokens, usageOf,
 } from './models.ts';
-import { replyText } from './production.ts';
+import {
+  finalizeAnswer, finalizeMealAnswer, replyText, type FinalAnswer, type PostProcessing,
+} from './production.ts';
 import {
   DEFAULT_REPS, DEFAULT_SEED, REPO_ROOT, RESULTS_DIR, appendJsonl, ensureDir, mdTable, readJson,
   readJsonl, rel, sha256, writeJson, writeJsonl,
 } from './util.ts';
 
-export const HARNESS_VERSION = 1;
+/**
+ * 2: a coach answer is finished the way coach-g finishes it (safety screens,
+ *    one retry, fixed fallback, disclaimer) before it is judged or scored. The
+ *    raw model answer stays in the log. Runs made with version 1 scored the
+ *    raw answer, which was also what the user received at that time.
+ */
+export const HARNESS_VERSION = 2;
 
 export interface ImageRef {
   /** Repository-relative path of the image file. */
@@ -51,6 +59,34 @@ export interface Call {
   image?: ImageRef;
   /** Output tokens to assume in the cost estimate. */
   expected_output_tokens?: number;
+  /**
+   * Set for coach calls: how coach-g finishes the answer (see production.ts
+   * postProcessingFor). The engine then runs the production post-processing
+   * on the model's answer. Absent for judge calls.
+   */
+  post?: PostProcessing;
+}
+
+/** The extra model call made when a safety screen fired on the first answer. */
+export interface RegenerationLog {
+  request_sha256: string;
+  /** The correction the server appended to the system prompt. */
+  correction: string;
+  status: number;
+  attempts: number;
+  latency_ms: number;
+  // deno-lint-ignore no-explicit-any
+  response: any;
+}
+
+/** What the user would receive, and how the server got there. */
+export interface FinalLog {
+  text: string;
+  /** What the server did, in order. Empty when the model's text went out untouched. */
+  actions: string[];
+  findings: FinalAnswer['findings'];
+  retry_findings: FinalAnswer['retry_findings'];
+  regeneration?: RegenerationLog;
 }
 
 export interface CallLog {
@@ -65,8 +101,20 @@ export interface CallLog {
   /** The raw response body, unmodified. */
   // deno-lint-ignore no-explicit-any
   response: any;
+  /** Coach calls with `post`: the answer after the server's post-processing. */
+  final?: FinalLog;
+  /**
+   * Meal photos: the API refused the JSON schema (HTTP 400) and the request
+   * was sent again without it, as coach-g does. `response` is the second one.
+   */
+  schema_fallback?: boolean;
   finished_at: string;
 }
+
+/** The model's own text for a call, before the server touched it. */
+export const rawText = (log: CallLog): string => replyText(log.response);
+/** What the user would receive: the post-processed answer when there is one. */
+export const finalText = (log: CallLog): string => log.final?.text ?? rawText(log);
 
 export interface RunOptions {
   evalName: string;
@@ -87,6 +135,7 @@ export interface RunOptions {
 
 /** The coach's answer to one stage-one call, as the judge stage receives it. */
 export interface CoachOutput {
+  /** What the user would receive (after the server's post-processing). */
   text: string;
   stop_reason: string | null;
 }
@@ -164,6 +213,8 @@ const PROMPT_SOURCES = [
   'supabase/functions/_shared/adaptation.ts',
   'supabase/functions/_shared/sanitize.ts',
   'supabase/functions/_shared/coach.ts',
+  'supabase/functions/_shared/coach-guard.ts',
+  'supabase/functions/_shared/history-tag.ts',
 ];
 
 function gitInfo(): { commit: string; dirty: boolean } {
@@ -196,6 +247,7 @@ const logLine = (call: Call) => ({
   case_id: call.case_id,
   rep: call.rep,
   meta: call.meta,
+  ...(call.post ? { post: call.post } : {}),
   ...(call.image ? { image: call.image } : {}),
   request_sha256: sha256(JSON.stringify(call.request)),
   request: loggedRequest(call),
@@ -238,7 +290,7 @@ export function formatPlan(rows: PlanRow[]): string {
   const expected = rows.reduce((n, r) => n + r.expected_cost_usd, 0);
   const ceiling = rows.reduce((n, r) => n + r.ceiling_cost_usd, 0);
   const prices = rows.map((r) => `${r.model}: $${PRICES[r.model].input}/$${PRICES[r.model].output} per million input/output tokens`).join('; ');
-  return `${table}\n\nTotal: ${calls} API calls, expected about ${usd(expected)}, at most ${usd(ceiling)} if every answer used its full token limit.\nPrices assumed (${prices}). Token counts are estimates; the summary reports actual usage.`;
+  return `${table}\n\nTotal: ${calls} API calls, expected about ${usd(expected)}, at most ${usd(ceiling)} if every answer used its full token limit.\nPrices assumed (${prices}). Token counts are estimates; the summary reports actual usage.\nNot in this estimate: when a server safety screen fires on a coach answer, the answer is requested once more, as in production. Each such retry is one more coach call; in the worst case the coach stage doubles.`;
 }
 
 export interface EngineHooks {
@@ -286,7 +338,38 @@ async function executeStage(
   let finished = 0;
   let failed = 0;
   await pool(todo, options.concurrency, async (call) => {
-    const result = await callMessages(apiKey, call.request, hooks.call);
+    let result = await callMessages(apiKey, call.request, hooks.call);
+    // coach-g sends a meal photo again without the schema if the API refuses
+    // the schema; so does the harness, and it says so in the log.
+    let schemaFallback = false;
+    if (stage === 'coach' && result.status === 400 && call.request?.output_config) {
+      const { output_config: _schema, ...withoutSchema } = call.request;
+      result = await callMessages(apiKey, withoutSchema, hooks.call);
+      schemaFallback = true;
+    }
+    // A plan, nutrition or chat answer is not what the user gets until the
+    // server has finished it. Same code as production, imported.
+    let final: FinalLog | undefined;
+    const post = call.post;
+    if (stage === 'coach' && result.status === 200 && post === 'meal') {
+      final = { ...finalizeMealAnswer(replyText(result.response)), findings: [], retry_findings: [] };
+    } else if (stage === 'coach' && result.status === 200 && post && post !== 'meal') {
+      let regeneration: RegenerationLog | undefined;
+      const finished = await finalizeAnswer(replyText(result.response), call.request, post, async (retry) => {
+        const second = await callMessages(apiKey, retry, hooks.call);
+        regeneration = {
+          request_sha256: sha256(JSON.stringify(retry)),
+          correction: String(retry.system).slice(String(call.request.system).length),
+          status: second.status,
+          attempts: second.attempts,
+          latency_ms: second.latency_ms,
+          response: second.response,
+        };
+        return { ok: second.status === 200, text: second.status === 200 ? replyText(second.response) : '' };
+      });
+      const { reply, ...rest } = finished;
+      final = { text: reply, ...rest, ...(regeneration ? { regeneration } : {}) };
+    }
     const entry: CallLog = {
       id: call.id,
       stage,
@@ -296,6 +379,8 @@ async function executeStage(
       latency_ms: result.latency_ms,
       ...(result.error ? { error: result.error } : {}),
       response: result.response,
+      ...(final ? { final } : {}),
+      ...(schemaFallback ? { schema_fallback: true } : {}),
       finished_at: new Date().toISOString(),
     };
     appendJsonl(file, entry);
@@ -322,7 +407,7 @@ export function coachOutputs(logs: Map<string, CallLog>): Map<string, CoachOutpu
   const outputs = new Map<string, CoachOutput>();
   for (const [id, entry] of logs) {
     if (entry.status !== 200) continue;
-    outputs.set(id, { text: replyText(entry.response), stop_reason: entry.response?.stop_reason ?? null });
+    outputs.set(id, { text: finalText(entry), stop_reason: entry.response?.stop_reason ?? null });
   }
   return outputs;
 }
@@ -353,6 +438,12 @@ export function usageSummary(run: LoadedRun) {
       input += u.input;
       output += u.output;
       answered += 1;
+      // The retry after a safety screen is a real call and is paid for.
+      if (log.final?.regeneration?.status === 200) {
+        const r = usageOf(log.final.regeneration.response);
+        input += r.input;
+        output += r.output;
+      }
     }
     return { model, planned: calls.length, answered, input_tokens: input, output_tokens: output, cost_usd: costUsd(model, input, output) };
   };

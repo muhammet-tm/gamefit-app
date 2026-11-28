@@ -15,7 +15,7 @@ import CoachMarkdown from '@/components/gamefit/CoachMarkdown';
 import { invokeFunction, saveCoachFeedback } from '@/api/supabase';
 import { track } from '@/lib/analytics';
 import CoachPup from '@/components/brand/CoachPup';
-import { COACH_NAME } from '@/lib/coach';
+import { COACH_NAME, toCoachHistory } from '@/lib/coach';
 
 const AI_LIMIT = 10;
 
@@ -62,7 +62,7 @@ export default function Coach() {
 
   // Chat state
   const [messages, setMessages] = useState([
-    { role: 'ai', content: `Hey! I'm ${COACH_NAME}, your AI fitness coach. Ask me anything about workouts, nutrition, recovery, or training plans. I'm here to help you level up!` }
+    { role: 'ai', local: true, content: `Hey! I'm ${COACH_NAME}, your AI fitness coach. Ask me anything about workouts, nutrition, recovery, or training plans. I'm here to help you level up!` }
   ]);
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
@@ -124,10 +124,14 @@ export default function Coach() {
     try {
       const res = await invokeFunction('coach-g', {
         type: 'chat',
-        messages: updatedMessages.map(m => ({ role: m.role, content: m.content })),
+        messages: toCoachHistory(updatedMessages),
       });
-      const reply = res?.reply || 'Sorry, I could not respond right now.';
-      setMessages(prev => [...prev, { role: 'ai', content: reply, showRating: true, rated: null }]);
+      // The tag is the server's proof that it wrote this answer. It is kept
+      // with the turn and sent back with it; a coach turn without a valid tag
+      // is left out of the history the model sees.
+      setMessages(prev => [...prev, res?.reply
+        ? { role: 'ai', content: res.reply, tag: res.tag, showRating: true, rated: null }
+        : { role: 'ai', local: true, content: 'Sorry, I could not respond right now.' }]);
       track('ai_request', { type: 'chat' });
       incrementAIRequests();
     } catch (err) {
@@ -137,6 +141,7 @@ export default function Coach() {
       } else {
         setMessages(prev => [...prev, {
           role: 'ai',
+          local: true,
           content: err.message || 'Sorry, I could not respond right now.',
         }]);
       }

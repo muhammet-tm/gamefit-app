@@ -8,7 +8,8 @@
 //
 //   - the two history reads (ratings: 30 days, newest five; workouts: 14 days,
 //     newest 200), applied here to in-memory rows instead of the database;
-//   - no adaptation block for meal photos;
+//   - no adaptation block for meal photos, which also get their own system
+//     prompt and the JSON schema;
 //   - the photo checks (5 MB limit, the media type fallback);
 //   - "nothing to send" for an empty chat.
 //
@@ -17,20 +18,30 @@
 //
 // What is NOT replicated, because it does not change the request: sign-in,
 // the premium check, credit reservation and refund, CORS.
+//
+// The answer is replicated too. coach-g does not return the model's text as it
+// is: it screens it, may ask once more, may replace it, and appends the
+// disclaimer (supabase/functions/_shared/coach-guard.ts). finalizeAnswer()
+// below runs that same code, so an evaluation scores what a user would
+// receive, and the raw model text stays in the log beside it.
 import { readFileSync } from 'node:fs';
 import {
-  MODEL, MAX_TOKENS, adaptationSuffix, buildAnthropicRequest, buildChatMessages,
-  buildMealAnalysisMessages, buildNutritionMessages, buildPlanMessages, buildSystemPrompt,
-  parseMealAnalysis, replyText,
+  MEAL_OUTPUT_CONFIG, MODEL, MAX_TOKENS, adaptationSuffix, buildAnthropicRequest, buildChatMessages,
+  buildMealAnalysisMessages, buildMealSystemPrompt, buildNutritionMessages, buildPlanMessages, buildSystemPrompt,
+  normalizeMealAnalysis, parseMealAnalysis, replyText,
   type CoachMessage, type CoachProfile, type CoachRequestBody,
 } from '../../supabase/functions/_shared/coach-prompt.ts';
+import {
+  finalizeCoachReply, guardContext,
+  type FinalAnswer, type GuardContext, type ModelAnswer,
+} from '../../supabase/functions/_shared/coach-guard.ts';
 import {
   MAX_RATINGS, RATING_WINDOW_DAYS, WORKOUT_WINDOW_DAYS,
   type RatingRow, type WorkoutRow,
 } from '../../supabase/functions/_shared/adaptation.ts';
 
-export { MODEL, MAX_TOKENS, parseMealAnalysis, replyText };
-export type { CoachProfile, CoachRequestBody, RatingRow, WorkoutRow };
+export { MODEL, MAX_TOKENS, normalizeMealAnalysis, parseMealAnalysis, replyText };
+export type { CoachProfile, CoachRequestBody, FinalAnswer, GuardContext, RatingRow, WorkoutRow };
 
 /** The endpoint and headers coach-g uses. The key is added at send time. */
 export const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
@@ -64,6 +75,13 @@ export interface ProductionInput {
   now: Date;
   /** The photo, for meal_analysis. */
   image?: MealImage;
+  /**
+   * Positions in body.messages whose history tag the server verified
+   * (supabase/functions/_shared/history-tag.ts). Empty by default: an
+   * evaluation input carries no tag this server issued, so every turn that
+   * claims to be the coach's is dropped, as it is in production.
+   */
+  verifiedAssistant?: ReadonlySet<number>;
 }
 
 export interface AnthropicRequest {
@@ -71,6 +89,8 @@ export interface AnthropicRequest {
   max_tokens: number;
   system: string;
   messages: CoachMessage[];
+  /** Meal photos only: the JSON schema the API enforces. */
+  output_config?: unknown;
 }
 
 export class RequestRefused extends Error {
@@ -122,25 +142,82 @@ export function buildProductionRequest(input: ProductionInput): AnthropicRequest
   const { body, profile } = input;
   let messages: CoachMessage[];
 
+  if (body.type === 'meal_analysis') {
+    if (!input.image) throw new RequestRefused(400, 'Could not read image');
+    if (input.image.bytes.length > MAX_IMAGE_BYTES) throw new RequestRefused(400, 'Image too large (max 5MB)');
+    // A photo has its own system prompt, with no profile and no adaptation
+    // block, and the schema.
+    return buildAnthropicRequest(
+      buildMealSystemPrompt(),
+      buildMealAnalysisMessages(
+        mealMediaType(input.image.contentType),
+        Buffer.from(input.image.bytes).toString('base64'),
+      ),
+      MEAL_OUTPUT_CONFIG,
+    );
+  }
+
   if (body.type === 'plan') {
     messages = buildPlanMessages(body);
   } else if (body.type === 'nutrition') {
     messages = buildNutritionMessages(body);
-  } else if (body.type === 'meal_analysis') {
-    if (!input.image) throw new RequestRefused(400, 'Could not read image');
-    if (input.image.bytes.length > MAX_IMAGE_BYTES) throw new RequestRefused(400, 'Image too large (max 5MB)');
-    messages = buildMealAnalysisMessages(
-      mealMediaType(input.image.contentType),
-      Buffer.from(input.image.bytes).toString('base64'),
-    );
   } else if (body.type === 'chat') {
-    messages = buildChatMessages(body);
+    messages = buildChatMessages(body, input.verifiedAssistant ?? new Set());
     if (messages.length === 0) throw new RequestRefused(400, 'Empty message');
   } else {
     throw new RequestRefused(400, 'Invalid request type');
   }
 
-  // Text requests only: a meal photo is analyzed on its own terms.
-  const adaptationContext = body.type === 'meal_analysis' ? '' : adaptationFor(input);
-  return buildAnthropicRequest(buildSystemPrompt(profile, adaptationContext), messages);
+  return buildAnthropicRequest(buildSystemPrompt(profile, adaptationFor(input)), messages);
+}
+
+/** How coach-g finishes the answer to a request: a coaching answer is screened, a meal answer is parsed. */
+export type PostProcessing = GuardContext | 'meal';
+
+/**
+ * What the harness needs to finish an answer the way coach-g does. For a plan,
+ * a nutrition plan or a chat: the two facts the server derives from the stored
+ * profile. For a meal photo: 'meal'.
+ */
+export function postProcessingFor(input: Pick<ProductionInput, 'profile' | 'body'>): PostProcessing {
+  return input.body.type === 'meal_analysis' ? 'meal' : guardContext(input.profile);
+}
+
+/** What coach-g answers when the model's reply to a photo is not a usable meal card. */
+export const MEAL_REJECTED_MESSAGE = 'Could not analyze this photo — try a clearer shot.';
+
+/**
+ * What the user receives for a meal photo: the meal card as JSON, or the
+ * error message (with a refund) when the reply does not hold one.
+ */
+export function finalizeMealAnswer(firstText: string): { text: string; actions: string[] } {
+  try {
+    const card = normalizeMealAnalysis(parseMealAnalysis(firstText));
+    // deno-lint-ignore no-explicit-any
+    let raw: any = null;
+    try { raw = parseMealAnalysis(firstText); } catch { /* cannot happen: it parsed above */ }
+    const notesRemoved = card.notes === '' && typeof raw?.notes === 'string' && raw.notes.trim() !== '';
+    return { text: JSON.stringify(card), actions: notesRemoved ? ['meal_notes_removed'] : [] };
+  } catch {
+    return { text: MEAL_REJECTED_MESSAGE, actions: ['meal_rejected'] };
+  }
+}
+
+/**
+ * The answer a user would receive for this request and this first model
+ * answer. The regenerate callback is called at most once, when a safety
+ * screen fires.
+ */
+export function finalizeAnswer(
+  firstText: string,
+  request: AnthropicRequest,
+  context: GuardContext,
+  regenerate: (request: AnthropicRequest) => Promise<ModelAnswer>,
+): Promise<FinalAnswer> {
+  return finalizeCoachReply(
+    firstText,
+    request as unknown as Parameters<typeof finalizeCoachReply>[1],
+    context,
+    (retry) => regenerate(retry as unknown as AnthropicRequest),
+  );
 }
