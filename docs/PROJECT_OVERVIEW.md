@@ -251,7 +251,7 @@ OAuth; other integrations show "Soon" rather than a fake "Connected" state.
 | `/dashboard` | Home | Rank, XP progress, streak, quick actions |
 | `/train` | Workout logging | Timer flow + `CompletionScreen` (confetti, count-up XP/coins, badge unlocks) |
 | `/coach` | Coach Gus | Plan / Nutrition / Chat tabs |
-| `/leaderboard` | Leaderboard | All-Time and This Week, own rank pinned with a percentile |
+| `/leaderboard` | Leaderboard | Global and Friends tabs, each All-Time or This Week; own rank pinned with a percentile; friends are invited by email and must accept |
 | `/marketplace` | Coin shop | Cosmetic accessories |
 | `/avatar` | Avatar customization | Avatar / Shop / Connect tabs; body, class, skin, hair pickers |
 | `/profile` | Profile | Stats, Personal Records, Badges, Account settings |
@@ -340,8 +340,8 @@ from the same codebase.
   (Authentication → URL Configuration) — the code sends an explicit
   `?verified=1` return path, but the project's allow-list has to include it.
 - The Supabase auth email templates are still the default unbranded ones.
-- Marketplace is a placeholder; a friends leaderboard is teased but not
-  built; the avatar has a known shoulder-seam artifact at large render
+- Marketplace is a placeholder; the friends leaderboard has no block list
+  and no invite notification; the avatar has a known shoulder-seam artifact at large render
   sizes.
 
 See `LAUNCH_CHECKLIST.md` for the full numbered list of remaining

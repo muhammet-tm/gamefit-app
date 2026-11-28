@@ -93,7 +93,8 @@ Follow docs/STORE_SUBMISSION.md (accounts, builds, listing answers).
 - Engagement emails (daily reminder, weekly summary) are not yet scheduled —
   needs a Resend key + pg_cron wiring (ask Claude when ready).
 - Marketplace partner rewards are an honest "coming soon" preview.
-- Friends leaderboard is a teased future feature.
+- Friends leaderboard: invite by email and accept. No block list yet, and no
+  notification when an invite arrives (the invite waits on the Friends tab).
 - Avatar shoulder seam slightly visible at very large sizes (polish item).
 - Onboarding/timer animations unverifiable in the CI browser (rAF-frozen
   tab) — verified logic-level + on real devices during your phone pass.

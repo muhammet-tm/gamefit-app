@@ -1353,6 +1353,92 @@ credit for a request the server refused or refunded. Merged as `8f909b5`; the
 push redeployed `coach-g` as version 39, and its downloaded source contains the
 fix (`calendar.ts`, the third `refundCredit()`, no `getMonth()`).
 
+## Phase 18: friends leaderboard (branch `feat/friends-leaderboard`, 2026-11-28; NOT merged, migration NOT applied)
+
+The leaderboard page has two tabs, Global and Friends, and a period switch
+(All-Time, This Week) that applies to either. On Friends a player invites
+someone by the email address that person registered with; the friend accepts
+or declines; after acceptance both see each other on a private board. The old
+Friends tab was a Premium-locked "coming soon" placeholder. The lock is gone:
+the database functions do not check the account type, so a lock in the page
+alone would have been decoration. Making it a Premium feature again is a
+product decision and would need the check inside the functions.
+
+**Release order: apply the migration first, then merge.**
+`supabase/migrations/20261128120001_friends_leaderboard.sql` goes up with
+`npx supabase db push` before the branch reaches `main`. The Friends tab has
+no fallback when the functions are missing, and merging to `main` deploys the
+frontend at once. The Supabase GitHub integration probably applies a merged
+migration by itself (see "Open issues"), but that is not confirmed and it
+would land at the same moment as the frontend, so dry-run it
+(`npx supabase db push --dry-run`) and apply it by hand first. The migration
+also replaces `get_leaderboard()`; the new version returns the same eight
+fields, so the frontend already live keeps working between the two steps.
+
+Three tables, none readable or writable by a client (RLS on, no policies,
+every privilege revoked from `anon` and `authenticated`):
+
+- `friend_invites`: one row per invite. `invitee_email` is what the inviter
+  typed; `invitee_id` is the account it can be delivered to, or NULL.
+- `friendships`: one row per accepted pair, smaller id first.
+- `friend_invite_usage`: invite attempts per player per Dubai day.
+
+Six functions, all `SECURITY DEFINER` with a pinned `search_path`, all taking
+the caller from `auth.uid()`: `invite_friend(email)`,
+`respond_to_friend_invite(id, accept)`, `cancel_friend_invite(id)`,
+`remove_friend(user_id)`, `get_friend_invites()`,
+`get_friends_leaderboard(scope)`. Two helpers no client can call,
+`leaderboard_display_name()` and `leaderboard_avatar()`, decide what any board
+says about a player; `get_leaderboard()` now uses them too.
+
+Five things that are easy to break:
+
+1. **An invite must not reveal whether an address is registered.**
+   `invite_friend()` returns `{"ok": true}` and stores the same kind of row
+   either way. An invite that cannot be delivered is a dead letter
+   (`invitee_id` NULL) that only the inviter sees, as the address they typed.
+   A decline, a deleted invitee account, an invite to someone who is already
+   a friend and the leftover half of two crossed invites all become the same
+   dead letter instead of disappearing, because a row that vanishes from the
+   inviter's list says "that address had an account". The only event that
+   confirms an address is the friend accepting. This is why `invitee_id` is
+   `ON DELETE SET NULL` and not `CASCADE`, and why the tables have no SELECT
+   policy at all: a readable `invitee_id` is the leak.
+2. **The page says one sentence after every invite**
+   (`INVITE_SENT_MESSAGE` in `src/components/gamefit/FriendsPanel.jsx`). Do
+   not add a second wording for any server outcome.
+3. **Only confirmed accounts receive invites** (`email_confirmed_at is not
+   null`), so signing up with someone else's address does not collect the
+   invites meant for them. The match is case-insensitive.
+4. **Limits are in the database**: 20 attempts a day (counted in
+   `friend_invite_usage`, so cancelling does not hand them back), 20 pending
+   invites, 100 friends, 254 characters, 30 days until an invite lapses.
+5. **Both boards return the same eight fields**, and a test compares the key
+   sets. The display name is first name plus last initial, at most 23
+   characters, also when it has to be built from `full_name` (the old fallback
+   returned `full_name` whole). `avatar_config` is cut to the six keys that
+   decide which athlete is drawn (`version`, `class`, `body`, `athlete`, and
+   `gender`/`outfit` for configs from the Base44 era).
+
+Account deletion needs no change: `delete-account` deletes the auth user, and
+the foreign keys remove the player's sent invites, friendships and usage rows.
+Invites the player had received keep only the address the inviter typed, and
+lapse within 30 days.
+
+Tests: `tests/unit/friends-sql.test.mjs` (61 tests, part of
+`npm run test:unit`) runs the migration in PGlite and attempts each claim
+above as the role in question. `tests/friends.spec.js` (9 tests) covers the
+page: three signed out in both browsers, six signed in against a stubbed
+Supabase in Chromium only, as `app-open.spec.js` does. The PGlite harness
+gained `email_confirmed_at` and `created_at` on its stand-in `auth.users`.
+`scripts/check-kit-bag-sql.mjs` now applies only the migrations older than the
+Kit Bag, so a later migration cannot be applied underneath it.
+
+Not done, on purpose: no block list (a declined or removed person can be
+invited again, within the daily limit), no notification or email when an
+invite arrives, and no index on `lower(auth.users.email)`, so each invite is
+one scan of the users table. None of it has run against the hosted project.
+
 ## Known limitations (disclosed, not hidden)
 
 - **The adaptive coach loop is deployed but not checked live.** Step 4 of
@@ -1380,8 +1466,9 @@ fix (`calendar.ts`, the third `refundCredit()`, no `getMonth()`).
   rendering (avatars) and Playwright (store screenshots), but a real-phone
   walkthrough is still outstanding.
 - Legal pages are drafts, not lawyer-reviewed.
-- Engagement emails not scheduled; marketplace is a placeholder; friends
-  leaderboard is teased but not built; the drawn SVG rig (dev gallery only
+- Engagement emails not scheduled; marketplace is a placeholder; the friends
+  leaderboard is built on a branch and waits for its migration (phase 18),
+  with no block list and no invite notification; the drawn SVG rig (dev gallery only
   since phase 14) has a known shoulder-seam artifact at large render sizes;
   QA test account needs cleanup before public launch.
 

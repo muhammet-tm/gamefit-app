@@ -26,10 +26,13 @@ await db.exec(`
   create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
 `);
 
-// The two migrations before the Kit Bag, plus everything earlier.
+// Every migration older than the Kit Bag. Newer ones are left out: this
+// script checks the state the Kit Bag migration itself produces, and a later
+// migration that redefines get_leaderboard() would otherwise be applied
+// first and then overwritten.
 const files = readdirSync(MIG).filter(f => f.endsWith('.sql')).sort();
 const kit = files.find(f => f.includes('kit_bag'));
-for (const f of files.filter(f => f !== kit)) {
+for (const f of files.filter(f => f < kit)) {
   try { await db.exec(readFileSync(join(MIG, f), 'utf8')); console.log('applied', f); }
   catch (e) { console.log('ERROR in', f, '->', e.message); process.exit(1); }
 }
