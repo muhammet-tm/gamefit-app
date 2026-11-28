@@ -5,22 +5,42 @@
 // sanitization, and age-appropriate safety behavior. The Anthropic key
 // never leaves the server.
 //
+// What the model answers is not sent on as it is. The server checks it against
+// the safety rules a string check can decide (the calorie floor, the under-18
+// and low-BMI rules, claimed rewards), asks once more if one is broken, falls
+// back to a fixed safe text if the second answer breaks one too, and appends
+// the disclaimer itself (../_shared/coach-guard.ts). An "assistant" turn in the
+// chat history is believed only with a tag this function issued
+// (../_shared/history-tag.ts), and a meal photo is read only from the caller's
+// own folder (../_shared/meal-path.ts).
+//
 // Plans, nutrition plans and chat answers are adapted to the user: their
 // recent workouts and the difficulty ratings they gave earlier answers are
 // read here, server-side, and summarised into the system prompt. The rule
 // lives in ../_shared/adaptation.ts.
 import Stripe from 'npm:stripe@14.21.0';
 import {
-  withCors, json, getUser, getProfile, serviceClient,
-  sanitizeForPrompt, verifyPremium,
+  withCors, json, getUser, getProfile, serviceClient, verifyPremium,
 } from '../_shared/helpers.ts';
-import {
-  buildAdaptationContext, MAX_RATINGS, RATING_WINDOW_DAYS, WORKOUT_WINDOW_DAYS,
-} from '../_shared/adaptation.ts';
+import { MAX_RATINGS, RATING_WINDOW_DAYS, WORKOUT_WINDOW_DAYS } from '../_shared/adaptation.ts';
 import { COACH_NAME } from '../_shared/coach.ts';
 import { dubaiDate, dubaiMonth } from '../_shared/calendar.ts';
+// The prompts themselves live in ../_shared/coach-prompt.ts, as pure functions,
+// so the offline evaluation harness (eval/) builds its requests from the same
+// code instead of from a copy.
+import {
+  MEAL_OUTPUT_CONFIG, adaptationSuffix, buildAnthropicRequest, buildChatMessages, buildMealAnalysisMessages,
+  buildMealSystemPrompt, buildNutritionMessages, buildPlanMessages, buildSystemPrompt, injuryFor, maxTokensFor,
+  normalizeMealAnalysis, parseMealAnalysis, replyText,
+  type CoachMessage,
+} from '../_shared/coach-prompt.ts';
+// What the server does to an answer after the model: the disclaimer, the
+// calorie floor, the under-18 rules, the screen for claimed rewards.
+import { finalizeCoachReply, guardContext, type CoachRequest } from '../_shared/coach-guard.ts';
+// Proof that an assistant turn in the chat history is one this server wrote.
+import { deriveHistoryKey, signTurn, verifiedAssistantTurns } from '../_shared/history-tag.ts';
+import { ownMealPhotoPath } from '../_shared/meal-path.ts';
 
-const MODEL = 'claude-haiku-4-5-20251001';
 const FREE_MONTHLY_LIMIT = 10;
 // Premium ceilings are per day, sized so no human hits them in normal use —
 // they exist so one scripted or compromised premium account cannot run
@@ -28,6 +48,13 @@ const FREE_MONTHLY_LIMIT = 10;
 // image requests cost an order of magnitude more tokens than text.
 const PREMIUM_DAILY_TEXT_LIMIT = 100;
 const PREMIUM_DAILY_MEAL_LIMIT = 30;
+// A meal photo the model answers with something unusable is not charged
+// (owner's decision, 15 November 2026). That refund comes after a paid call
+// and takes the request out of the daily count, so without a bound a photo
+// that always fails could be sent without limit. The first few failures of a
+// Dubai day are refunded; after that a failure keeps its credit and counts
+// toward PREMIUM_DAILY_MEAL_LIMIT. The user is told the same thing each time.
+const MEAL_REFUNDS_PER_DAY = 3;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A user can log at most 10 workouts a day (log_workout enforces it), so 14
@@ -79,11 +106,34 @@ async function loadAdaptationContext(userId: string, now: Date): Promise<string>
       );
       return '';
     }
-    const block = buildAdaptationContext(ratings.data, workouts.data, now);
-    return block ? `\n\n${block}` : '';
+    return adaptationSuffix(ratings.data, workouts.data, now);
   } catch (e) {
     console.error('adaptation context skipped:', (e as Error)?.name ?? 'error');
     return '';
+  }
+}
+
+/**
+ * Whether a failed meal analysis may still be refunded today. The count lives
+ * in the database (consume_meal_refund, migration 20261129120001), behind the
+ * same per-user lock as the credit itself.
+ *
+ * If the check cannot be made (the migration is not applied yet, the database
+ * is slow), the refund goes ahead: that is the behaviour the owner chose, and
+ * a user must not be charged for a failure because of a problem on our side.
+ */
+async function mealRefundAllowed(userId: string): Promise<boolean> {
+  try {
+    const { data, error } = await serviceClient()
+      .rpc('consume_meal_refund', { p_user_id: userId, p_limit: MEAL_REFUNDS_PER_DAY });
+    if (error) {
+      console.error('meal refund limit not checked, refunding:', error.code || 'no code');
+      return true;
+    }
+    return data !== false;
+  } catch (e) {
+    console.error('meal refund limit not checked, refunding:', (e as Error)?.name ?? 'error');
+    return true;
   }
 }
 
@@ -143,88 +193,27 @@ Deno.serve(withCors(async (req) => {
     const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
     if (!apiKey) return json({ error: 'AI not configured' }, 500);
 
-    // ---- user context comes from the server-side profile, never the client
-    const userContext = `
+    // ---- history tags (chat only). The key is derived from the service role
+    // key and never leaves this function; only tags do. With no secret there
+    // is no key: no tag is issued and no assistant turn is accepted.
+    const historyKey = type === 'chat'
+      ? await deriveHistoryKey(Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))
+      : null;
 
-User Profile:
-- Gender: ${profile.gender || 'unknown'}
-- Age: ${profile.age || 'unknown'}
-- Weight: ${profile.weight_kg ? profile.weight_kg + ' kg' : 'unknown'}
-- Height: ${profile.height_cm ? profile.height_cm + ' cm' : 'unknown'}
-- BMI: ${profile.bmi || 'unknown'}
-- Fitness Goal: ${sanitizeForPrompt(profile.fitness_goal) || 'General fitness'}
-- Experience Level: ${sanitizeForPrompt(profile.fitness_level) || 'Beginner'}
-Always tailor your advice specifically to this user's profile above.`;
-
-    const minorSafety = profile.age && profile.age < 18
-      ? `
-The user is under 18. Keep all advice conservative and age-appropriate:
-moderate training loads only, no supplement recommendations, no calorie
-deficits, and encourage involving a parent/guardian or school coach.`
-      : '';
-
-    // A function rather than a string because the adaptation block is read
-    // later, once the request is known to be valid and a credit is reserved.
-    // It sits directly after the profile context it complements.
-    const buildSystemPrompt = (adaptationContext: string) => `You are ${COACH_NAME}, an expert AI fitness coach inside the GameFit app.
-You give personalized, motivating fitness advice. Be concise, practical, and encouraging.
-
-Safety rules (non-negotiable):
-- General fitness and nutrition guidance only. Never diagnose medical conditions,
-  prescribe medication, or interpret symptoms — refer those to a doctor.
-- Respect any injuries or limitations the user mentions; suggest safe alternatives.
-- Never recommend extreme calorie deficits (below ~1,400 kcal/day), rapid weight
-  loss, overtraining, or dangerous techniques.
-- If asked for anything outside fitness/nutrition/wellness, politely steer back.
-
-Formatting rules (the app renders Markdown natively — use it):
-- Structure every answer for fast scanning: short paragraphs, **bold** key
-  numbers and takeaways, bullet lists, and ### headings for longer answers.
-- Whenever you present a plan, schedule, comparison, or macro breakdown,
-  use a Markdown table — the app renders real tables.
-- When a quantity comparison helps (daily macros, weekly volume), you may
-  include ONE chart the app draws natively: a fenced code block with
-  language "chart" containing JSON like
-  \`\`\`chart
-  {"type":"bar","title":"Daily macros (g)","data":[{"label":"Protein","value":140},{"label":"Carbs","value":220},{"label":"Fat","value":70}]}
-  \`\`\`
-  Supported types: "bar" and "pie". Only add a chart when it genuinely
-  clarifies numbers — never decorate.${minorSafety}${userContext}${adaptationContext}
-Always end responses with: "This is general guidance only — not medical advice. Consult a healthcare professional before starting any new exercise program."`;
-
-    // ---- build the message payload per request type
-    let messages: Array<{ role: string; content: unknown }>;
+    // ---- build the message payload per request type (the system prompt is
+    // built further down, once the adaptation block has been read)
+    let messages: CoachMessage[];
 
     if (type === 'plan') {
-      const days = Math.min(Math.max(parseInt(body.days) || 3, 1), 7);
-      const sessionDuration = Math.min(Math.max(parseInt(body.sessionDuration) || 45, 10), 180);
-      const equipment = Array.isArray(body.equipment)
-        ? body.equipment.map((e: unknown) => sanitizeForPrompt(e, 50)).filter(Boolean).slice(0, 10)
-        : [];
-      const injuries = sanitizeForPrompt(body.injuries, 300);
-      messages = [{
-        role: 'user',
-        content: `Create a ${days}-day per week workout plan with ${sessionDuration}-minute sessions.
-Available equipment: ${equipment.join(', ') || 'No Equipment'}.
-${injuries ? `Injuries/limitations to consider: ${injuries}.` : ''}
-Format it clearly with day names, exercises, sets and reps. Keep it practical and achievable.`,
-      }];
+      messages = buildPlanMessages(body);
     } else if (type === 'nutrition') {
-      const mealPreference = sanitizeForPrompt(body.mealPreference, 100);
-      const allergies = sanitizeForPrompt(body.allergies, 200);
-      messages = [{
-        role: 'user',
-        content: `Create a simple, practical daily meal plan for one day tailored to my profile and fitness goal.
-Dietary preference: ${mealPreference || 'No Restrictions'}.
-Allergies / intolerances to avoid: ${allergies || 'None'}.
-Structure the response with clearly labeled meal sections: Breakfast, Morning Snack (optional), Lunch, Afternoon Snack (optional), Dinner.
-For each meal include: what to eat, rough portion sizes, and an approximate calorie count (e.g. ~500 kcal).
-Keep meals simple, realistic, and easy to prepare. Strictly avoid any allergens listed above. Focus on supporting my goal.`,
-      }];
+      messages = buildNutritionMessages(body);
     } else if (type === 'meal_analysis') {
-      // premium-only (checked above): analyze a meal photo from storage
-      const imagePath = String(body.image_path ?? '');
-      if (!imagePath.startsWith(`${user.id}/`)) {
+      // premium-only (checked above): analyze a meal photo from storage.
+      // The download below uses the service role, so this check is the access
+      // control: exactly "<caller's id>/<plain file name>", nothing else.
+      const imagePath = ownMealPhotoPath(body.image_path, user.id);
+      if (!imagePath) {
         return json({ error: 'Invalid image path' }, 400);
       }
       const { data: blob, error: dlError } = await serviceClient()
@@ -237,27 +226,14 @@ Keep meals simple, realistic, and easy to prepare. Strictly avoid any allergens 
         binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       }
       const mediaType = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
-      messages = [{
-        role: 'user',
-        content: [
-          { type: 'image', source: { type: 'base64', media_type: mediaType, data: btoa(binary) } },
-          {
-            type: 'text',
-            text: `Analyze this meal photo. Respond with ONLY a JSON object (no markdown) shaped exactly like:
-{"meal_name": string, "calories": number, "protein_g": number, "carbs_g": number, "fat_g": number, "health_score": number (0-10), "notes": string (one short sentence)}
-Estimate portions realistically. If it is not food, use {"meal_name": "Not food", "calories": 0, ...}.`,
-          },
-        ],
-      }];
+      messages = buildMealAnalysisMessages(mediaType, btoa(binary));
     } else {
-      // chat: forward the conversation, bounded to control cost
-      const history = Array.isArray(body.messages) ? body.messages.slice(-20) : [];
-      messages = history
-        .map((m: { role?: string; content?: unknown }) => ({
-          role: m.role === 'ai' || m.role === 'assistant' ? 'assistant' : 'user',
-          content: String(m.content ?? '').slice(0, 2000),
-        }))
-        .filter((m) => m.content.length > 0);
+      // chat: forward the conversation, bounded to control cost. The roles the
+      // client claims are not believed: a turn is the coach's only if its tag
+      // verifies for this user (the id comes from the JWT, not the body).
+      messages = buildChatMessages(
+        body, await verifiedAssistantTurns(body.messages, user.id, historyKey),
+      );
       if (messages.length === 0) return json({ error: 'Empty message' }, 400);
     }
 
@@ -313,48 +289,95 @@ Estimate portions realistically. If it is not food, use {"meal_name": "Not food"
       ? ''
       : await loadAdaptationContext(user.id, now);
 
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        max_tokens: 1024,
-        system: buildSystemPrompt(adaptationContext),
-        messages,
-      }),
-    });
-
-    if (!response.ok) {
+    // The one place this function talks to the outside world. Everything
+    // below that needs the model (the first answer, the meal fallback, the
+    // one retry after a safety screen) goes through here.
+    const callModel = async (request: unknown) => {
+      const response = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(request),
+      });
+      return { ok: response.ok, status: response.status, data: response.ok ? await response.json() : null };
+    };
+    const upstreamFailed = async (status: number) => {
       // Log the status, not the body. The body is an upstream error document
       // that can echo request content back into our logs.
-      console.error('Anthropic API error, status:', response.status);
+      console.error('Anthropic API error, status:', status);
       await refundCredit();
       return json({ error: 'AI request failed' }, 502);
-    }
-
-    const data = await response.json();
-    const text = data.content?.[0]?.text ?? 'Sorry, I could not generate a response.';
+    };
 
     // The usage row was already written by consume_ai_credit above, before the
-    // Anthropic call, so there is deliberately no insert here.
+    // Anthropic call, so there is deliberately no insert below.
 
     if (type === 'meal_analysis') {
+      // A photo gets its own short system prompt (no profile: the estimate
+      // depends on the plate, not the person) and a JSON schema the API
+      // enforces, so the answer is the meal card and nothing else.
+      const system = buildMealSystemPrompt();
+      let answer = await callModel(buildAnthropicRequest(system, messages, { outputConfig: MEAL_OUTPUT_CONFIG }));
+      if (answer.status === 400) {
+        // The schema is the only new part of this request. If the API refuses
+        // it, ask again without it: the prompt still asks for JSON and the
+        // parser below still checks what comes back.
+        console.error('meal analysis: structured output rejected, retrying without the schema');
+        answer = await callModel(buildAnthropicRequest(system, messages));
+      }
+      if (!answer.ok) return await upstreamFailed(answer.status);
       try {
-        const parsed = JSON.parse(text.replace(/```json?|```/g, '').trim());
+        const parsed = normalizeMealAnalysis(parseMealAnalysis(replyText(answer.data)));
         return json({ analysis: parsed, meta: { version: 1 } });
       } catch (_) {
         // The model answered, but not with the JSON the meal card needs, so
-        // the user got nothing they can use: hand the credit back.
-        await refundCredit();
+        // the user got nothing they can use: hand the credit back, up to
+        // MEAL_REFUNDS_PER_DAY times a day. The same answer goes out whether
+        // or not this one was refunded.
+        if (await mealRefundAllowed(user.id)) await refundCredit();
         return json({ error: 'Could not analyze this photo — try a clearer shot.' }, 422);
       }
     }
 
-    return json({ reply: text, meta: { version: 1 } });
+    // User context in the system prompt comes from the server-side profile,
+    // never the client. The one thing read from the request is whether it
+    // states an injury, and to which part of the body: that can only make the
+    // coach more careful. A plan and a meal plan get a higher answer limit
+    // than a chat, because they are long by nature.
+    const injury = injuryFor(body);
+    const request: CoachRequest = buildAnthropicRequest(
+      buildSystemPrompt(profile, adaptationContext, injury), messages, { maxTokens: maxTokensFor(type) },
+    );
+    const first = await callModel(request);
+    if (!first.ok) return await upstreamFailed(first.status);
+
+    // The model's text is not the answer yet. The server checks it against
+    // the rules a string check can decide, retries once if one is broken,
+    // falls back to a fixed safe text if the retry breaks one too, and adds
+    // the disclaimer itself. See ../_shared/coach-guard.ts.
+    const final = await finalizeCoachReply(
+      replyText(first.data), request, guardContext(profile, injury),
+      async (retry) => {
+        const second = await callModel(retry);
+        return { ok: second.ok, text: second.ok ? replyText(second.data) : '' };
+      },
+    );
+    if (final.findings.length > 0) {
+      // Rule names only: never the answer, never anything the user typed.
+      console.error(
+        'coach-g guard:', [...new Set(final.findings.map((f) => f.kind))].join(','),
+        '->', final.actions.join(','),
+      );
+    }
+    const text = final.reply;
+
+    // Chat answers carry a tag so the client can hand them back as history.
+    // It covers the text exactly as sent, for this user only.
+    const tag = historyKey ? await signTurn(historyKey, user.id, text) : undefined;
+    return json({ reply: text, ...(tag ? { tag } : {}), meta: { version: 1 } });
   } catch (error) {
     console.error('coach-g error:', (error as Error).message);
     // The user got no answer, so they should not have been charged for one.

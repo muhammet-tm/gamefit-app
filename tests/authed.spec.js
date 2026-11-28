@@ -13,6 +13,15 @@ import { authTest as test, expect } from './fixtures.js';
  * renders, not on mutations.
  */
 
+// No recording of any kind for this file. The sign-in fixture types the QA
+// account's password into the login form, and a Playwright trace stores every
+// typed value, a video shows the form, and a failure screenshot can catch it
+// mid-entry. CI uploads the report as an artifact when a run fails, and this
+// repository is public. The global config keeps a trace and a screenshot (and
+// in CI a video) for every failing test, so all three are switched off here,
+// where the password is.
+test.use({ trace: 'off', video: 'off', screenshot: 'off' });
+
 test.describe('journey: signed in', () => {
   test('signing in reaches the dashboard or onboarding', async ({ authedPage: page }) => {
     expect(page.url()).toMatch(/\/(dashboard|onboarding)/);

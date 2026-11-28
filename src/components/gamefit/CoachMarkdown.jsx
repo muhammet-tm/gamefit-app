@@ -101,6 +101,24 @@ function CodeBlock({ className, children }) {
   );
 }
 
+/** The host of an http(s) address, lower case; '' for anything else. */
+function linkHost(href) {
+  try {
+    const url = new URL(String(href ?? ''));
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.hostname.toLowerCase() : '';
+  } catch {
+    return '';
+  }
+}
+
+/** The plain text inside React children. */
+function textOf(node) {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  return textOf(node.props?.children);
+}
+
 const components = {
   pre: ({ children }) => <>{children}</>, // block styling handled in CodeBlock
   code: CodeBlock,
@@ -120,11 +138,31 @@ const components = {
   ul: ({ children }) => <ul className="list-disc ml-4 mb-2 space-y-1">{children}</ul>,
   ol: ({ children }) => <ol className="list-decimal ml-4 mb-2 space-y-1">{children}</ol>,
   li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noopener noreferrer" className="underline" style={{ color: 'var(--gf-gold-text)' }}>
-      {children}
-    </a>
-  ),
+  // The coach's answers are model output, and model output can be steered by
+  // anything the model read: a profile field, an earlier turn, text in a meal
+  // photo. So nothing in an answer may make the device contact another host.
+  //
+  // Links are shown as text, not as links. The coach has no way to look
+  // anything up, so an address in an answer is either recalled from memory or
+  // planted, and a planted one can carry the user's data in its query string.
+  // The link text stays; when it hides where the link went, the host follows
+  // in brackets so the reader still sees it. Nothing is clickable.
+  a: ({ href, children }) => {
+    const host = linkHost(href);
+    const shown = textOf(children);
+    return (
+      <span>
+        {children}
+        {host && !shown.toLowerCase().includes(host) ? ` (${host})` : null}
+      </span>
+    );
+  },
+  // Images are never loaded. An <img> is fetched the moment it renders, with
+  // no click, so a Markdown image pointing at another host would send that
+  // host whatever was put in the address. On the web the Content-Security-
+  // Policy would block the request, but the Android and iOS shells load the
+  // app from local files and get no such header. Only the alt text is shown.
+  img: ({ alt }) => (alt ? <span>{alt}</span> : null),
   blockquote: ({ children }) => (
     <blockquote className="pl-3 my-2" style={{ borderLeft: '3px solid var(--gf-green)', color: 'var(--gf-text-secondary)' }}>
       {children}

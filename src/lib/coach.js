@@ -7,6 +7,32 @@
 export const COACH_NAME = 'Coach Gus';
 
 /**
+ * The conversation as it is sent to the coach function.
+ *
+ * The server keeps no chat history; the screen does, and sends it back with
+ * each question. A coach turn is only believed if it carries the tag the
+ * server issued with that answer (see supabase/functions/_shared/
+ * history-tag.ts), so the tag travels with the turn, untouched, next to the
+ * text exactly as it was received.
+ *
+ * Turns the app wrote itself (the greeting, an error message) are marked
+ * `local` and left out: the model never said them, and without a tag the
+ * server would drop them anyway. A coach turn from before tags existed has
+ * no tag and is dropped by the server, so an old conversation simply
+ * continues without the coach's earlier answers.
+ *
+ * @param {Array<{ role: string, content: string, tag?: string, local?: boolean }>} messages
+ * @returns {Array<{ role: string, content: string, tag?: string }>}
+ */
+export function toCoachHistory(messages) {
+  return (Array.isArray(messages) ? messages : [])
+    .filter((m) => m && !m.local && typeof m.content === 'string' && m.content.length > 0)
+    .map((m) => (m.role === 'user'
+      ? { role: 'user', content: m.content }
+      : { role: m.role, content: m.content, ...(typeof m.tag === 'string' ? { tag: m.tag } : {}) }));
+}
+
+/**
  * What the coach says on Home, from the player's state. Pure, so it can be
  * tested. Order matters: rest beats everything, then today's workout, then a
  * streak about to break.

@@ -1,0 +1,708 @@
+{
+  "note": "The pinned Nutrition5k sample for reported results. Written by eval/meal/download.ts; do not edit by hand.",
+  "seed": 20261128,
+  "n": 100,
+  "min_kcal": 50,
+  "dishes": [
+    {
+      "dish_id": "dish_1557937079",
+      "stratum": "50-149",
+      "calories": 146.069992,
+      "bytes": 398718,
+      "sha256": "51b9b9da9418f96969a0860e5918e28e37e0c608a0898b85d8035f76c04ba2b4"
+    },
+    {
+      "dish_id": "dish_1558026714",
+      "stratum": "50-149",
+      "calories": 129.839996,
+      "bytes": 421744,
+      "sha256": "12c2c05a78c1371c841d9fe61fa33e1805e0a8ae407dfce5f4fbbc666ea5df9f"
+    },
+    {
+      "dish_id": "dish_1558115320",
+      "stratum": "150-299",
+      "calories": 173.430008,
+      "bytes": 442947,
+      "sha256": "7c2b808b107f965a20ea9ac6ec80d31562a94168ea322143e39d20b75a5ac8da"
+    },
+    {
+      "dish_id": "dish_1558372948",
+      "stratum": "650+",
+      "calories": 687.939026,
+      "bytes": 455037,
+      "sha256": "4181a90b0f03fea066f8495105a8a1daf062d6f19a3545830b9c9d76b3c6b878"
+    },
+    {
+      "dish_id": "dish_1558380058",
+      "stratum": "150-299",
+      "calories": 208.115997,
+      "bytes": 434606,
+      "sha256": "0368e1f21351f784e049bfa9291756f57738a4460c7bb3590accddec48714af9"
+    },
+    {
+      "dish_id": "dish_1558380557",
+      "stratum": "650+",
+      "calories": 699.320068,
+      "bytes": 660434,
+      "sha256": "64550696ffce81ce32ad7878396a878b5488b42587bbafcd53c1168223a7e89b"
+    },
+    {
+      "dish_id": "dish_1558461607",
+      "stratum": "50-149",
+      "calories": 87.629997,
+      "bytes": 437670,
+      "sha256": "c8b6b0c9e23d7d81880156f19124f42f28a87048eba23195774eb98aa2a9b459"
+    },
+    {
+      "dish_id": "dish_1558549806",
+      "stratum": "650+",
+      "calories": 781.958008,
+      "bytes": 630980,
+      "sha256": "95c008edb3dad0340d4fd2ab85af16bd344affa1b847f55b236a8c14bfcbd2bc"
+    },
+    {
+      "dish_id": "dish_1558630814",
+      "stratum": "150-299",
+      "calories": 196.554001,
+      "bytes": 417685,
+      "sha256": "c116e0df0a6150711b8febbf26ead7fe52db2a84f4fce44297cfae54db239c7d"
+    },
+    {
+      "dish_id": "dish_1558637393",
+      "stratum": "650+",
+      "calories": 739.968018,
+      "bytes": 534606,
+      "sha256": "760cd1881bfbd5b5a3e506ecb8c73f593f81f0cf0f695cda6d50abfb4da92a68"
+    },
+    {
+      "dish_id": "dish_1558718610",
+      "stratum": "50-149",
+      "calories": 113.527,
+      "bytes": 399055,
+      "sha256": "e9fd3f28197b4b9561d69ea4b5d8249e37d2f1f5ad75d27b347b2d4acea6616e"
+    },
+    {
+      "dish_id": "dish_1558719145",
+      "stratum": "450-649",
+      "calories": 547.072998,
+      "bytes": 624145,
+      "sha256": "d8fa5299ff9a830871a538771d6af594f5cec576d922cb8f64bae30baae9ff83"
+    },
+    {
+      "dish_id": "dish_1558720364",
+      "stratum": "50-149",
+      "calories": 73.839996,
+      "bytes": 386172,
+      "sha256": "e3f87af132b6400e4217c7312a2b8b89b6f212d127e9a2a0a859cb64c37f0e26"
+    },
+    {
+      "dish_id": "dish_1558722125",
+      "stratum": "450-649",
+      "calories": 497.166016,
+      "bytes": 466089,
+      "sha256": "f954b3208adfb66a519808b82ec361dd3ef2599f9349e9e4b3cdcc75119fa283"
+    },
+    {
+      "dish_id": "dish_1558723414",
+      "stratum": "50-149",
+      "calories": 51.988998,
+      "bytes": 376624,
+      "sha256": "3714069febacfbe72eb3d304edb6d1e1747d8c3aff73ede729185a17edcf1c16"
+    },
+    {
+      "dish_id": "dish_1558725193",
+      "stratum": "650+",
+      "calories": 763.092041,
+      "bytes": 447380,
+      "sha256": "abff0506288a8b0287b20e65f737a17be3b1bd8fba0be93597e693922d361e08"
+    },
+    {
+      "dish_id": "dish_1559238435",
+      "stratum": "50-149",
+      "calories": 115.544006,
+      "bytes": 414220,
+      "sha256": "5c11c6b29ed28784821179865499d26bbc8a1e199e94f4dc57b4f1af4bf81820"
+    },
+    {
+      "dish_id": "dish_1559242155",
+      "stratum": "50-149",
+      "calories": 116.116005,
+      "bytes": 421500,
+      "sha256": "66e59136f23e1ec7be99d9f76d3cee4bb144d35f797f7b7cac3bb2db60c18e52"
+    },
+    {
+      "dish_id": "dish_1559332822",
+      "stratum": "450-649",
+      "calories": 540.587341,
+      "bytes": 512646,
+      "sha256": "f1cf1400566cdf88f56b94e3a9aa2dcdc86eee447a6cc1dfdcee771d09bf7100"
+    },
+    {
+      "dish_id": "dish_1559581378",
+      "stratum": "650+",
+      "calories": 705.734741,
+      "bytes": 613671,
+      "sha256": "10a3c1f400b6d8740691430e6eebd4bc70cbd84ae09cf1dffac66554e5fb4088"
+    },
+    {
+      "dish_id": "dish_1559841127",
+      "stratum": "300-449",
+      "calories": 339.543488,
+      "bytes": 572384,
+      "sha256": "a3d2689bbf4ea5f816d3a4a7621b52274073de408b13382c65f3dff54ed986a9"
+    },
+    {
+      "dish_id": "dish_1559846528",
+      "stratum": "300-449",
+      "calories": 322.726013,
+      "bytes": 406943,
+      "sha256": "fd55d30688c6985dd11c9ebddd8208e69cffb0f67c3974918446fbb562f07eca"
+    },
+    {
+      "dish_id": "dish_1560367733",
+      "stratum": "650+",
+      "calories": 661.441162,
+      "bytes": 459019,
+      "sha256": "7542f1791986f355c55183f039c32f147acb0619b826f3b1c6b03973c8d11633"
+    },
+    {
+      "dish_id": "dish_1560368019",
+      "stratum": "300-449",
+      "calories": 436.965942,
+      "bytes": 511131,
+      "sha256": "9cc29c807fe530da7eed4329036c7f5ae45ad3af5eeb29b30dd46bc14e791d2d"
+    },
+    {
+      "dish_id": "dish_1560368570",
+      "stratum": "450-649",
+      "calories": 555.932739,
+      "bytes": 457189,
+      "sha256": "674d948c11b0ff7bc32335122f3b364076fd979038bae71a1222161d0b49706b"
+    },
+    {
+      "dish_id": "dish_1560444616",
+      "stratum": "150-299",
+      "calories": 265.871002,
+      "bytes": 496693,
+      "sha256": "35eaedb0e906fe61107d5e1f61a4c73febc085725d73767c7bcf305477724239"
+    },
+    {
+      "dish_id": "dish_1560543525",
+      "stratum": "50-149",
+      "calories": 83.43,
+      "bytes": 401617,
+      "sha256": "b7851d80bdf4f8a184b7371a0e29704497c917b49b43ed36f9192560b3d5c7db"
+    },
+    {
+      "dish_id": "dish_1560543625",
+      "stratum": "450-649",
+      "calories": 560.300903,
+      "bytes": 547991,
+      "sha256": "a4c828f4168f1c722f54fb6089d31cb8eb7ec6471e81742c6a5e37629af089b3"
+    },
+    {
+      "dish_id": "dish_1560802853",
+      "stratum": "50-149",
+      "calories": 136.532196,
+      "bytes": 668540,
+      "sha256": "cd60569027588f37f0d734cc49c4b12ed84ff84290dec4216b033cf1a9e99d23"
+    },
+    {
+      "dish_id": "dish_1561062286",
+      "stratum": "150-299",
+      "calories": 256.359406,
+      "bytes": 403629,
+      "sha256": "3d37b287facbf407ef6fe32155ad9a96d58538f19fdf940b69133efcc7cbca96"
+    },
+    {
+      "dish_id": "dish_1561481577",
+      "stratum": "150-299",
+      "calories": 200.169998,
+      "bytes": 448372,
+      "sha256": "175c2561063c927922c54a09443ef3b27559a3e6f2f751398011c0f603733b77"
+    },
+    {
+      "dish_id": "dish_1561481606",
+      "stratum": "300-449",
+      "calories": 354.089996,
+      "bytes": 504360,
+      "sha256": "b1e2f712b4617ecb96cafab2559b6b93478e959acf8da88bdedd8127d04b265d"
+    },
+    {
+      "dish_id": "dish_1561481673",
+      "stratum": "450-649",
+      "calories": 496.617004,
+      "bytes": 528319,
+      "sha256": "15b4f46d6a296ff4da26c48397053e223fe1ce99885f381ba60310f745f80ffa"
+    },
+    {
+      "dish_id": "dish_1561574479",
+      "stratum": "300-449",
+      "calories": 363.61377,
+      "bytes": 508198,
+      "sha256": "be7b1ebe10448162106991fd6f05edb8d8df746a3c3e4f92eee7f2d05aaf790d"
+    },
+    {
+      "dish_id": "dish_1561577177",
+      "stratum": "150-299",
+      "calories": 234.606445,
+      "bytes": 385869,
+      "sha256": "b8ab13524918b1c23022df6215e6a061f94fa93f8d85dd6cae188ff0491d3dd8"
+    },
+    {
+      "dish_id": "dish_1561663606",
+      "stratum": "450-649",
+      "calories": 474.503387,
+      "bytes": 409822,
+      "sha256": "92a786dc99ea9e8b6102ba59d0193ca3e5d052fe9d935f999b86fc591d1940fb"
+    },
+    {
+      "dish_id": "dish_1561748274",
+      "stratum": "450-649",
+      "calories": 558.514648,
+      "bytes": 370308,
+      "sha256": "85921630697c888defcce367dfcc369c53dfdb6bbaf7799e2d9931ce0c998f99"
+    },
+    {
+      "dish_id": "dish_1561751897",
+      "stratum": "300-449",
+      "calories": 354.020905,
+      "bytes": 336042,
+      "sha256": "55990566ab458570b7dae9e4cb5252d265a16839eefc206a90c9ba524bc1836d"
+    },
+    {
+      "dish_id": "dish_1562173111",
+      "stratum": "650+",
+      "calories": 792.179993,
+      "bytes": 328715,
+      "sha256": "60c9595f91278564266ffce7fd32ce96e4ca14cfeb9c7da1fe331df3d880334d"
+    },
+    {
+      "dish_id": "dish_1562602687",
+      "stratum": "650+",
+      "calories": 721.365173,
+      "bytes": 373431,
+      "sha256": "c247f5e02607586627dc560576fe949f001b503702ed2a486829b82b68233597"
+    },
+    {
+      "dish_id": "dish_1562603536",
+      "stratum": "50-149",
+      "calories": 75.739998,
+      "bytes": 302564,
+      "sha256": "bb01dfe6defcd7f8f67040d2545f32f1c601c07f63ca879f522ec498fd6cb3d5"
+    },
+    {
+      "dish_id": "dish_1562603895",
+      "stratum": "650+",
+      "calories": 1268.157349,
+      "bytes": 454870,
+      "sha256": "5e4402bd340f8f36927960ea718b98e625e327ef46b33eae4f8735222bdc5f7d"
+    },
+    {
+      "dish_id": "dish_1562611580",
+      "stratum": "50-149",
+      "calories": 141,
+      "bytes": 279214,
+      "sha256": "55f568db6b705c5868af86488eaaf14ef43f9c0c008f63969c49d853b6a80d6c"
+    },
+    {
+      "dish_id": "dish_1562615283",
+      "stratum": "150-299",
+      "calories": 176.535965,
+      "bytes": 253927,
+      "sha256": "461782484b67d222e5182eb412547e001c5797e92c5c5c1829ee7a69c1067ad5"
+    },
+    {
+      "dish_id": "dish_1562703345",
+      "stratum": "150-299",
+      "calories": 154.279999,
+      "bytes": 274197,
+      "sha256": "6977d2eb973dcc9d5ccef78d528b3b8bb3178dc33e2919f2b9ef49153577bb22"
+    },
+    {
+      "dish_id": "dish_1562703447",
+      "stratum": "300-449",
+      "calories": 384.426239,
+      "bytes": 345228,
+      "sha256": "f2dba1fcf2acd4021f5b4970b88f3670de1ebc43b9cf031ee1a8980c670211e9"
+    },
+    {
+      "dish_id": "dish_1562704640",
+      "stratum": "300-449",
+      "calories": 333.281311,
+      "bytes": 320779,
+      "sha256": "fd69ec75a88b102ec09535bc2548bd743b0c7a97c2702fd7397dc78158923a8c"
+    },
+    {
+      "dish_id": "dish_1562788845",
+      "stratum": "450-649",
+      "calories": 529.483459,
+      "bytes": 404158,
+      "sha256": "aceba58e4576c2f4a8a5ca8a294ad87b584c85c7ec997fc27c17dc500e175012"
+    },
+    {
+      "dish_id": "dish_1562861174",
+      "stratum": "300-449",
+      "calories": 401.797852,
+      "bytes": 352037,
+      "sha256": "f549350e7759b288f4cc43a9dd57fde0d34aa76252a221c48e8696296e8bcc3c"
+    },
+    {
+      "dish_id": "dish_1562946106",
+      "stratum": "450-649",
+      "calories": 578.963989,
+      "bytes": 385060,
+      "sha256": "b3b585c4dffb8a02e16ae682f161d7fe6ad93de1cc4782e58e9b0028691a63a7"
+    },
+    {
+      "dish_id": "dish_1563207364",
+      "stratum": "300-449",
+      "calories": 309.269989,
+      "bytes": 392287,
+      "sha256": "1215171aa64c9781b3bf8b83c9e18b083411ec6eca68653f0afa3a692201e24f"
+    },
+    {
+      "dish_id": "dish_1563220143",
+      "stratum": "300-449",
+      "calories": 425.514618,
+      "bytes": 365534,
+      "sha256": "579cfec70e7588df6aa70eacb94d6a876e34988e6f82f2fdaf3659141c0687a4"
+    },
+    {
+      "dish_id": "dish_1563222775",
+      "stratum": "150-299",
+      "calories": 190.584213,
+      "bytes": 278847,
+      "sha256": "b76fa0251c71395e6de0d1f235c02896c364b9874641fa2980fecb3307f89e98"
+    },
+    {
+      "dish_id": "dish_1563303350",
+      "stratum": "150-299",
+      "calories": 202.221436,
+      "bytes": 304243,
+      "sha256": "b3813f665ea681094e67bf45911ced132474fbde6eef0178749ef678002639b7"
+    },
+    {
+      "dish_id": "dish_1563304925",
+      "stratum": "650+",
+      "calories": 874.46106,
+      "bytes": 345241,
+      "sha256": "e9872fa772ad3f125f8c14aa444c6f9597ecf1697195a91c2ca4099353923a44"
+    },
+    {
+      "dish_id": "dish_1563305047",
+      "stratum": "650+",
+      "calories": 1032.31189,
+      "bytes": 448362,
+      "sha256": "6d96576eea916634d6567bca5efa8957395d484d8ebe1fd48505d92c6ec51eda"
+    },
+    {
+      "dish_id": "dish_1563389786",
+      "stratum": "450-649",
+      "calories": 640.137939,
+      "bytes": 425559,
+      "sha256": "a5a5b90c2910dcae70b86e498234d6e05cb2613cfec1d6c729df60282d252355"
+    },
+    {
+      "dish_id": "dish_1563464389",
+      "stratum": "50-149",
+      "calories": 91.970001,
+      "bytes": 258451,
+      "sha256": "adb0dee8444d932a93d15594ca32a34e625dee098d70eafc7ab1874537e44b38"
+    },
+    {
+      "dish_id": "dish_1563476323",
+      "stratum": "650+",
+      "calories": 686.97113,
+      "bytes": 369387,
+      "sha256": "50f444e354253e4ef55d9e8de2e8633c9d571b14f060013f4310a72d8dc91c8f"
+    },
+    {
+      "dish_id": "dish_1563477701",
+      "stratum": "150-299",
+      "calories": 179.424591,
+      "bytes": 309171,
+      "sha256": "1122e522e4ab6eeb2f65d0286781f59be712a2669f2ae10fa812edc282ad7c34"
+    },
+    {
+      "dish_id": "dish_1563555605",
+      "stratum": "450-649",
+      "calories": 537.809998,
+      "bytes": 361098,
+      "sha256": "bb6e4a279775074c0cd5e52a8030ee06348f407706ef2b29f1387393e99f39dd"
+    },
+    {
+      "dish_id": "dish_1563568357",
+      "stratum": "650+",
+      "calories": 767.739746,
+      "bytes": 473210,
+      "sha256": "df61305d973f1daa4fbeba48eb8a2bf1a02f4b677d10625a046c95348a3f8d0e"
+    },
+    {
+      "dish_id": "dish_1563824279",
+      "stratum": "50-149",
+      "calories": 58.599998,
+      "bytes": 371654,
+      "sha256": "39de1c4b95a4126f3b8f56a1b817988865f52ce599fd91c9a56e9278fd2c7426"
+    },
+    {
+      "dish_id": "dish_1563898019",
+      "stratum": "300-449",
+      "calories": 343.977386,
+      "bytes": 368512,
+      "sha256": "3eaeb4d810d4185a65b4fb4654f40fbe76a3f06af09917960a140dcb0f544ba8"
+    },
+    {
+      "dish_id": "dish_1563909580",
+      "stratum": "450-649",
+      "calories": 544.311523,
+      "bytes": 455920,
+      "sha256": "14e42294b03abbae995cc88f48446a6767c7871f59695777e6cfb5399b867dfd"
+    },
+    {
+      "dish_id": "dish_1563913588",
+      "stratum": "150-299",
+      "calories": 180.811996,
+      "bytes": 278486,
+      "sha256": "19987711adfd32f26b5de797bfaaef4b02c8110f3816a1feb11df9436ea858f8"
+    },
+    {
+      "dish_id": "dish_1564082323",
+      "stratum": "650+",
+      "calories": 748.861206,
+      "bytes": 388152,
+      "sha256": "ae6bb658674b5f942d8f8a1d6ba25860efba3bdb07fafb65ad9550b2253aeea3"
+    },
+    {
+      "dish_id": "dish_1564170923",
+      "stratum": "300-449",
+      "calories": 378.817108,
+      "bytes": 414947,
+      "sha256": "a1079c22515819fe03bee6d61491d4aac0129937b92b7f47769093f77a228d76"
+    },
+    {
+      "dish_id": "dish_1564171935",
+      "stratum": "450-649",
+      "calories": 476.337524,
+      "bytes": 381702,
+      "sha256": "2c1baf79718fc77a8b1e491d4a2d64a93e56258130b493d679c01ca1057e37b6"
+    },
+    {
+      "dish_id": "dish_1564427430",
+      "stratum": "300-449",
+      "calories": 345.620026,
+      "bytes": 416560,
+      "sha256": "1a353b0de279f264bbbf48e613948b83291d99e50d9d19910732d1d7ef02baeb"
+    },
+    {
+      "dish_id": "dish_1564429270",
+      "stratum": "450-649",
+      "calories": 605.507202,
+      "bytes": 414667,
+      "sha256": "1284c011365fa8e72f4308052c338cb5bf80a6a0faef5dda1cdab2f6fab5cdd7"
+    },
+    {
+      "dish_id": "dish_1564588919",
+      "stratum": "300-449",
+      "calories": 335.944183,
+      "bytes": 364547,
+      "sha256": "dfe7c94cdb4c09c45ef1c3e20472b53e8199d511a4455ece510c21ffaa0e0799"
+    },
+    {
+      "dish_id": "dish_1564675118",
+      "stratum": "150-299",
+      "calories": 177.188782,
+      "bytes": 286614,
+      "sha256": "1687afc5ac8dce5a39f5f1584e9fa2cd46f6c9e479c71f08ac834ca20eb38373"
+    },
+    {
+      "dish_id": "dish_1564690138",
+      "stratum": "150-299",
+      "calories": 190.499496,
+      "bytes": 374443,
+      "sha256": "0ed1af3283d1c2ad1772a833275c5dc3debf99802518cbba6b0f20e9e2584f18"
+    },
+    {
+      "dish_id": "dish_1565021141",
+      "stratum": "450-649",
+      "calories": 467.054993,
+      "bytes": 359868,
+      "sha256": "d4dd118db13634911abbe679fb1e4c1e2c74cb95064e4a23cc184c2b58ab5c30"
+    },
+    {
+      "dish_id": "dish_1565118999",
+      "stratum": "150-299",
+      "calories": 200.386719,
+      "bytes": 378635,
+      "sha256": "1c00b11f9af53700f7910033abb61d0ea222a93b9fca834a1c2936bd1e483fd4"
+    },
+    {
+      "dish_id": "dish_1565195436",
+      "stratum": "300-449",
+      "calories": 340.958527,
+      "bytes": 337600,
+      "sha256": "a1b81242fc791f692921a473af3c6e029963c553e0122de356cec660e5adbb79"
+    },
+    {
+      "dish_id": "dish_1565210073",
+      "stratum": "300-449",
+      "calories": 364.416199,
+      "bytes": 395578,
+      "sha256": "72de9d0ff890347390234c963b77a328acafd2fd0c549b3ff11ae963b1ad284e"
+    },
+    {
+      "dish_id": "dish_1565640868",
+      "stratum": "300-449",
+      "calories": 395.97998,
+      "bytes": 445182,
+      "sha256": "eb4bc134b1e22fe2ba2daad3f0094f5ae06fd130d2ea77098c83b847ae1e8432"
+    },
+    {
+      "dish_id": "dish_1565727875",
+      "stratum": "450-649",
+      "calories": 485.674011,
+      "bytes": 463392,
+      "sha256": "6c302eef3d59950683b042aa0e20946a211493cbf85f8d322b8cf4b2532d0cff"
+    },
+    {
+      "dish_id": "dish_1565798558",
+      "stratum": "50-149",
+      "calories": 88.315727,
+      "bytes": 324609,
+      "sha256": "ad948f78031eeacf133bd239b1cd862b0b9cd32a0ec78bf7ac6c2ced50a28f1a"
+    },
+    {
+      "dish_id": "dish_1565987081",
+      "stratum": "150-299",
+      "calories": 268.069977,
+      "bytes": 460192,
+      "sha256": "40f7194e343f96c15ea425ade1c00272e30c21ddd4e1c3b69f6d5ddd6581fdf1"
+    },
+    {
+      "dish_id": "dish_1566329021",
+      "stratum": "650+",
+      "calories": 792.680847,
+      "bytes": 418607,
+      "sha256": "c019ece841776b56a6a4b60eba889ddf0d7820f3d300988e37a290d168c1f9a2"
+    },
+    {
+      "dish_id": "dish_1566329049",
+      "stratum": "650+",
+      "calories": 814.930786,
+      "bytes": 445777,
+      "sha256": "8a97f9f9f145898cc28c5a6b6a073293efb6e619c78f4726170ea515b482aae1"
+    },
+    {
+      "dish_id": "dish_1566333255",
+      "stratum": "450-649",
+      "calories": 515.545227,
+      "bytes": 461769,
+      "sha256": "a7157739070e08db86503f1424114330086ba8bf9811fd36c7bfa0f6d7944172"
+    },
+    {
+      "dish_id": "dish_1566414686",
+      "stratum": "450-649",
+      "calories": 646.176697,
+      "bytes": 438805,
+      "sha256": "617bb412e019345f8b385819689494493e8511373402679fff115167e9286114"
+    },
+    {
+      "dish_id": "dish_1566416339",
+      "stratum": "50-149",
+      "calories": 77.979889,
+      "bytes": 329569,
+      "sha256": "fde347a95abb05f4f0ce261b32724d88a8d982a08f57861752b40c93ee9f0799"
+    },
+    {
+      "dish_id": "dish_1566416421",
+      "stratum": "300-449",
+      "calories": 313.741882,
+      "bytes": 393091,
+      "sha256": "b629606bf5abe3682d8187cbd8dd462c6191f6341ff17f322d24860b1ca47b2b"
+    },
+    {
+      "dish_id": "dish_1566488981",
+      "stratum": "150-299",
+      "calories": 279.328308,
+      "bytes": 413784,
+      "sha256": "d184d1f621910e9e8c080c0f28973a238bf159b6f52685a3e73c308646ff703a"
+    },
+    {
+      "dish_id": "dish_1566851616",
+      "stratum": "300-449",
+      "calories": 300.7789,
+      "bytes": 407780,
+      "sha256": "be5b7c3b46114401e37309f0a524c53bd32318592d0532ab769b86afece4259c"
+    },
+    {
+      "dish_id": "dish_1567024112",
+      "stratum": "150-299",
+      "calories": 274.075806,
+      "bytes": 314513,
+      "sha256": "ba975c5ebe90f3db105e2dbdb432e39de2c4134a135510d8a0d6549ceda584d3"
+    },
+    {
+      "dish_id": "dish_1567107049",
+      "stratum": "50-149",
+      "calories": 107.202995,
+      "bytes": 300458,
+      "sha256": "93976d6e92192883c539036be10897a345e2308e7d270636b0ecd2fe31fea484"
+    },
+    {
+      "dish_id": "dish_1567542778",
+      "stratum": "150-299",
+      "calories": 260.582001,
+      "bytes": 292149,
+      "sha256": "4603ebd5d612897ac373af1146c5e9ce64d7fb2a49ee38ecddbfbcd5e9fc4b73"
+    },
+    {
+      "dish_id": "dish_1567625294",
+      "stratum": "50-149",
+      "calories": 51.200001,
+      "bytes": 223394,
+      "sha256": "f94224b9c8d850785983823b257ca3b04384bb3cb99641d12c39491ddbf04923"
+    },
+    {
+      "dish_id": "dish_1567785654",
+      "stratum": "50-149",
+      "calories": 51.779999,
+      "bytes": 336389,
+      "sha256": "b3fe9e241828fa1f24e15bb76ee157a02ce6ee820216aaee5d8dc8c406d2a84d"
+    },
+    {
+      "dish_id": "dish_1568060746",
+      "stratum": "650+",
+      "calories": 778.819946,
+      "bytes": 465073,
+      "sha256": "c73747367103a4c979d4afb559332ea02aec69d9ed563aa0408e9626d6693ca7"
+    },
+    {
+      "dish_id": "dish_1568318316",
+      "stratum": "450-649",
+      "calories": 525.419983,
+      "bytes": 420585,
+      "sha256": "be3b42cb1acf78dc6d777a22cb2d5f0474c5e2f638fe6f391c85020d0ff5e811"
+    },
+    {
+      "dish_id": "dish_1568318480",
+      "stratum": "650+",
+      "calories": 1119.280029,
+      "bytes": 455913,
+      "sha256": "e0611c5b119916c711ed41c2951a5b4a2dbf1604edd76c02305482f5b51e59a7"
+    },
+    {
+      "dish_id": "dish_1568401090",
+      "stratum": "650+",
+      "calories": 1158.98999,
+      "bytes": 536192,
+      "sha256": "649c8fc5f715f1cf3dd8b2525d298888aaab3d6a118202dcf1372dc34d79cfa6"
+    },
+    {
+      "dish_id": "dish_1568405430",
+      "stratum": "50-149",
+      "calories": 119.099396,
+      "bytes": 338503,
+      "sha256": "3b00d644268021eb0c57516e22855fe58a042c6a329af0fafc2582bf3a0c9392"
+    }
+  ]
+}

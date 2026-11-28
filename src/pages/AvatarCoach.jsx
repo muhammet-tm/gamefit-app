@@ -7,8 +7,8 @@ import UserAvatar from '@/components/avatar/UserAvatar';
 import BottomNav from '@/components/gamefit/BottomNav';
 import ScreenHeader from '@/components/gamefit/ScreenHeader';
 import ScreenTransition from '@/components/gamefit/ScreenTransition';
-import ReactMarkdown from 'react-markdown';
-import { COACH_NAME } from '@/lib/coach';
+import CoachMarkdown from '@/components/gamefit/CoachMarkdown';
+import { COACH_NAME, toCoachHistory } from '@/lib/coach';
 
 const STAT_CONFIG = [
   { key: 'strength', label: 'STR', icon: Swords, color: '#E5614A', bg: 'rgba(239,68,68,0.15)', fontSize: 'text-xs' },
@@ -60,17 +60,9 @@ function MessageBubble({ message }) {
           border: isUser ? 'none' : '1px solid var(--gf-border)',
         }}>
         {isUser ? message.content : (
-          <ReactMarkdown
-            className="prose prose-sm max-w-none [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
-            components={{
-              p: ({ children }) => <p className="my-1 leading-relaxed" style={{ color: 'var(--gf-text-primary)' }}>{children}</p>,
-              strong: ({ children }) => <strong style={{ color: 'var(--gf-gold-text)' }}>{children}</strong>,
-              ul: ({ children }) => <ul className="my-1 ml-4 list-disc space-y-0.5">{children}</ul>,
-              li: ({ children }) => <li style={{ color: 'var(--gf-text-primary)' }}>{children}</li>,
-            }}
-          >
-            {message.content}
-          </ReactMarkdown>
+          // The shared renderer: it never loads an image and never makes a
+          // link clickable, whatever the answer contains.
+          <CoachMarkdown text={message.content} />
         )}
       </div>
     </motion.div>
@@ -116,15 +108,20 @@ export default function AvatarCoach() {
     try {
       const res = await invokeFunction('coach-g', {
         type: 'chat',
-        messages: updated.map(m => ({ role: m.role, content: m.content })),
+        messages: toCoachHistory(updated),
       });
-      setMessages(prev => [...prev, { role: 'assistant', content: res?.reply || 'Sorry, try again.' }]);
+      // The tag is the server's proof that it wrote this answer. It goes back
+      // with the turn, or the server leaves the turn out of the history.
+      setMessages(prev => [...prev, res?.reply
+        ? { role: 'assistant', content: res.reply, tag: res.tag }
+        : { role: 'assistant', content: 'Sorry, try again.', local: true }]);
     } catch (e) {
       setMessages(prev => [...prev, {
         role: 'assistant',
         // invokeFunction always sets a friendly message (server JSON body or
         // a generic fallback) — same pattern Coach.jsx uses.
         content: e.message || 'Sorry, I could not respond right now.',
+        local: true,
       }]);
     } finally {
       setLoading(false);

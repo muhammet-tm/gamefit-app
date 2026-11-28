@@ -69,6 +69,12 @@ URL https://gamefit.online/icons/icon-192.png), adjust wording. Also set
 SMTP (Resend free tier) under Project Settings → Auth → SMTP when you want
 emails from @gamefit.online instead of Supabase's shared sender.
 
+Keep "Confirm email" ON (Supabase → Authentication, in the email sign-in
+settings). Friend invites go to whoever holds a confirmed address, so with it off
+anyone could register an address they do not own and receive that person's
+invites. Check it is on before the friends leaderboard goes live, and do not
+turn it off later.
+
 ### 5b. ⚠️ Fix auth redirect URLs (~2 min — DO THIS FIRST, it's a live bug)
 Verification-email links currently send users to localhost and error out,
 because the project's Site URL was never changed from the default.
@@ -93,7 +99,8 @@ Follow docs/STORE_SUBMISSION.md (accounts, builds, listing answers).
 - Engagement emails (daily reminder, weekly summary) are not yet scheduled —
   needs a Resend key + pg_cron wiring (ask Claude when ready).
 - Marketplace partner rewards are an honest "coming soon" preview.
-- Friends leaderboard is a teased future feature.
+- Friends leaderboard: invite by email and accept. No block list yet, and no
+  notification when an invite arrives (the invite waits on the Friends tab).
 - Avatar shoulder seam slightly visible at very large sizes (polish item).
 - Onboarding/timer animations unverifiable in the CI browser (rAF-frozen
   tab) — verified logic-level + on real devices during your phone pass.
