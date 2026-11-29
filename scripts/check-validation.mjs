@@ -4,8 +4,10 @@
 // Usage: node scripts/check-validation.mjs [--list]
 //
 // validation.js is the layer that turns a bad form value into a sentence a
-// person can act on. Four screens depend on it (Profile, Train, Personal
-// Records, the Friends tab) and all four read only what validate() returns: { ok, data } or
+// person can act on. Five screens depend on it (Profile, Train, Personal
+// Records, the Friends tab, and the Nutrition tab's meal forms since
+// 29 November 2026; the sign-up code rule has its own import-free copy in
+// src/lib/otp.js) and all of them read only what validate() returns: { ok, data } or
 // { ok, message }. Nothing else in the app tests that contract, and it rests
 // on a library whose defaults can move underneath it:
 //
@@ -48,7 +50,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { inspect } from 'node:util';
 import {
-  profileSchema, prSchema, workoutDurationSchema, friendEmailSchema,
+  profileSchema, prSchema, workoutDurationSchema, friendEmailSchema, mealEntrySchema, otpCodeSchema,
   FRIEND_EMAIL_MAX_LENGTH, CHAT_MAX_LENGTH, validate,
 } from '../src/lib/validation.js';
 
@@ -307,12 +309,73 @@ const friendEmailCases = [
   ['an object', {}, fail(EMAIL_INVALID)],
 ];
 
+// ── Meal entry (added 29 November 2026) ────────────────────────────────────
+// Typed by hand, or a meal-photo estimate the user corrected before saving.
+// The bounds are the meal_logs CHECK constraints. An empty macro is 0 g; an
+// empty calorie field is missing, not 0 kcal.
+const MEAL = { meal_name: 'Chicken salad', meal_type: 'Lunch', calories: '420', protein_g: '38', carbs_g: '18', fat_g: '21' };
+const meal = (over = {}) => ({ ...MEAL, ...over });
+const MEAL_PARSED = { meal_name: 'Chicken salad', meal_type: 'Lunch', calories: 420, protein_g: 38, carbs_g: 18, fat_g: 21 };
+const MEAL_NAME_EMPTY = 'Please enter a meal name';
+const CALORIES_MISSING = 'Please enter the calories';
+const CALORIES_NAN = 'Calories must be a number';
+const CALORIES_INT = 'Calories must be a whole number';
+const CALORIES_NEG = 'Calories cannot be negative';
+const CALORIES_MAX = 'Calories are capped at 10,000 kcal';
+
+const mealCases = [
+  ['the estimate as the card shows it', meal(), pass(MEAL_PARSED)],
+  ['numbers as numbers', meal({ calories: 420, protein_g: 38, carbs_g: 18, fat_g: 21 }), pass(MEAL_PARSED)],
+  ['name trimmed', meal({ meal_name: '  Chicken salad  ' }), pass(MEAL_PARSED)],
+  ['a name in Arabic', meal({ meal_name: 'سلطة دجاج' }), pass({ ...MEAL_PARSED, meal_name: 'سلطة دجاج' })],
+  ['80-character name', meal({ meal_name: 'm'.repeat(80) }), pass({ ...MEAL_PARSED, meal_name: 'm'.repeat(80) })],
+  ['81-character name', meal({ meal_name: 'm'.repeat(81) }), fail('Meal name is too long')],
+  ['empty name', meal({ meal_name: '' }), fail(MEAL_NAME_EMPTY)],
+  ['spaces for a name', meal({ meal_name: '   ' }), fail(MEAL_NAME_EMPTY)],
+  ['empty macros are 0 g', meal({ protein_g: '', carbs_g: '', fat_g: '' }), pass({ ...MEAL_PARSED, protein_g: 0, carbs_g: 0, fat_g: 0 })],
+  ['decimal grams', meal({ fat_g: '12.5' }), pass({ ...MEAL_PARSED, fat_g: 12.5 })],
+  ['0 kcal is a value (black coffee)', meal({ calories: '0' }), pass({ ...MEAL_PARSED, calories: 0 })],
+  ['10,000 kcal', meal({ calories: '10000' }), pass({ ...MEAL_PARSED, calories: 10000 })],
+  ['empty calories', meal({ calories: '' }), fail(CALORIES_MISSING)],
+  ['calories not a number', meal({ calories: 'lots' }), fail(CALORIES_NAN)],
+  ['decimal calories', meal({ calories: '420.5' }), fail(CALORIES_INT)],
+  ['negative calories', meal({ calories: '-5' }), fail(CALORIES_NEG)],
+  ['10,001 kcal', meal({ calories: '10001' }), fail(CALORIES_MAX)],
+  ['negative grams', meal({ protein_g: '-1' }), fail('Protein cannot be negative')],
+  ['1,001 g', meal({ carbs_g: '1001' }), fail('Carbs is capped at 1,000 g')],
+  ['grams not a number', meal({ fat_g: 'some' }), fail('Fat must be a number')],
+  ['a meal type the database does not know', meal({ meal_type: 'Brunch' }), fail('Choose a meal type')],
+  ['extra keys are dropped', meal({ health_score: 8, user_id: 'someone-else' }), pass(MEAL_PARSED)],
+];
+
+// ── One-time code (added 29 November 2026) ────────────────────────────────
+// The hosted project sends 8 digits; Supabase allows 6 to 10.
+const OTP_ANY = 'Enter the code from the email';
+const otpCases = [
+  ['6 digits', '123456', pass('123456')],
+  ['8 digits (the hosted length)', '12345678', pass('12345678')],
+  ['10 digits', '1234567890', pass('1234567890')],
+  ['5 digits', '12345', fail(OTP_ANY)],
+  ['11 digits', '12345678901', fail(OTP_ANY)],
+  ['letters', '1234abcd', fail(OTP_ANY)],
+  ['empty', '', fail(OTP_ANY)],
+  ['a number, not text', 12345678, fail(OTP_ANY)],
+];
+const otpEightCases = [
+  ['8 digits', '12345678', pass('12345678')],
+  ['6 digits', '123456', fail('Enter the 8-digit code from the email')],
+  ['10 digits', '1234567890', fail('Enter the 8-digit code from the email')],
+];
+
 // ── Run ────────────────────────────────────────────────────────────────────
 const groups = [
   ['profileSchema', profileSchema, profileCases],
   ['prSchema', prSchema, prCases],
   ['workoutDurationSchema', workoutDurationSchema, durationCases],
   ['friendEmailSchema', friendEmailSchema, friendEmailCases],
+  ['mealEntrySchema', mealEntrySchema, mealCases],
+  ['otpCodeSchema()', otpCodeSchema(), otpCases],
+  ['otpCodeSchema(8)', otpCodeSchema(8), otpEightCases],
 ];
 
 // Long enough to print every message in full; only the padded 50 and 60

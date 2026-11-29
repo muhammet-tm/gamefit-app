@@ -5,11 +5,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { UserPlus, Mail, Lock, Loader2 } from "lucide-react";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import AuthLayout from "@/components/AuthLayout";
+import { OTP_MAX_LENGTH, isCompleteOtp, normalizeOtpInput, otpLengthFrom } from "@/lib/otp";
 import GoogleIcon from "@/components/GoogleIcon";
 import { toast } from "@/components/ui/use-toast";
 import Turnstile from "@/components/Turnstile";
+
+// The email code's length. Supabase lets a project choose 6 to 10 digits; the
+// hosted project sends 8, and this field used to hold exactly 6. Set
+// VITE_AUTH_OTP_LENGTH to the hosted value to require exactly that many;
+// unset, any 6 to 10 digits are accepted and the server decides.
+const OTP_LENGTH = otpLengthFrom(import.meta.env.VITE_AUTH_OTP_LENGTH);
 
 export default function Register() {
   const [email, setEmail] = useState("");
@@ -122,28 +128,29 @@ export default function Register() {
             {error}
           </div>
         )}
-        <div className="flex justify-center mb-6">
-          <InputOTP
-            maxLength={6}
-            value={otpCode}
-            onChange={setOtpCode}
-            autoFocus
+        <div className="space-y-2 mb-6">
+          <Label htmlFor="otp-code">Verification code</Label>
+          <Input
+            id="otp-code"
+            type="text"
+            inputMode="numeric"
             autoComplete="one-time-code"
-          >
-            <InputOTPGroup>
-              <InputOTPSlot index={0} />
-              <InputOTPSlot index={1} />
-              <InputOTPSlot index={2} />
-              <InputOTPSlot index={3} />
-              <InputOTPSlot index={4} />
-              <InputOTPSlot index={5} />
-            </InputOTPGroup>
-          </InputOTP>
+            autoFocus
+            maxLength={OTP_LENGTH ?? OTP_MAX_LENGTH}
+            placeholder={OTP_LENGTH ? "0".repeat(OTP_LENGTH) : "Code from the email"}
+            aria-describedby="otp-code-hint"
+            value={otpCode}
+            onChange={(e) => setOtpCode(normalizeOtpInput(e.target.value, OTP_LENGTH ?? OTP_MAX_LENGTH))}
+            className="h-12 text-center text-xl tracking-[0.35em] font-mono"
+          />
+          <p id="otp-code-hint" className="text-xs text-muted-foreground text-center">
+            {OTP_LENGTH ? `Enter the ${OTP_LENGTH}-digit code from the email.` : "Enter every digit of the code from the email."}
+          </p>
         </div>
         <Button
           className="gf-cta !text-white w-full h-12 font-medium"
           onClick={handleVerify}
-          disabled={loading || otpCode.length < 6}
+          disabled={loading || !isCompleteOtp(otpCode, OTP_LENGTH)}
         >
           {loading ? (
             <>

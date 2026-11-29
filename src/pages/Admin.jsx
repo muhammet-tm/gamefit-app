@@ -14,7 +14,12 @@ const ADMIN_TABS = [
   { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
 ];
 
-const MOCK_ANALYTICS = {
+// SAMPLE figures for the layout, not GameFit's users. No participant has used
+// the app yet, and this page reads nothing from the database: the user list,
+// rewards, AI usage and leaderboard below are sample data as well. The page
+// says so in a banner on every tab (code audit of 29 November 2026, M5). Real
+// counts need an admin-only database function, which does not exist yet.
+const SAMPLE_ANALYTICS = {
   totalUsers: 1248,
   premiumUsers: 187,
   dau: 342,
@@ -86,17 +91,23 @@ export default function Admin() {
 
       <div className="px-5 pt-5 space-y-4">
 
+        <p role="note" data-testid="admin-sample-banner" className="rounded-xl px-4 py-3 font-body text-sm"
+          style={{ backgroundColor: 'var(--gf-bg-elevated)', border: '1px dashed var(--gf-border)', color: 'var(--gf-text-primary)' }}>
+          <strong>Sample data.</strong> Every number and list on this page is placeholder content for the
+          layout. It is not read from the database and does not describe GameFit&apos;s real users or usage.
+        </p>
+
         {/* Analytics */}
         {tab === 'analytics' && (
           <>
             <div className="grid grid-cols-2 gap-3">
               {[
-                { label: 'Total Users', value: MOCK_ANALYTICS.totalUsers.toLocaleString(), color: 'var(--gf-gold-text)' },
-                { label: 'Premium Users', value: MOCK_ANALYTICS.premiumUsers, color: 'var(--gf-gold-text)' },
-                { label: 'Daily Active', value: MOCK_ANALYTICS.dau, color: '#7FBBD4' },
-                { label: 'Total Workouts', value: MOCK_ANALYTICS.totalWorkouts.toLocaleString(), color: 'var(--gf-ember-text)' },
-                { label: 'Total XP Distributed', value: `${(MOCK_ANALYTICS.totalXP / 1000).toFixed(0)}K`, color: 'var(--gf-gold-text)' },
-                { label: 'Premium Rate', value: `${((MOCK_ANALYTICS.premiumUsers / MOCK_ANALYTICS.totalUsers) * 100).toFixed(1)}%`, color: 'var(--gf-gold-text)' },
+                { label: 'Total Users', value: SAMPLE_ANALYTICS.totalUsers.toLocaleString(), color: 'var(--gf-gold-text)' },
+                { label: 'Premium Users', value: SAMPLE_ANALYTICS.premiumUsers, color: 'var(--gf-gold-text)' },
+                { label: 'Daily Active', value: SAMPLE_ANALYTICS.dau, color: '#7FBBD4' },
+                { label: 'Total Workouts', value: SAMPLE_ANALYTICS.totalWorkouts.toLocaleString(), color: 'var(--gf-ember-text)' },
+                { label: 'Total XP Distributed', value: `${(SAMPLE_ANALYTICS.totalXP / 1000).toFixed(0)}K`, color: 'var(--gf-gold-text)' },
+                { label: 'Premium Rate', value: `${((SAMPLE_ANALYTICS.premiumUsers / SAMPLE_ANALYTICS.totalUsers) * 100).toFixed(1)}%`, color: 'var(--gf-gold-text)' },
               ].map((s, i) => (
                 <motion.div key={i} className="rounded-2xl p-4" style={surfaceStyle}
                   initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 * i }}>

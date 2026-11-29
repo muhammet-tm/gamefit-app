@@ -430,12 +430,15 @@ test('fix 5: only "<caller id>/<plain file name>" is accepted', () => {
   for (const id of ['', '..', 'a/b', '%', 'a b']) assert.equal(ownMealPhotoPath(`${id}/1.png`, id), null, id);
 });
 
-test('fix 5: the name the app gives an upload always passes', () => {
+test('fix 5: the name the app gives an upload always passes', async () => {
+  // Since 29 November 2026 the app names an upload "<epoch ms>.jpg" and never
+  // uses the original file name, which can name a place or a person
+  // (src/lib/mealPhoto.js; tests/unit/client-audit.test.ts).
   const source = read('src/components/gamefit/NutritionTab.jsx');
-  assert.ok(source.includes(String.raw`file.name.replace(/[^\w.-]/g, '_').replace(/\.{2,}/g, '.').slice(-80)`));
-  const clientName = (name: string) => `1732790000000-${name.replace(/[^\w.-]/g, '_').replace(/\.{2,}/g, '.').slice(-80)}`;
-  for (const name of ['lunch.jpg', 'my lunch (1).jpg', '../../etc/passwd', '..', 'café фото.png', 'a/b\\c.png', `${'long'.repeat(100)}.jpeg`, '....', '']) {
-    assert.ok(ownMealPhotoPath(`user-1/${clientName(name)}`, 'user-1'), name);
+  assert.ok(source.includes('const path = `${user.id}/${mealPhotoName()}`;'));
+  const { mealPhotoName } = await import('../../src/lib/mealPhoto.js');
+  for (const now of [0, 1, 1732790000000, Date.now(), 8.64e15, -5, Number.NaN]) {
+    assert.ok(ownMealPhotoPath(`user-1/${mealPhotoName(now)}`, 'user-1'), String(now));
   }
 });
 

@@ -2,6 +2,7 @@
 // matching CHECK constraints — this layer exists so users see a friendly
 // sentence instead of a rejected request.
 import { z } from 'zod';
+import { OTP_MESSAGE_ANY, otpLengthFrom, otpMessage, otpPattern } from './otp.js';
 
 // The app's Content-Security-Policy has no 'unsafe-eval'. Zod 4 speeds up
 // object schemas with `new Function` where it can, and finds out by trying; the
@@ -63,6 +64,51 @@ export const friendEmailSchema = z
   .regex(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, FRIEND_EMAIL_INVALID);
 
 export const CHAT_MAX_LENGTH = 500;
+
+// ── Meals ────────────────────────────────────────────────────────────────────
+// One schema for a meal typed by hand and for a meal-photo estimate the user
+// corrects before saving. The bounds are the CHECK constraints on
+// public.meal_logs (20260706120001_schema.sql), so a value this accepts is one
+// the database accepts. An empty macro field means 0 g, as it always did; an
+// empty calorie field is a missing value, not 0 kcal.
+export const MEAL_TYPES = ['Breakfast', 'Morning Snack', 'Lunch', 'Afternoon Snack', 'Dinner', 'Evening Snack'];
+export const MEAL_NAME_MAX_LENGTH = 80;
+const blankToUndefined = (v) => (v === '' || v === null || v === undefined ? undefined : typeof v === 'string' ? Number(v.trim()) : v);
+const blankToZero = (v) => (v === '' || v === null || v === undefined ? 0 : typeof v === 'string' ? Number(v.trim()) : v);
+const grams = (label) => z.preprocess(
+  blankToZero,
+  z.number({ error: `${label} must be a number` })
+    .min(0, `${label} cannot be negative`)
+    .max(1000, `${label} is capped at 1,000 g`),
+);
+export const mealEntrySchema = z.object({
+  meal_name: z.string({ error: 'Please enter a meal name' }).trim()
+    .min(1, 'Please enter a meal name')
+    .max(MEAL_NAME_MAX_LENGTH, 'Meal name is too long'),
+  meal_type: z.enum(MEAL_TYPES, { error: 'Choose a meal type' }),
+  calories: z.preprocess(
+    blankToUndefined,
+    z.number({ error: (issue) => (issue.input === undefined ? 'Please enter the calories' : 'Calories must be a number') })
+      .refine(Number.isInteger, 'Calories must be a whole number')
+      .min(0, 'Calories cannot be negative')
+      .max(10000, 'Calories are capped at 10,000 kcal'),
+  ),
+  protein_g: grams('Protein'),
+  carbs_g: grams('Carbs'),
+  fat_g: grams('Fat'),
+});
+
+// ── One-time codes ────────────────────────────────────────────────────────────
+// The rules live in otp.js, which imports nothing, so the sign-up screen
+// checks a code without loading zod. This schema states the same rule for
+// scripts/check-validation.mjs, which pins every message.
+export { OTP_MIN_LENGTH, OTP_MAX_LENGTH, otpLengthFrom, normalizeOtpInput } from './otp.js';
+
+/** The schema a code must pass before Verify is offered. `length` null means 6 to 10 digits. */
+export function otpCodeSchema(length = null) {
+  const exact = otpLengthFrom(length);
+  return z.string({ error: OTP_MESSAGE_ANY }).regex(otpPattern(exact), otpMessage(exact));
+}
 
 /** Returns { ok, data } or { ok:false, message } with the first human message. */
 export function validate(schema, value) {
