@@ -265,25 +265,10 @@ export default function Coach() {
               }} />
           </div>
 
-          {/* Premium locked plans */}
-          <div>
-            <p className="font-body text-sm mb-2" style={{ color: 'var(--gf-text-secondary)' }}>Premium Plans</p>
-            <div className="space-y-2">
-              {/* Locked, and shown as locked by the lock badge and a dashed
-                  edge. These cards used to be drawn at 60% opacity, which took
-                  both labels to 2.3 to 3.2:1. */}
-              {['Marathon Training', 'Competition Prep', 'Advanced Powerlifting'].map(plan => (
-                <div key={plan} className="rounded-xl p-3 flex items-center justify-between"
-                  style={{ backgroundColor: 'var(--gf-bg-elevated)', border: '1px dashed var(--gf-border)' }}>
-                  <span className="font-body text-sm" style={{ color: 'var(--gf-text-secondary)' }}>{plan}</span>
-                  <span className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium"
-                    style={{ backgroundColor: 'rgba(244, 176, 68, 0.14)', color: 'var(--gf-gold-text)' }}>
-                    <Lock size={12} aria-hidden="true" /> Premium
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+          {/* The three "Premium Plans" cards (Marathon Training, Competition
+              Prep, Advanced Powerlifting) were removed on 30 November 2026: coach-g
+              has no such plan type for any account, so offering them to free
+              accounts advertised a Premium feature that does not exist. */}
 
           {/* Generate button */}
           <button onClick={handleGeneratePlan} disabled={planLoading}
@@ -299,18 +284,25 @@ export default function Coach() {
             <motion.div className="rounded-2xl p-5" style={{ backgroundColor: 'var(--gf-bg-elevated)', border: '1px solid var(--gf-border)' }}
               initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
               <CoachMarkdown text={planResult} />
+              {/* The prompt has its own line and the three buttons share the
+                  next one in equal widths, each label on one line. In a single
+                  row with the prompt they were squeezed at phone width and
+                  wrapped ("Too / Easy"). A screen too narrow for all three
+                  moves a whole button down, never half a label. */}
               {planRateable && !planRating && (
-                <div className="flex gap-2 mt-4 pt-4" style={{ borderTop: '1px solid var(--gf-border)' }}>
-                  <p className="font-body text-xs mr-auto" style={{ color: 'var(--gf-text-secondary)' }}>Rate this plan:</p>
-                  {[{ label: 'Too Easy', Icon: ThumbsUp, val: 'too_easy' }, { label: 'Just Right', Icon: Check, val: 'just_right' }, { label: 'Too Hard', Icon: ThumbsDown, val: 'too_hard' }].map(r => (
-                    <button key={r.val} onClick={() => ratePlan(r.val)}
-                      className="px-2 py-1 rounded-lg font-body text-xs transition-all active:scale-95"
-                      style={{ backgroundColor: 'var(--gf-bg-surface)', color: 'var(--gf-text-secondary)', border: '1px solid var(--gf-border)' }}>
-                      <span className="flex items-center gap-1">
-                        <r.Icon size={12} strokeWidth={2.4} aria-hidden="true" />{r.label}
-                      </span>
-                    </button>
-                  ))}
+                <div className="mt-4 pt-4" style={{ borderTop: '1px solid var(--gf-border)' }}>
+                  <p className="font-body text-xs mb-2" style={{ color: 'var(--gf-text-secondary)' }}>Rate this plan:</p>
+                  <div className="flex flex-wrap gap-2">
+                    {[{ label: 'Too Easy', Icon: ThumbsUp, val: 'too_easy' }, { label: 'Just Right', Icon: Check, val: 'just_right' }, { label: 'Too Hard', Icon: ThumbsDown, val: 'too_hard' }].map(r => (
+                      <button key={r.val} type="button" onClick={() => ratePlan(r.val)}
+                        className="flex-1 px-2 py-1.5 rounded-lg font-body text-xs whitespace-nowrap transition-all active:scale-95"
+                        style={{ backgroundColor: 'var(--gf-bg-surface)', color: 'var(--gf-text-secondary)', border: '1px solid var(--gf-border)' }}>
+                        <span className="flex items-center justify-center gap-1">
+                          <r.Icon size={12} strokeWidth={2.4} aria-hidden="true" />{r.label}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
               {planRating && (

@@ -22,7 +22,8 @@ export default function StatTile({ value, unit, label, tone = 'default' }) {
         className="font-mono text-[25px] font-bold leading-none tabular-nums tracking-[-0.03em]"
         style={{ color }}
       >
-        {value}
+        {/* Grouped like every other figure in the app ("1,540", not "1540"). */}
+        {typeof value === 'number' ? value.toLocaleString() : value}
         {unit && (
           <span className="text-[13px]" style={{ color: 'var(--gf-text-secondary)' }}>
             {unit}

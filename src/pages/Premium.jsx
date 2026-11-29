@@ -91,16 +91,25 @@ export default function Premium() {
         <h1 className="font-heading font-black text-2xl" style={{ color: 'var(--gf-text-primary)' }}>Go Premium</h1>
       </div>
 
-      {/* Hero */}
+      {/* Hero. It paints the Ignition charcoal in both themes (like the
+          workout-complete screen), so the crown takes the gold FILL, which
+          is the same value in both themes: #F4B044 is 5.06:1 at worst on
+          this ground (its lightest stop under the full glow), against 3:1
+          for a graphic. It used --gf-gold-text, the light theme's dark gold
+          for text on white, on a violet gradient left over from before
+          Ignition (violet is otherwise gone): 2.4 to 3.0:1 in the light
+          theme. The sentence names only what the list below names; it used
+          to offer leaderboards, which are free. */}
       <motion.div className="mx-5 mt-5 rounded-3xl p-6 text-center relative overflow-hidden"
-        style={{ background: 'linear-gradient(135deg, #1a0a4a 0%, #2d1080 50%, #141416 100%)', border: '1px solid rgba(127, 187, 212,0.4)' }}
+        style={{ background: 'linear-gradient(135deg, #28282C 0%, #1E1E21 55%, #141416 100%)', border: '1px solid rgba(244, 176, 68, 0.35)' }}
         initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-        <div className="absolute inset-0 opacity-20" style={{ background: 'radial-gradient(circle at 50% 30%, #7FBBD4, transparent 70%)' }} />
+        <div className="absolute inset-0 opacity-20" style={{ background: 'radial-gradient(circle at 50% 30%, #F4B044, transparent 70%)' }} />
         <div className="relative z-10">
-          <Crown size={46} strokeWidth={1.7} aria-hidden="true" className="mx-auto mb-3" style={{ color: 'var(--gf-gold-text)' }} />
+          <Crown size={46} strokeWidth={1.7} aria-hidden="true" className="mx-auto mb-3" style={{ color: 'var(--gf-gold)' }} />
           <h2 className="font-heading font-black text-3xl text-white mb-2">Unlock Your Full Potential</h2>
-          <p className="font-body text-sm" style={{ color: 'rgba(255,255,255,0.7)' }}>
-            Everything you need to crush your fitness goals — AI coaching, leaderboards, nutrition & more.
+          <p className="font-body text-sm" style={{ color: 'rgba(255,255,255,0.75)' }}>
+            Premium adds more coaching requests with {COACH_NAME}, meal-photo analysis, macronutrients in
+            your meal log, Premium Marketplace rewards, and a PRO badge.
           </p>
         </div>
       </motion.div>

@@ -1945,6 +1945,70 @@ plans and one-day meal plans within their 10 a month; the Premium page lists
 which no code gates, and a PRO badge "on your profile and leaderboard" that
 only the profile shows.
 
+## Phase 22: interface polish after the d1de16b capture (branch `fix/ui-polish-d1de16b`, 2026-11-29; not merged)
+
+Defects found while capturing screenshots of the release `d1de16b` for the
+book chapter (the chapter folder's
+`_build/figures/screens_d1de16b/screens_manifest.md`, "Interface defects").
+Front end only: nothing under `supabase/` changed and there is no migration.
+`tests/ui-polish.spec.js` (Chromium, stubbed backend) covers every item; 7 of
+its 8 tests fail on `d1de16b`, and the eighth is the free-account control.
+
+Things to keep:
+
+1. **A sideways scroll row that holds sr-only text must be `relative`.**
+   `sr-only` is `position: absolute`, and an overflow box clips an absolute
+   descendant only when it is that descendant's containing block. The Avatar
+   rank path's hidden ", locked" (Phase 19) escaped the row's clip: the Elite
+   card's copy ended at x=436, and Chrome widened the layout viewport of a
+   430 x 932 phone to 436 x 946 to fit it, so the fixed bottom nav ran 6 px
+   off the right edge and 14 px off the bottom. In mobile emulation the
+   symptom is `innerWidth` larger than the phone while `scrollWidth` equals
+   `innerWidth`, so a check of `scrollWidth <= innerWidth` alone passes on the
+   broken page; the spec checks `innerWidth` too. The Personal Records table
+   box got the same class for its sr-only header.
+2. **A fixed overlay must not be a child of a `space-y-*` container.**
+   `space-y-5` gives every non-first child `margin-top`, and a `fixed
+   inset-0` backdrop with a margin starts that far down, which left an
+   undimmed 20 px strip above the meal-estimate and Add Meal sheets.
+   `NutritionTab` now returns a fragment: the column, then the two sheets.
+   Every other fixed overlay in the app measured `top 0` with no margin.
+3. **The Coach "Premium Plans" are placeholders.** coach-g has no plan type
+   for "Marathon Training", "Competition Prep" or "Advanced Powerlifting"
+   (a plan request is days, duration, equipment and injuries, for every
+   account), so there is nothing a Premium account could open. Premium
+   accounts no longer see the three cards; free accounts still see them
+   locked. Whether to keep advertising them is the owner's call.
+4. **The Premium hero paints charcoal in both themes**, so its crown takes
+   the gold fill `var(--gf-gold)`: 5.06:1 at worst (the lightest stop under
+   the glow), against 3:1 for a graphic. It was `--gf-gold-text` on a violet
+   gradient left over from before Ignition, 2.4 to 3.0:1 in the light
+   theme. The hero sentence names only the five features listed below it.
+5. **A coin figure always carries its unit**: `pluralize(n, 'coin')` where
+   the number stands alone (Log Workout preview, Recent Activity), sr-only
+   " coins" beside a coin icon (Marketplace, Kit Bag). Figures are grouped
+   with `toLocaleString()`; `StatTile` does it for numbers.
+6. **A rank is named with `getRank(level).display`** ("Beginner I") wherever
+   it appears as a rank (Home, the Avatar hero). The tier name alone stays
+   on the tier chip and the rank path, which are about tiers.
+7. **The plan rating buttons share a row of their own**, equal widths, one
+   line each (`flex-1` with `whitespace-nowrap` under `flex-wrap`): a screen
+   too narrow for three moves a whole button down, never half a label.
+
+Not changed (noted for the owner): the friends invite field's placeholder
+`friend@example.com` equals the QA account's pending invite; Profile labels
+the coin balance (earned minus spent) "All-Time Coins".
+
+**Accessibility.** `scripts/measure/axe-scan.cjs` (unchanged, axe-core
+4.14.1, installed Chrome, QA account, dev server at `48cdec1`) found 0
+violations on all 102 views by theme, including Avatar, Kit Bag, Log
+Workout, the Premium page as a free account, the Nutrition tab with Add Meal
+and with the meal estimate, and the dashboard. Nothing was blocked or
+written. Raw results: the chapter folder's
+`_build/chapter_inputs/raw/axe_ui_polish/` (`run_notes.json` has the
+method). The Premium crown is `aria-hidden`, so axe does not see it; its
+ratio above is computed from the colours.
+
 ## Sibling project: the marketing site (started 2026-08-08)
 
 The GameFit marketing site is a **separate repo at `D:\gamefit-web`**, not
