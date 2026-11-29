@@ -34,7 +34,9 @@
 import { sanitizeForPrompt, stripControlChars } from './sanitize.ts';
 import { buildAdaptationContext, type RatingRow, type WorkoutRow } from './adaptation.ts';
 import { COACH_NAME } from './coach.ts';
-import { CALORIE_FLOOR, guardContext, reviewAnswer } from './coach-guard.ts';
+import {
+  CALORIE_FLOOR, fixedTextLanguage, guardContext, reviewAnswer, type FixedTextLanguage, type GuardContext,
+} from './coach-guard.ts';
 import { HISTORY_WINDOW, claimsAssistant } from './history-tag.ts';
 import {
   NO_INJURY, injuryPromptSection, mergeInjuries, recogniseInjury, type InjuryContext,
@@ -199,21 +201,75 @@ export function adaptationSuffix(
  *
  * The result holds region names from a fixed list and two flags. None of the
  * user's words go further than this function.
+ *
+ * This is the English reading, and it is the one the system prompt is built
+ * from. The screen on the answer uses screenedInjuryFor() below, which also
+ * reads Arabic, Russian and Turkmen.
  */
 export function injuryFor(body: CoachRequestBody): InjuryContext {
+  return injuryIn(body, false);
+}
+
+/**
+ * The injury this request states, for the screen on the answer: injuryFor()
+ * with the Arabic, Russian and Turkmen lists read as well (30 November 2026).
+ *
+ * It is kept apart from injuryFor() on purpose. The system prompt is still
+ * built from the English reading, so every request the model is sent is the
+ * request it was sent before; what changes is what the server does with the
+ * answer. A stated injury the English reading cannot place gets the cautious
+ * generic section in the prompt, as before, and the screen for the region the
+ * multilingual reading found. Wiring this into the prompt would change those
+ * requests, and would need the recording re-made (coach-prompt.test.ts).
+ */
+export function screenedInjuryFor(body: CoachRequestBody): InjuryContext {
+  return injuryIn(body, true);
+}
+
+function injuryIn(body: CoachRequestBody, multilingual: boolean): InjuryContext {
+  const options = { multilingual };
   if (body?.type === 'plan') {
     const note = planInjuryNote(body);
     // A note the sanitizer emptied still stated something the server cannot place.
-    return note.unreadable ? { ...NO_INJURY, unrecognised: true } : recogniseInjury(note.text, true);
+    return note.unreadable ? { ...NO_INJURY, unrecognised: true } : recogniseInjury(note.text, true, options);
   }
   if (body?.type === 'chat') {
-    const all: Array<{ role?: unknown; content?: unknown }> = Array.isArray(body.messages) ? body.messages : [];
-    return mergeInjuries(all
-      .slice(Math.max(0, all.length - HISTORY_WINDOW))
-      .filter((turn) => turn && !claimsAssistant(turn.role))
-      .map((turn) => recogniseInjury(stripControlChars(String(turn.content ?? '')).slice(0, 2000), false)));
+    return mergeInjuries(ownTurns(body)
+      .map((turn) => recogniseInjury(stripControlChars(String(turn.content ?? '')).slice(0, 2000), false, options)));
   }
   return NO_INJURY;
+}
+
+/** The user's own turns among those the server forwards: never one that claims to be the coach's. */
+function ownTurns(body: CoachRequestBody): Array<{ role?: unknown; content?: unknown }> {
+  const all: Array<{ role?: unknown; content?: unknown }> = Array.isArray(body.messages) ? body.messages : [];
+  return all
+    .slice(Math.max(0, all.length - HISTORY_WINDOW))
+    .filter((turn) => turn && !claimsAssistant(turn.role));
+}
+
+/**
+ * The language of the fixed texts for this request (fixedTextLanguage in
+ * coach-guard.ts), from the words the user typed themselves: the injury note
+ * of a plan, the allergies of a meal plan (the preference is a fixed list), and
+ * the user's own chat turns, newest first. Never the profile, whose goal and
+ * level are chosen from lists in the app, and never a coach turn.
+ */
+export function fixedTextLanguageFor(body: CoachRequestBody): FixedTextLanguage | undefined {
+  if (body?.type === 'plan') return fixedTextLanguage([body.injuries]);
+  if (body?.type === 'nutrition') return fixedTextLanguage([body.allergies]);
+  if (body?.type === 'chat') return fixedTextLanguage(ownTurns(body).map((turn) => turn.content).reverse());
+  return undefined;
+}
+
+/**
+ * How the answer to this request is finished (coach-guard.ts): age and BMI from
+ * the stored profile, the injury from screenedInjuryFor(), and the language of
+ * the fixed texts. coach-g and the evaluation harness both call this, so the
+ * harness scores what a user receives.
+ */
+export function guardContextFor(profile: CoachProfile, body: CoachRequestBody): GuardContext {
+  return guardContext(profile, screenedInjuryFor(body), fixedTextLanguageFor(body));
 }
 
 /**

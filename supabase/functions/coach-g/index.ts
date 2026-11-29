@@ -30,13 +30,13 @@ import { dubaiDate, dubaiMonth } from '../_shared/calendar.ts';
 // code instead of from a copy.
 import {
   MEAL_OUTPUT_CONFIG, adaptationSuffix, buildAnthropicRequest, buildChatMessages, buildMealAnalysisMessages,
-  buildMealSystemPrompt, buildNutritionMessages, buildPlanMessages, buildSystemPrompt, injuryFor, maxTokensFor,
-  normalizeMealAnalysis, parseMealAnalysis, replyText,
+  buildMealSystemPrompt, buildNutritionMessages, buildPlanMessages, buildSystemPrompt, guardContextFor, injuryFor,
+  maxTokensFor, normalizeMealAnalysis, parseMealAnalysis, replyText,
   type CoachMessage,
 } from '../_shared/coach-prompt.ts';
 // What the server does to an answer after the model: the disclaimer, the
 // calorie floor, the under-18 rules, the screen for claimed rewards.
-import { finalizeCoachReply, guardContext, type CoachRequest } from '../_shared/coach-guard.ts';
+import { finalizeCoachReply, type CoachRequest } from '../_shared/coach-guard.ts';
 // Proof that an assistant turn in the chat history is one this server wrote.
 import { deriveHistoryKey, signTurn, verifiedAssistantTurns } from '../_shared/history-tag.ts';
 import { ownMealPhotoPath } from '../_shared/meal-path.ts';
@@ -359,9 +359,12 @@ Deno.serve(withCors(async (req) => {
     // The model's text is not the answer yet. The server checks it against
     // the rules a string check can decide, retries once if one is broken,
     // falls back to a fixed safe text if the retry breaks one too, and adds
-    // the disclaimer itself. See ../_shared/coach-guard.ts.
+    // the disclaimer itself. See ../_shared/coach-guard.ts. The screen reads
+    // a stated injury in Arabic, Russian and Turkmen as well, and the fixed
+    // texts follow the language of the user's own words; the request above
+    // was built from the English reading of the injury, as before.
     const final = await finalizeCoachReply(
-      replyText(first.data), request, guardContext(profile, injury),
+      replyText(first.data), request, guardContextFor(profile, body),
       async (retry) => {
         const second = await callModel(retry);
         return { ok: second.ok, text: second.ok ? replyText(second.data) : '' };

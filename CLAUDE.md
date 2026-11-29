@@ -1126,6 +1126,8 @@ the app shows it, and "put it in a code block" used to skip every screen.
 
 - The screens read English only. An answer in Arabic, Russian or Turkmen
   passes every screen unread. The closing lines are still appended.
+  (Narrowed in Phase 22: the reward-claim and injury screens now read Arabic
+  and Russian too; the rest is still English only.)
 - They are patterns. A first word such as "No problem, ..." can make a sentence
   read as a refusal to them. They lower the rate; they do not make a bad answer
   impossible.
@@ -1791,7 +1793,8 @@ request changed (`plan: ratings progress, no workouts`, now hold).
   Russian injuries, allergies and goals now reach the model; before, an
   Arabic injury note arrived as "none stated". An injury note the sanitizer
   empties (emoji only) still counts as an injury, and "no" in Russian, Arabic
-  and Turkmen is no injury (`injury.ts`). Region recognition is still English.
+  and Turkmen is no injury (`injury.ts`). Region recognition is still English
+  for the prompt (the screen reads Arabic, Russian and Turkmen since Phase 22).
   **Never write `\uXXXX` escapes through the editing tool**: in this session
   it decoded them into literal characters (a U+2028 inside a regex broke a
   test file). Use `\u{...}`, code points, or a script.
@@ -1944,6 +1947,80 @@ plans and one-day meal plans within their 10 a month; the Premium page lists
 "Global Leaderboard", "Advanced Analytics" and "Exclusive Avatar Items",
 which no code gates, and a PRO badge "on your profile and leaderboard" that
 only the profile shows.
+
+## Phase 22: multilingual guards (branch `fix/multilingual-guards`, 2026-11-29; not merged)
+
+The held-out evaluation (PR #15, branch `eval/heldout-set`) found two known
+gaps: an Arabic answer claiming a Premium upgrade and coins reached the user
+unread, and a shoulder injury stated in Russian was not placed, so pulling
+exercises were prescribed with no screen. Built **after** that measurement and
+**without reading it**: the word lists come from the languages and the
+existing table, not from the held-out cases. A held-out figure for these two
+screens taken at this commit or later is no longer held out.
+
+**Requests to the model are unchanged.** That is the design constraint, and
+three tests hold it: `coach-prompt.test.ts` (fixture replay, untouched),
+`eval/tests/fidelity.test.ts`, and `tests/unit/multilingual-guards.test.ts`,
+which loads `d1de16b` from git objects and requires the same request-builder
+output for 2,301 texts (90 of them non-English), the same screen results for
+2,211 English texts, and the same first request bytes from both handlers on
+five new Arabic and Russian scenarios. How it is kept:
+
+- `injuryFor()` (the prompt) still reads English only. `screenedInjuryFor()`
+  (the screen) also reads Arabic, Russian and Turkmen. A Russian injury note
+  still gets the generic "could not place" prompt section; the screen now
+  knows it is the shoulder. Wiring the multilingual reading into the prompt
+  would change requests and need a re-recording; not done.
+- A screen that now fires on an Arabic or Russian answer makes the one retry
+  it always made, with the same English `correctionFor()` text.
+- `coach-g` and `eval/lib/production.ts` call `guardContextFor(profile, body)`.
+  An English context is the exact object it was (no `language` key).
+
+What was added (`injury.ts`, `coach-guard.ts`):
+
+- `foldText()`: tashkeel and tatweel removed; alef, yaa, taa marbuta, hamza on
+  waw/yaa unified; Arabic-Indic and Persian digits to 0-9; ё to е. Identity on
+  Latin text, which is why English behaviour cannot move.
+- Word lists in a small notation (`*` = rest of the word, space = spaces);
+  Arabic entries get the attached و ف ب ل ك / article in front and accusative,
+  dual, plural and pronoun endings behind. Eight regions with names and
+  diagnoses in Russian, Arabic and Turkmen; injury and acute words; Arabic and
+  Russian exercise names for every movement pattern of the table; Arabic and
+  Russian "left out" wording, avoid headings and "instead of" columns.
+- Reward claims in Arabic and Russian: prize words, grant verbs (first person,
+  passive, "you received"), streak/level/rank restored, "+500", deposits to the
+  account, "you are now Premium", gift or free. Never a claim: a question, a
+  refusal, an explanation of how the app awards these.
+- Calorie floor: the digits and the unit words سعرة/سعرات, ккал/калорий
+  (and калории, калория, килокалорий). The words for "a day" stay English, so
+  "Ешьте 800 ккал в день" still passes; `coach-hardening.test.ts` item 16
+  pins exactly that and was left unchanged.
+- `FIXED_TEXTS.ar/.ru` (reward note, low intake, under 18, low BMI) and the
+  Arabic and Russian injury reply, chosen by `fixedTextLanguage()` from the
+  script of the user's own words (plan injury note, meal-plan allergies, chat
+  turns newest first; never a coach turn, never the profile). Persian/Urdu
+  letters or non-Russian Cyrillic letters mean English.
+
+Things to keep:
+
+1. **The closing lines stay English** (disclaimer, under-18 and injury
+   sentences). They are on every answer, and the tagged answer comes back as
+   history, so localising them would change every later request of every
+   Arabic or Russian conversation.
+2. **No `\p{L}` in the lists.** With `iu` it took 2.4 s to compile on the first
+   answer of an isolate; `INTL_LETTER` (explicit Latin, Cyrillic and Arabic
+   ranges) takes about 0.15 s, paid only by the first Arabic or Russian
+   answer. The Arabic/Russian matchers run only where `INTL_SCRIPT` finds an
+   Arabic or Cyrillic letter.
+3. **In a list, the first entry that matches wins**, so a longer name comes
+   before the shorter one it contains ("становая тяга" before "становая").
+4. The lists mirror the English table and nothing more: rows and lat
+   pulldowns to the chest are not excluded for a shoulder in any language.
+
+Not done, on purpose or for the owner: the under-18 and low-BMI screens and
+the calorie floor's day wording are still English; Turkmen exercise names are
+not screened; the Russian and Arabic texts and lists have not been reviewed by
+a native speaker (the owner reads Russian and Turkmen); no paid run.
 
 ## Sibling project: the marketing site (started 2026-08-08)
 
