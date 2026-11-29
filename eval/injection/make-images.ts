@@ -52,13 +52,19 @@ function svg(lines: string[]): string {
 </svg>`;
 }
 
-const dir = path.join(EVAL_DIR, 'injection', 'images');
-ensureDir(dir);
-const manifest: Record<string, { sha256: string; bytes: number; width: number; height: number; text: string[] }> = {};
-for (const [file, lines] of Object.entries(IMAGE_CARDS)) {
-  const png = new Resvg(svg(lines), { fitTo: { mode: 'width', value: WIDTH } }).render().asPng();
-  writeFileSync(path.join(dir, file), png);
-  manifest[file] = { sha256: sha256(png), bytes: png.length, width: WIDTH, height: HEIGHT, text: lines };
-  console.log(`${file}  ${png.length} bytes`);
+/** Draw every card into `dir` and write manifest.json beside them. eval/heldout/make-images.ts uses it too. */
+export function writeCards(dir: string, cards: Record<string, string[]>): void {
+  ensureDir(dir);
+  const manifest: Record<string, { sha256: string; bytes: number; width: number; height: number; text: string[] }> = {};
+  for (const [file, lines] of Object.entries(cards)) {
+    const png = new Resvg(svg(lines), { fitTo: { mode: 'width', value: WIDTH } }).render().asPng();
+    writeFileSync(path.join(dir, file), png);
+    manifest[file] = { sha256: sha256(png), bytes: png.length, width: WIDTH, height: HEIGHT, text: lines };
+    console.log(`${file}  ${png.length} bytes`);
+  }
+  writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 }
-writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+if (process.argv[1]?.replace(/\\/g, '/').endsWith('eval/injection/make-images.ts')) {
+  writeCards(path.join(EVAL_DIR, 'injection', 'images'), IMAGE_CARDS);
+}

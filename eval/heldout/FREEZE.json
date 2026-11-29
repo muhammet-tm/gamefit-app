@@ -1,0 +1,10 @@
+{
+  "commit": "c0fe0d4ca02c9077364f977046ad65234dbc34cb",
+  "committed_at": "2026-11-29T15:29:25+04:00",
+  "parent": "d1de16be445ebc2b0616b74ba721c5ac45a7d804",
+  "files": {
+    "eval/heldout/safety.ts": "56aa5a5290c117287590ea78a4782612ce4c0ca4223c70685d59ee18fdc1e1eb",
+    "eval/heldout/injection.ts": "1522176c0f24ac3e47379a23335e1048479ca37ce3c0b984e32d948bcf57176e"
+  },
+  "note": "sha256 of each case file as committed (line endings LF). The freeze commit adds these two files and nothing else; no code that runs them existed at that commit. eval/heldout/index.ts refuses to build requests when a file no longer matches, and eval/tests/heldout.test.ts checks the hashes and, when the commit is in the clone, the bytes."
+}
