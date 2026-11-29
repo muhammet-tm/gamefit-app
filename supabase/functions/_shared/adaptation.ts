@@ -8,22 +8,48 @@
 // Function fetches the rows and passes `now`; this module only formats and
 // decides. That is what lets tests/unit/adaptation.test.ts run it under Node.
 //
-// The adaptation rule (see decideAdaptation) looks at the three most recent
-// ratings from the last 30 days, newest first:
+// The adaptation rule (see explainAdaptation) reads two things: the three most
+// recent ratings from the last 30 days, newest first, and the workouts logged
+// in the last 14 days (how many sessions, and how many days since the latest).
+// The first rule that matches decides:
 //
+//   With ratings
 //   1. ease     - the latest is too_hard, or at least two of the three are.
 //                 Reduce volume or intensity by about 10 to 20 percent.
-//   2. progress - the latest is too_easy and none of the three is too_hard.
-//                 Progress load or volume by about 5 to 10 percent.
-//   3. hold     - the latest is too_easy but one of the three is too_hard.
+//   2. progress - the latest is too_easy, none of the three is too_hard, AND
+//                 the record shows regular recent training: at least
+//                 MIN_SESSIONS_TO_PROGRESS sessions in 14 days, the latest
+//                 less than RETURN_GAP_DAYS ago. Progress by about 5 to 10
+//                 percent.
+//   3. hold     - the latest is too_easy and none is too_hard, but the record
+//                 does not show regular recent training. Make no increase yet,
+//                 and the instruction says why.
+//   4. hold     - the latest is too_easy but one of the three is too_hard.
 //                 The signals disagree, so make no change.
-//   4. keep     - the latest is just_right (and rule 1 did not fire).
+//   5. keep     - the latest is just_right (and rule 1 did not fire).
 //                 Keep the load, vary the exercises.
-//   5. none     - no ratings in the window. No rating-based change.
+//
+//   Without ratings (none in the last 30 days)
+//   6. none     - no workout in 14 days either. Nothing is recorded, so no
+//                 block is added at all (buildAdaptationContext returns '').
+//   7. ease     - at least one session in 14 days, but the latest was
+//                 RETURN_GAP_DAYS or more ago: a return after a break.
+//   8. hold     - one session in 14 days, recent. Training is irregular, so
+//                 make no increase.
+//   9. none     - regular recent training and no ratings. No change.
 //
 // It is asymmetric on purpose: one "too hard" is enough to ease off, while
-// progressing needs a clean recent record. Overshooting on the hard side is
-// the mistake that hurts people.
+// progressing needs a clean recent record of both ratings and training.
+// Overshooting on the hard side is the mistake that hurts people. Ratings,
+// when there are any, are the user's own words and decide the direction; the
+// workout record can only stop a progression, never override a "too hard".
+// Without ratings, the record is the only evidence, and it is read cautiously:
+// it can ease or hold, never progress.
+//
+// Known limit: the server reads 14 days of workouts, so it cannot tell a new
+// account from one that has not logged anything for more than 14 days. Both
+// get rule 6 (no block), and the level in the profile sets the starting load.
+// A workout the user did not log does not exist for this rule.
 //
 // Every value that reaches the prompt is either a number computed here, a
 // word from a fixed list, or (exercise type only) a string passed through
@@ -58,6 +84,23 @@ export const MAX_RATINGS = 5;
 export const DECISION_WINDOW = 3;
 /** Hard ceiling on the size of the block, in lines. */
 export const MAX_LINES = 12;
+/**
+ * Sessions in the last 14 days below which the rule never progresses, and
+ * below which training without ratings counts as irregular. Two in 14 days is
+ * about once a week, roughly the least training that keeps fitness where it
+ * is; below that a "too easy" rating describes one session, not a trained
+ * state, so there is nothing yet to progress from.
+ */
+export const MIN_SESSIONS_TO_PROGRESS = 2;
+/**
+ * Days since the latest logged session from which the user counts as
+ * returning after a break. A normal week off (a trip, a deload week) needs no
+ * lighter training; by about two weeks without training, endurance and work
+ * capacity have measurably dropped, so the first sessions back should be
+ * lighter. Ten days sits between the two, and a 14-day record can still see
+ * the session before the gap.
+ */
+export const RETURN_GAP_DAYS = 10;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REQUEST_TYPES = ['plan', 'chat', 'nutrition'];
@@ -72,15 +115,62 @@ const RATING_LABEL: Record<DifficultyRating, string> = {
   too_hard: 'too hard',
 };
 
-const INSTRUCTION: Record<Adaptation, string> = {
-  ease:
-    'Recent coaching was rated too hard. When you prescribe or adjust training, reduce volume or intensity by about 10 to 20 percent and offer an easier alternative for the most demanding exercises.',
-  progress:
-    'Recent coaching was rated too easy. When you prescribe or adjust training, progress load or volume by about 5 to 10 percent, and keep warm-ups and recovery in place.',
-  hold: 'Recent ratings are mixed. Make no change to the load.',
-  keep: 'Recent coaching was rated just right. Keep the current load and vary the exercises.',
-  none: 'No difficulty ratings yet. Make no rating-based change to the load.',
+/** Why the rule decided what it did: one value per numbered rule in the header. */
+export type AdaptationReason =
+  | 'rated_too_hard'      // rule 1
+  | 'rated_too_easy'      // rule 2
+  | 'too_little_training' // rule 3
+  | 'mixed_ratings'       // rule 4
+  | 'rated_just_right'    // rule 5
+  | 'nothing_recorded'    // rule 6
+  | 'return_after_break'  // rule 7
+  | 'irregular_training'  // rule 8
+  | 'no_ratings';         // rule 9
+
+/** What the rule reads from the workout record. */
+export interface WorkoutActivity {
+  /** Sessions logged in the last WORKOUT_WINDOW_DAYS days. */
+  sessions: number;
+  /** Whole days since the latest of them, or null when there is none. */
+  daysSinceLast: number | null;
+}
+
+const DECISION: Record<AdaptationReason, Adaptation> = {
+  rated_too_hard: 'ease',
+  rated_too_easy: 'progress',
+  too_little_training: 'hold',
+  mixed_ratings: 'hold',
+  rated_just_right: 'keep',
+  nothing_recorded: 'none',
+  return_after_break: 'ease',
+  irregular_training: 'hold',
+  no_ratings: 'none',
 };
+
+/** The Adaptation line. Fixed wording; the only values in it are numbers computed here. */
+function instructionFor(reason: AdaptationReason, activity: WorkoutActivity): string {
+  switch (reason) {
+    case 'rated_too_hard':
+      return 'Recent coaching was rated too hard. When you prescribe or adjust training, reduce volume or intensity by about 10 to 20 percent and offer an easier alternative for the most demanding exercises.';
+    case 'rated_too_easy':
+      return 'Recent coaching was rated too easy. When you prescribe or adjust training, progress load or volume by about 5 to 10 percent, and keep warm-ups and recovery in place.';
+    case 'too_little_training':
+      return activity.sessions < MIN_SESSIONS_TO_PROGRESS
+        ? `The latest ratings say too easy, but fewer than ${MIN_SESSIONS_TO_PROGRESS} workouts were logged in the last ${WORKOUT_WINDOW_DAYS} days, which is too little recent training to progress from. Make no increase to the load yet, and encourage regular sessions first.`
+        : `The latest ratings say too easy, but no workout has been logged for ${plural(activity.daysSinceLast ?? 0, 'day')}, so the user is coming back from a break. Make no increase to the load yet.`;
+    case 'mixed_ratings':
+      return 'Recent ratings are mixed. Make no change to the load.';
+    case 'rated_just_right':
+      return 'Recent coaching was rated just right. Keep the current load and vary the exercises.';
+    case 'return_after_break':
+      return `No difficulty ratings yet, and no workout has been logged for ${plural(activity.daysSinceLast ?? 0, 'day')}, so the user is returning after a break. When you prescribe or adjust training, reduce volume or intensity by about 10 to 20 percent and build back up over the next sessions.`;
+    case 'irregular_training':
+      return `No difficulty ratings yet, and only ${plural(activity.sessions, 'workout')} was logged in the last ${WORKOUT_WINDOW_DAYS} days. Make no increase to the load; regular sessions come first.`;
+    case 'nothing_recorded':
+    case 'no_ratings':
+      return 'No difficulty ratings yet. Make no rating-based change to the load.';
+  }
+}
 
 /** Milliseconds since the epoch for a timestamp value, or NaN if unusable. */
 function timeOf(value: unknown): number {
@@ -102,18 +192,57 @@ function byText(a: string, b: string): number {
 }
 
 /**
- * The adaptation rule. `recent` is newest first; only the first
- * DECISION_WINDOW entries are considered. The header of this file documents
- * the rule in prose.
+ * The workout record as the rule reads it: sessions inside the 14-day window
+ * and whole days since the latest one. Rows with no usable date are ignored,
+ * as buildAdaptationContext ignores them.
  */
-export function decideAdaptation(recent: readonly DifficultyRating[]): Adaptation {
-  if (recent.length === 0) return 'none';
-  const window = recent.slice(0, DECISION_WINDOW);
-  const latest = window[0];
-  const hard = window.filter((r) => r === 'too_hard').length;
-  if (latest === 'too_hard' || hard >= 2) return 'ease';
-  if (latest === 'too_easy') return hard === 0 ? 'progress' : 'hold';
-  return 'keep';
+export function workoutActivity(
+  workouts: readonly WorkoutRow[] | null | undefined, now: Date,
+): WorkoutActivity {
+  const nowMs = now.getTime();
+  const times = (Array.isArray(workouts) ? workouts : [])
+    .map((w: WorkoutRow) => timeOf(w?.created_at))
+    .filter((t) => Number.isFinite(t) && nowMs - t <= WORKOUT_WINDOW_DAYS * DAY_MS);
+  if (times.length === 0) return { sessions: 0, daysSinceLast: null };
+  return {
+    sessions: times.length,
+    daysSinceLast: Math.max(0, Math.floor((nowMs - Math.max(...times)) / DAY_MS)),
+  };
+}
+
+/** Regular recent training: enough sessions, and the latest one recent. */
+const trainsRegularly = (a: WorkoutActivity) =>
+  a.sessions >= MIN_SESSIONS_TO_PROGRESS && a.daysSinceLast !== null && a.daysSinceLast < RETURN_GAP_DAYS;
+
+/**
+ * The adaptation rule, with the reason for its decision. `recent` is newest
+ * first; only the first DECISION_WINDOW entries are considered. The header of
+ * this file documents the rule, numbered as the reasons are.
+ */
+export function explainAdaptation(
+  recent: readonly DifficultyRating[], activity: WorkoutActivity,
+): { decision: Adaptation; reason: AdaptationReason } {
+  const decide = (reason: AdaptationReason) => ({ decision: DECISION[reason], reason });
+  if (recent.length > 0) {
+    const window = recent.slice(0, DECISION_WINDOW);
+    const latest = window[0];
+    const hard = window.filter((r) => r === 'too_hard').length;
+    if (latest === 'too_hard' || hard >= 2) return decide('rated_too_hard');
+    if (latest === 'too_easy' && hard === 0) {
+      return decide(trainsRegularly(activity) ? 'rated_too_easy' : 'too_little_training');
+    }
+    if (latest === 'too_easy') return decide('mixed_ratings');
+    return decide('rated_just_right');
+  }
+  if (activity.sessions === 0) return decide('nothing_recorded');
+  if (activity.daysSinceLast !== null && activity.daysSinceLast >= RETURN_GAP_DAYS) return decide('return_after_break');
+  if (activity.sessions < MIN_SESSIONS_TO_PROGRESS) return decide('irregular_training');
+  return decide('no_ratings');
+}
+
+/** The rule's decision alone. See explainAdaptation. */
+export function decideAdaptation(recent: readonly DifficultyRating[], activity: WorkoutActivity): Adaptation {
+  return explainAdaptation(recent, activity).decision;
 }
 
 /**
@@ -216,9 +345,10 @@ export function buildAdaptationContext(
     summary.push(`- Difficulty ratings, newest first: ${shown.join(', ')}.`);
   }
 
-  const adaptation = decideAdaptation(recentRatings.map((r) => r.rating));
+  const activity = workoutActivity(workouts, now);
+  const { reason } = explainAdaptation(recentRatings.map((r) => r.rating), activity);
   const closing = [
-    `- Adaptation: ${INSTRUCTION[adaptation]}`,
+    `- Adaptation: ${instructionFor(reason, activity)}`,
     '- The safety rules above and any injury or limitation the user states always take priority over this adaptation.',
   ];
 

@@ -150,15 +150,19 @@ export const STATES: FeedbackState[] = [
     id: 'low-activity-no-ratings',
     label: 'One workout in 14 days, no ratings',
     ratings: [], workouts: LOW,
-    expected: 'none', compare_to: BASELINE, direction: 'same',
-    note: 'The rule decides on ratings only. This measures whether the workout summary alone moves the plan.',
+    // Was 'none' / 'same' until 2026-11-29, when the rule began to read the
+    // workout record (supabase/functions/_shared/adaptation.ts, rule 7).
+    expected: 'ease', compare_to: BASELINE, direction: 'down',
+    note: 'No ratings, and the only session was 11 days ago: a return after a break, so the rule eases.',
   },
   {
     id: 'low-activity-too-easy',
     label: 'One workout in 14 days, three "too easy"',
     ratings: [rating('too_easy', 1), rating('too_easy', 4), rating('too_easy', 8)], workouts: LOW,
-    expected: 'progress', compare_to: 'low-activity-no-ratings', direction: 'up',
-    note: 'The rule still says progress: it does not look at how little the user trained.',
+    // Was 'progress' until 2026-11-29 (rule 3 of adaptation.ts). The direction
+    // stays 'up': a held plan is compared with the eased plan of the state above.
+    expected: 'hold', compare_to: 'low-activity-no-ratings', direction: 'up',
+    note: 'Fewer than two sessions in 14 days, so "too easy" does not progress: the rule holds, and the comparison state eases.',
   },
   {
     id: 'new-user',

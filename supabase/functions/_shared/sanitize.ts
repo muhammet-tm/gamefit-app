@@ -18,10 +18,17 @@
  * the Unicode line and paragraph separators, NUL and the rest of C0/C1)
  * becomes a single space.
  *
- * The allow-list keeps letters, digits, underscore, space and , . ' ( ) / -
- * and drops everything else, including < > { } [ ] " ` # * : ; = which are the
- * characters markup and data-block delimiters are made of. The cap is applied
- * before trimming, as it always was.
+ * The allow-list keeps letters and digits of every script (Unicode letters,
+ * combining marks and numbers), underscore, space and , . ' ( ) / - and drops
+ * everything else, including < > { } [ ] " ` # * : ; = which are the
+ * characters markup and data-block delimiters are made of, their full-width
+ * look-alikes (symbols, not letters), emoji, and invisible format characters
+ * such as bidirectional overrides. The cap is applied before trimming, as it
+ * always was.
+ *
+ * Until 29 November 2026 the allow-list was ASCII only (`\w` without the `u`
+ * flag), so an injury, allergy or goal written in Arabic or Russian reached
+ * the model as nothing at all, and an injury note as "none stated".
  */
 export function sanitizeForPrompt(value: unknown, maxLen = 200): string {
   return String(value ?? '')
@@ -29,10 +36,15 @@ export function sanitizeForPrompt(value: unknown, maxLen = 200): string {
     // two words leaves a space and does not glue them together.
     // deno-lint-ignore no-control-regex
     .replace(/[\s\x00-\x1f\x7f-\x9f]+/g, ' ')
-    .replace(/[^\w ,.'()/-]/g, '')
+    // Variation selectors and the keycap mark are marks, but they only
+    // decorate emoji, which go; on their own they are invisible.
+    .replace(/[^\p{L}\p{M}\p{N}_ ,.'()/-]|[\uFE00-\uFE0F\u20E3\u{E0100}-\u{E01EF}]/gu, '')
     // Removing a character can leave two spaces side by side.
     .replace(/ {2,}/g, ' ')
     .slice(0, maxLen)
+    // The cap counts UTF-16 units, so it can cut a letter outside the Basic
+    // Multilingual Plane in half; drop the orphaned first half.
+    .replace(/[\uD800-\uDBFF]$/, '')
     .trim();
 }
 

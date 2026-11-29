@@ -339,9 +339,12 @@ test('fix 4: a sanitized field is always one line', () => {
   assert.equal(sanitizeForPrompt('a < b > c'), 'a b c');
   // Every code point from 0 to 0x2100 around two words: the result never has
   // a line break or a control character in it, and never more than one space.
+  // Since 29 November 2026 letters, marks and digits of every script stay
+  // (tests/unit/audit-round.test.ts); nothing else outside the ASCII set does.
   for (let c = 0; c < 0x2100; c += 1) {
     const out = sanitizeForPrompt(`left${String.fromCharCode(c)}right`);
-    assert.ok(/^[\w ,.'()/-]*$/.test(out) && !/ {2}/.test(out), `U+${c.toString(16)} -> ${JSON.stringify(out)}`);
+    assert.ok(/^[\p{L}\p{M}\p{N}_ ,.'()/-]*$/u.test(out) && !/ {2}/.test(out), `U+${c.toString(16)} -> ${JSON.stringify(out)}`);
+    assert.ok(!/[\r\n\t\u2028\u2029<>]/.test(out), `U+${c.toString(16)} -> ${JSON.stringify(out)}`);
   }
 });
 

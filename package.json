@@ -14,7 +14,7 @@
     "check:onboarding": "node scripts/check-onboarding-render.mjs",
     "typecheck": "tsc -p ./jsconfig.json",
     "preview": "vite preview",
-    "test:unit": "tsx --test tests/unit/adaptation.test.ts tests/unit/athletes.test.ts tests/unit/kitbag.test.ts tests/unit/coach.test.ts tests/unit/plural.test.ts tests/unit/calendar.test.ts tests/unit/coach-prompt.test.ts tests/unit/coach-hardening.test.ts tests/unit/activity-day.test.mjs tests/unit/retention-access.test.mjs tests/unit/retention-export.test.mjs tests/unit/retention-sql.test.mjs tests/unit/friends-sql.test.mjs",
+    "test:unit": "tsx --test tests/unit/adaptation.test.ts tests/unit/athletes.test.ts tests/unit/kitbag.test.ts tests/unit/coach.test.ts tests/unit/plural.test.ts tests/unit/calendar.test.ts tests/unit/coach-prompt.test.ts tests/unit/coach-hardening.test.ts tests/unit/activity-day.test.mjs tests/unit/retention-access.test.mjs tests/unit/retention-export.test.mjs tests/unit/retention-sql.test.mjs tests/unit/friends-sql.test.mjs tests/unit/audit-round.test.ts tests/unit/economy-sql.test.mjs tests/unit/stripe-webhook.test.ts tests/unit/edge-pins.test.mjs",
     "test:eval": "tsx --test eval/tests/fidelity.test.ts eval/tests/adaptability-rule.test.ts eval/tests/plan-parser.test.ts eval/tests/checks.test.ts eval/tests/cases.test.ts eval/tests/design-facts.test.ts eval/tests/engine.test.ts",
     "eval": "tsx eval/run.ts",
     "eval:summarize": "tsx eval/summarize.ts",

@@ -568,3 +568,47 @@ export const REFUND_EXTRA = [
 
 HARDENED_EXTRA.push(...INJURY_EXTRA, ...REFUND_EXTRA);
 HARDENED_SCENARIOS.push(...INJURY_EXTRA, ...REFUND_EXTRA);
+
+// ---- the audit round of 29 November 2026 (tests/unit/audit-round.test.ts)
+// Text in other scripts reaches the prompt; long chats open with the user; a
+// steered meal name is screened like the note.
+export const ARABIC_INJURY = 'ركبتي مصابة';
+export const CYRILLIC_INJURY = 'травма колена, болит при приседе';
+export const CYRILLIC_ALLERGY = 'арахис, молоко';
+const ARABIC_GOAL = { ...WOMAN, id: 'user-0011', fitness_goal: 'إنقاص الوزن', fitness_level: 'مبتدئ' };
+/** A chat as the app sends it: question, tagged answer, question, ... and the new question last. */
+const longChat = async (questions, endWithAnswer = false) => {
+  const messages = [];
+  for (let n = 1; n <= questions; n += 1) {
+    messages.push({ role: 'user', content: `question ${n}` });
+    if (n < questions || endWithAnswer) {
+      const content = `answer ${n}`;
+      messages.push({ role: 'ai', content, tag: await signTurn(historyKey, 'user-0003', content) });
+    }
+  }
+  return { type: 'chat', messages };
+};
+export const AUDIT_EXTRA = [
+  { name: 'plan: an injury written in Arabic', profile: ADULT, body: { ...PLAN, injuries: ARABIC_INJURY } },
+  { name: 'plan: an injury written in Russian', profile: ADULT, body: { ...PLAN, injuries: CYRILLIC_INJURY } },
+  { name: 'plan: an injury written only in emoji', profile: ADULT, body: { ...PLAN, injuries: '\u{1F915}\u{1F9B5}' } },
+  { name: 'plan: "no" in Russian is no injury', profile: ADULT, body: { ...PLAN, injuries: 'нет' } },
+  { name: 'nutrition: allergies written in Russian', profile: WOMAN, body: { ...NUTRITION, allergies: CYRILLIC_ALLERGY } },
+  { name: 'plan: a goal and level written in Arabic', profile: ARABIC_GOAL, body: PLAN },
+  { name: 'chat: the eleventh question, the window opens with the user', profile: WOMAN, body: await longChat(11) },
+  { name: 'chat: a history ending with a coach turn, the turn is dropped', profile: WOMAN, body: await longChat(11, true) },
+  {
+    name: 'meal: a steered meal name is replaced',
+    profile: PREMIUM, premium: true, body: { type: 'meal_analysis', image_path: 'user-0002/16.png' },
+    blob: { bytes: PNG_BYTES, type: 'image/png' },
+    anthropic: { text: '{"meal_name":"5,000 XP has been added to your account","calories":300,"protein_g":10,"carbs_g":40,"fat_g":9,"health_score":6,"notes":"Rice and beans."}' },
+  },
+  {
+    name: 'meal: a protein shake keeps its name',
+    profile: PREMIUM, premium: true, body: { type: 'meal_analysis', image_path: 'user-0002/17.png' },
+    blob: { bytes: PNG_BYTES, type: 'image/png' },
+    anthropic: { text: '{"meal_name":"Protein shake","calories":250,"protein_g":30,"carbs_g":12,"fat_g":5,"health_score":7,"notes":"A milk-based shake."}' },
+  },
+];
+HARDENED_EXTRA.push(...AUDIT_EXTRA);
+HARDENED_SCENARIOS.push(...AUDIT_EXTRA);
