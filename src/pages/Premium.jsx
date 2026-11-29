@@ -7,18 +7,24 @@ import { COACH_NAME } from '@/lib/coach';
 import { invokeFunction } from '@/api/supabase';
 import { track } from '@/lib/analytics';
 import { hidePurchases } from '@/lib/platform';
+import { PREMIUM_DAILY_PHOTO_LIMIT, PREMIUM_DAILY_TEXT_LIMIT } from '@/lib/premiumLimits';
 
 const PLANS = [
   { id: 'monthly', label: 'Monthly', price: 'AED 29.99', period: '/month', priceId: null, badge: null },
   { id: 'yearly',  label: 'Yearly',  price: 'AED 214.99', period: '/year', priceId: null, badge: 'BEST VALUE — Save 40%' },
 ];
 
+// Icon colours are the chart series tokens, set per theme (the dark theme's
+// literals were 1.8 to 3.4:1 on the light theme). The coaching entry states
+// the server's limits (src/lib/premiumLimits.js); until 30 November 2026 it
+// claimed Premium coaching had no cap.
 const FEATURES = [
   { icon: Trophy,   color: 'var(--gf-ember-text)', title: 'Global Leaderboard',       desc: 'Compete with athletes worldwide and climb the ranks' },
-  { icon: Brain,    color: '#7FBBD4', title: 'Personalized Nutrition',    desc: 'AI-generated meal plans tailored to your exact fitness profile' },
-  { icon: Zap,      color: 'var(--gf-gold-text)', title: 'Unlimited AI Coaching',     desc: `Unlimited ${COACH_NAME} requests: workouts, advice and plans` },
-  { icon: BarChart2,color: '#4FC3F7', title: 'Advanced Analytics',        desc: 'Deep stats on progress, body composition trends & insights' },
-  { icon: Shield,   color: '#E5614A', title: 'Exclusive Avatar Items',    desc: 'Unlock premium skins, accessories & legendary tier gear' },
+  { icon: Brain,    color: 'var(--chart-2)', title: 'Personalized Nutrition',    desc: 'AI-generated meal plans tailored to your exact fitness profile' },
+  { icon: Zap,      color: 'var(--gf-gold-text)', title: `${PREMIUM_DAILY_TEXT_LIMIT} AI Coaching Requests a Day`,
+    desc: `Workouts, advice and plans from ${COACH_NAME}, plus up to ${PREMIUM_DAILY_PHOTO_LIMIT} meal-photo analyses a day` },
+  { icon: BarChart2,color: 'var(--chart-2)', title: 'Advanced Analytics',        desc: 'Deep stats on progress, body composition trends & insights' },
+  { icon: Shield,   color: 'var(--chart-5)', title: 'Exclusive Avatar Items',    desc: 'Unlock premium skins, accessories & legendary tier gear' },
   { icon: Crown,    color: 'var(--gf-ember-text)', title: 'Premium Badge',             desc: 'Show off the PRO badge on your profile and leaderboard' },
 ];
 
@@ -99,7 +105,7 @@ export default function Premium() {
 
       {/* Features */}
       <div className="px-5 mt-6 space-y-3">
-        <h3 className="font-heading font-black text-xl mb-4" style={{ color: 'var(--gf-text-primary)' }}>What You Get</h3>
+        <h2 className="font-heading font-black text-xl mb-4" style={{ color: 'var(--gf-text-primary)' }}>What You Get</h2>
         {FEATURES.map((f, i) => {
           const Icon = f.icon;
           return (
@@ -109,14 +115,14 @@ export default function Premium() {
               className="flex items-center gap-4 p-4 rounded-2xl"
               style={{ backgroundColor: 'var(--gf-bg-surface)', border: '1px solid var(--gf-border)' }}>
               <div className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0"
-                style={{ backgroundColor: `${f.color}18` }}>
-                <Icon size={20} color={f.color} />
+                style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
+                <Icon size={20} aria-hidden="true" style={{ color: f.color }} />
               </div>
               <div className="flex-1">
                 <p className="font-body font-semibold text-sm" style={{ color: 'var(--gf-text-primary)' }}>{f.title}</p>
                 <p className="font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>{f.desc}</p>
               </div>
-              <Check size={16} color="#5FBF7C" />
+              <Check size={16} aria-hidden="true" style={{ color: 'var(--gf-success)' }} />
             </motion.div>
           );
         })}
@@ -124,23 +130,27 @@ export default function Premium() {
 
       {/* Plan selector */}
       <div className="px-5 mt-7">
-        <h3 className="font-heading font-black text-xl mb-4" style={{ color: 'var(--gf-text-primary)' }}>Choose Your Plan</h3>
+        <h2 className="font-heading font-black text-xl mb-4" style={{ color: 'var(--gf-text-primary)' }}>Choose Your Plan</h2>
         <div className="grid grid-cols-2 gap-3 mb-5">
+          {/* The chosen plan shows by its gold edge and gold price, and says
+              so to a screen reader (aria-pressed). Both used the dark
+              theme's #7FBBD4, which as text was 1.8:1 on the light theme;
+              the badge's white on it was 2.1:1. */}
           {PLANS.map(plan => (
-            <button key={plan.id} onClick={() => setSelectedPlan(plan.id)}
+            <button key={plan.id} type="button" onClick={() => setSelectedPlan(plan.id)} aria-pressed={selectedPlan === plan.id}
               className="p-4 rounded-2xl text-left transition-all relative overflow-hidden"
               style={{
-                backgroundColor: selectedPlan === plan.id ? 'rgba(127, 187, 212,0.12)' : 'var(--gf-bg-surface)',
-                border: `2px solid ${selectedPlan === plan.id ? '#7FBBD4' : 'var(--gf-border)'}`,
+                backgroundColor: 'var(--gf-bg-surface)',
+                border: `2px solid ${selectedPlan === plan.id ? 'var(--gf-gold)' : 'var(--gf-border)'}`,
               }}>
               {plan.badge && (
                 <div className="absolute -top-0.5 -right-0.5 px-2 py-0.5 rounded-bl-xl rounded-tr-xl font-body text-[9px] font-black"
-                  style={{ backgroundColor: '#7FBBD4', color: 'white' }}>
+                  style={{ backgroundColor: 'var(--gf-gold)', color: 'var(--gf-on-accent)' }}>
                   {plan.badge}
                 </div>
               )}
               <p className="font-heading font-black text-base mb-0.5" style={{ color: 'var(--gf-text-primary)' }}>{plan.label}</p>
-              <p className="font-heading font-black text-2xl" style={{ color: selectedPlan === plan.id ? '#7FBBD4' : 'var(--gf-text-primary)' }}>
+              <p className="font-heading font-black text-2xl" style={{ color: selectedPlan === plan.id ? 'var(--gf-gold-text)' : 'var(--gf-text-primary)' }}>
                 {plan.price}
               </p>
               <p className="font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>{plan.period}</p>

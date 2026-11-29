@@ -2,10 +2,11 @@ import React from 'react';
 import LegalLayout, { H, P, LI } from './LegalLayout';
 import { COACH_NAME } from '@/lib/coach';
 import { SITE_HOST } from '@/lib/site';
+import { FREE_MONTHLY_LIMIT, PREMIUM_DAILY_PHOTO_LIMIT, PREMIUM_DAILY_TEXT_LIMIT } from '@/lib/premiumLimits';
 
 export default function Terms() {
   return (
-    <LegalLayout title="Terms of Service" updated="19 July 2026">
+    <LegalLayout title="Terms of Service" updated="30 November 2026">
       <P>
         These terms govern your use of GameFit (the app at {SITE_HOST} and its mobile
         applications). By creating an account you agree to them.
@@ -15,8 +16,10 @@ export default function Terms() {
       <P>
         GameFit turns your self-reported workouts into a game: you earn XP, coins, streaks,
         badges and avatar upgrades, optionally guided by an AI coach. Free accounts include
-        core tracking and 10 AI coaching requests per month. GameFit Premium adds unlimited AI
-        coaching and additional features.
+        core tracking and {FREE_MONTHLY_LIMIT} AI coaching requests per month. GameFit Premium
+        raises AI coaching to a fair-use limit of {PREMIUM_DAILY_TEXT_LIMIT} requests a day, adds
+        meal-photo analysis of up to {PREMIUM_DAILY_PHOTO_LIMIT} photos a day, and adds other
+        features. The Premium limits reset at midnight Gulf Standard Time (UTC+4).
       </P>
 
       <H>2. Eligibility</H>

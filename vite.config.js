@@ -3,6 +3,7 @@ import { defineConfig } from 'vite'
 import path from 'path'
 import { COACH_NAME } from './src/lib/coach.js'
 import { resolveSiteUrl } from './src/lib/site.js'
+import { FREE_MONTHLY_LIMIT, PREMIUM_DAILY_PHOTO_LIMIT, PREMIUM_DAILY_TEXT_LIMIT } from './src/lib/premiumLimits.js'
 
 // The public address of this deployment. Everything that has to spell out an
 // absolute URL — canonical tag, Open Graph image, sitemap, robots, and the
@@ -98,7 +99,8 @@ function seoFiles() {
         '  wearable item, and one finish effect that plays when a workout ends.',
         '- Compete on a leaderboard against other athletes.',
         `- Chat with ${COACH_NAME}, an AI fitness coach built on Anthropic Claude Haiku.`,
-        '  Free accounts get 10 coaching messages a month; Premium is unlimited.',
+        `  Free accounts get ${FREE_MONTHLY_LIMIT} coaching requests a month; Premium gets up to`,
+        `  ${PREMIUM_DAILY_TEXT_LIMIT} a day.`,
         '',
         '## Facts that are commonly got wrong',
         '',
@@ -113,9 +115,10 @@ function seoFiles() {
         '## Pricing',
         '',
         '- Free: full workout tracking, XP, streaks, avatar, leaderboard,',
-        '  10 AI coaching messages per month.',
-        '- Premium: AED 29.99/month or AED 214.99/year. Unlimited AI coaching',
-        '  and meal photo analysis.',
+        `  ${FREE_MONTHLY_LIMIT} AI coaching requests per month.`,
+        '- Premium: AED 29.99/month or AED 214.99/year. Up to',
+        `  ${PREMIUM_DAILY_TEXT_LIMIT} AI coaching requests and ${PREMIUM_DAILY_PHOTO_LIMIT} meal-photo analyses a day,`,
+        '  reset at midnight Gulf Standard Time (UTC+4).',
         '',
         '## Links',
         '',

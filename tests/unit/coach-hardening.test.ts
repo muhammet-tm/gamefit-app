@@ -764,7 +764,7 @@ test('item 8e: talking about rewards without claiming to give one is left alone'
     'Log a workout to earn XP.',
     'You earn coins when you log a workout.',
     'XP is awarded automatically when you log a session.',
-    'Premium unlocks unlimited coaching.',
+    'Premium unlocks up to 100 coaching requests a day.',
     'Once you upgrade in the app, Premium features will be active.',
     'Keep your streak alive with ten minutes today.',
     'I\'ve added a deload week to your plan.',
