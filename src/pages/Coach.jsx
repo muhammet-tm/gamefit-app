@@ -271,8 +271,8 @@ export default function Coach() {
               injuries, for every account), so there is nothing a Premium
               account could open. Drawing them as "available" would point at
               a feature that does not exist; drawing them locked to a Premium
-              account (as until 30 November 2026) said its own plan was
-              withheld. What free accounts are shown is the owner's call. */}
+              account (as d1de16b did) said its own plan was withheld. What
+              free accounts are shown is the owner's call. */}
           {!isPremium && (
           <div>
             <p className="font-body text-sm mb-2" style={{ color: 'var(--gf-text-secondary)' }}>Premium Plans</p>
