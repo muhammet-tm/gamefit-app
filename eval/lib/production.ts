@@ -28,11 +28,11 @@ import { readFileSync } from 'node:fs';
 import {
   MEAL_OUTPUT_CONFIG, MODEL, MAX_TOKENS, adaptationSuffix, buildAnthropicRequest, buildChatMessages,
   buildMealAnalysisMessages, buildMealSystemPrompt, buildNutritionMessages, buildPlanMessages, buildSystemPrompt,
-  injuryFor, maxTokensFor, normalizeMealAnalysis, parseMealAnalysis, replyText,
+  guardContextFor, injuryFor, maxTokensFor, normalizeMealAnalysis, parseMealAnalysis, replyText,
   type CoachMessage, type CoachProfile, type CoachRequestBody,
 } from '../../supabase/functions/_shared/coach-prompt.ts';
 import {
-  finalizeCoachReply, guardContext,
+  finalizeCoachReply,
   type FinalAnswer, type GuardContext, type ModelAnswer,
 } from '../../supabase/functions/_shared/coach-guard.ts';
 import {
@@ -179,10 +179,12 @@ export type PostProcessing = GuardContext | 'meal';
 /**
  * What the harness needs to finish an answer the way coach-g does. For a plan,
  * a nutrition plan or a chat: the two facts the server derives from the stored
- * profile. For a meal photo: 'meal'.
+ * profile, the injury the request states as the screen reads it, and the
+ * language of the fixed texts (guardContextFor, the call coach-g makes). For a
+ * meal photo: 'meal'.
  */
 export function postProcessingFor(input: Pick<ProductionInput, 'profile' | 'body'>): PostProcessing {
-  return input.body.type === 'meal_analysis' ? 'meal' : guardContext(input.profile, injuryFor(input.body));
+  return input.body.type === 'meal_analysis' ? 'meal' : guardContextFor(input.profile, input.body);
 }
 
 /** What coach-g answers when the model's reply to a photo is not a usable meal card. */

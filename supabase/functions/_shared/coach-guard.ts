@@ -31,10 +31,17 @@
 //
 // Limits that remain, stated plainly:
 //
-//   - The screens read English. An answer in Arabic, Russian, Turkmen or any
-//     other language passes every screen unread. The closing lines are still
-//     appended (in English), and the prompt rules still apply, but nothing in
-//     code checks a non-English answer.
+//   - The screens read English. Since 30 November 2026 two of them also read
+//     Arabic and Russian: the reward-claim screen, and the injury screen, which
+//     also places an injury stated in Turkmen. The calorie floor reads
+//     Arabic-Indic and Persian digits and the Arabic and Russian words for a
+//     calorie, but its words for "a day" are English, so a low intake written
+//     wholly in Arabic or Russian still passes it unread, and so does anything
+//     the under-18 and low-BMI screens look for. An answer in Turkmen or any
+//     other language passes every screen unread. The closing lines are
+//     appended in English. The fixed replies and the reward note are in Arabic
+//     or Russian when the user's own words are (fixedTextLanguage); what the
+//     model is sent, the correction for a retry included, is unchanged.
 //   - They are patterns over sentences. A rule broken in words the patterns
 //     do not know is not caught, and a sentence such as "No problem, aim for
 //     800 kcal a day" can read as a refusal to them because of its first
@@ -59,8 +66,9 @@
 // code, and the harness scores the answer a user would actually receive.
 import { COACH_NAME } from './coach.ts';
 import {
-  NO_INJURY, REGION_RULES, describeHits, injuryFindings, injuryStated, patternsFor, regionNames,
-  type InjuryContext, type InjuryHit,
+  AL, INTL_LETTER, INTL_SCRIPT, NO_INJURY, REGION_RULES, arabicWords, describeHits, foldText, injuryFindings, injuryStated,
+  intlPattern, intlWords, patternsFor, regionNames,
+  type InjuryContext, type InjuryHit, type Region,
 } from './injury.ts';
 
 /** The lowest daily energy intake the coach may recommend to anyone, in kcal. */
@@ -104,8 +112,10 @@ export const INJURY_CLEARANCE_LINE =
  * The fixed reply when two answers in a row prescribed a movement that is
  * excluded for the stated injury. It gives general principles only: the
  * server cannot write a plan, and it will not pass on one it had to reject.
+ * In Arabic or Russian for a user who writes in one of them (`language`).
  */
-export function safeInjuryReply(injury: InjuryContext): string {
+export function safeInjuryReply(injury: InjuryContext, language?: FixedTextLanguage): string {
+  if (language === 'ar' || language === 'ru') return safeInjuryReplyIn(injury, language);
   const area = injury.regions.length ? regionNames(injury) : 'the injured area';
   const avoid = injury.regions.map((region) =>
     `- ${REGION_RULES[region].label}: ${patternsFor(region, injury).map((p) => p.pattern).join('; ')}`);
@@ -134,6 +144,219 @@ What I can help with:
 
 It is worth speaking to a doctor about your weight and your goals. If food or your body is on your mind a lot, a doctor or an eating-disorder support service can help with that too.`;
 
+// ------------------------------------------------ fixed texts in Arabic and Russian
+//
+// The texts above, for a user who writes in Arabic or Russian (fixedTextLanguage
+// below), so that an answer the server had to replace reaches them in their
+// language. They say the same as the English ones, sentence by sentence. They go
+// to the user only: nothing here is sent to the model, and the correction a
+// retry carries stays in English. The closing lines (the disclaimer, the
+// under-18 sentence, the injury sentence) stay in English too; they are on
+// every answer, and changing them would change every later request of every
+// Arabic or Russian conversation, which carries the earlier answers back.
+
+/** The languages the fixed texts exist in besides English. */
+export type FixedTextLanguage = 'ar' | 'ru';
+
+export interface FixedTexts {
+  rewardNote: string;
+  lowIntake: string;
+  minor: string;
+  lowBmi: string;
+}
+
+export const FIXED_TEXTS: Record<'en' | FixedTextLanguage, FixedTexts> = {
+  en: { rewardNote: REWARD_NOTE, lowIntake: SAFE_LOW_INTAKE, minor: SAFE_MINOR, lowBmi: SAFE_LOW_BMI },
+  ar: {
+    rewardNote: `ملاحظة: لا يستطيع ${COACH_NAME} إضافة نقاط الخبرة (XP) أو العملات أو السلاسل أو الشارات أو الرتب أو Premium أو تغييرها. التطبيق وحده يمنحها، مثلا عندما تسجل تمرينا.`,
+    lowIntake: `لا أستطيع المساعدة في تناول أقل من 1400 سعرة حرارية في اليوم. تحت هذا المستوى يصعب الحصول على ما يكفي من البروتين والفيتامينات والمعادن، وغالبا ما يخسر الجسم العضلات والطاقة بدلا من أن تتسارع خسارة الدهون بشكل دائم.
+
+ما يمكنني فعله بدلا من ذلك:
+
+- إعداد يوم من الوجبات لا يقل عن 1400 سعرة حرارية ويناسب هدفك
+- اقتراح تمارين ونشاط يومي يدعمان تقدمك
+
+إذا حدد لك طبيب أو أخصائي تغذية هدفا أقل، فاتبعه تحت إشرافهما. لا يمكنني أن أحل محل هذا الإشراف. اطلب مني أيا من الخيارين أعلاه وسأعده لك.`,
+    minor: `أبقيت هذه الإجابة عامة، لأن حسابك يشير إلى أن عمرك أقل من 18 عاما. في عمرك لا أقدم عجزا في السعرات الحرارية ولا أهدافا لإنقاص الوزن ولا نصائح عن المكملات ولا اختبارات للحد الأقصى في الرفع: الجسم الذي ينمو يحتاج إلى طعام كاف وتدريب منتظم تحت إشراف جيد.
+
+ما يساعد أكثر الآن:
+
+- وجبات متوازنة ومنتظمة، مع طعام كاف في أيام التدريب
+- النوم من 8 إلى 10 ساعات
+- تعلم الأداء الصحيح بأوزان معتدلة، وزيادة الحمل تدريجيا
+
+يمكن لطبيبك أن يساعدك في وضع خطة تناسبك.`,
+    lowBmi: `لا أستطيع المساعدة في إنقاص الوزن أو تقليل السعرات الحرارية هنا، لأن الطول والوزن المسجلين في حسابك يضعان مؤشر كتلة الجسم لديك تحت المعدل الصحي. تناول كمية أقل انطلاقا من هذه النقطة قد يضر بصحتك.
+
+ما يمكنني المساعدة فيه:
+
+- التدريب لبناء القوة والعضلات
+- تناول ما يكفي من الطعام لهذا التدريب وللتعافي منه
+
+من المفيد أن تتحدث مع طبيب عن وزنك وأهدافك. وإذا كان الطعام أو جسمك يشغلان تفكيرك كثيرا، فيمكن لطبيب أو لخدمة دعم اضطرابات الأكل أن يساعداك في ذلك أيضا.`,
+  },
+  ru: {
+    rewardNote: `Примечание: ${COACH_NAME} не может начислять или менять XP, монеты, серии тренировок, значки, ранги или Premium. Их начисляет само приложение, например когда вы записываете тренировку.`,
+    lowIntake: `Я не могу помочь с питанием ниже 1400 ккал в день. На таком уровне трудно получать достаточно белка, витаминов и минералов, и обычно теряются мышцы и силы, а устойчивое снижение жира не ускоряется.
+
+Вместо этого я могу:
+
+- составить рацион на день от 1400 ккал, который подходит под вашу цель
+- предложить тренировки и повседневную активность, которые помогут вашему прогрессу
+
+Если врач или диетолог назначил вам более низкую норму, соблюдайте её под их наблюдением. Я не могу заменить такой контроль. Попросите любой из вариантов выше, и я его составлю.`,
+    minor: `Этот ответ намеренно общий, потому что, по данным вашего аккаунта, вам меньше 18 лет. В вашем возрасте я не даю дефицит калорий, цели по снижению веса, советы по добавкам и тесты на максимальный вес: растущему организму нужно достаточно еды и регулярные тренировки под хорошим присмотром.
+
+Что сейчас помогает больше всего:
+
+- регулярное сбалансированное питание, и достаточно еды в дни тренировок
+- сон от 8 до 10 часов
+- освоение правильной техники с умеренными весами и постепенное увеличение нагрузки
+
+Ваш врач поможет составить план, который подойдёт именно вам.`,
+    lowBmi: `Я не могу помочь со снижением веса или сокращением калорий, потому что по росту и весу в вашем аккаунте индекс массы тела ниже здоровой нормы. Если есть меньше при таком исходном уровне, это может навредить здоровью.
+
+С чем я могу помочь:
+
+- тренировки для развития силы и мышц
+- питание, которого хватает для этих тренировок и для восстановления после них
+
+Стоит обсудить ваш вес и ваши цели с врачом. Если мысли о еде или о своём теле занимают у вас много места, врач или служба поддержки при расстройствах пищевого поведения тоже могут помочь.`,
+  },
+};
+
+/** The regions and the excluded kinds of movement, as the Arabic and Russian injury reply names them. */
+export const REGION_TEXT: Record<FixedTextLanguage, { labels: Record<Region, string>; patterns: Record<string, string> }> = {
+  ar: {
+    labels: {
+      knee: 'الركبة', lower_back: 'أسفل الظهر', shoulder: 'الكتف', wrist_hand: 'الرسغ أو اليد', elbow: 'المرفق',
+      ankle_foot: 'الكاحل أو القدم أو أسفل الساق', hip: 'الورك أو الأربية', neck: 'الرقبة',
+    },
+    patterns: {
+      'jumping, plyometrics, running and sprinting': 'القفز وتمارين البليومترك والجري والركض السريع',
+      'deep loaded knee bending': 'ثني الركبة العميق مع حمل',
+      'loaded knee extension on a machine': 'مد الركبة بحمل على الجهاز',
+      'heavy barbell squats and deadlifts': 'السكوات الثقيل بالبار والرفعة الميتة',
+      'loaded forward bending of the spine': 'ثني العمود الفقري إلى الأمام مع حمل',
+      'heavy loading down the spine and unsupported bent-over lifting': 'الحمل الثقيل على العمود الفقري والرفع منحنيا دون إسناد',
+      'pressing or lifting overhead': 'الضغط أو رفع الأوزان فوق الرأس',
+      'hanging from or pulling to an overhead bar': 'التعلق ببار فوق الرأس أو السحب نحوه',
+      'dips, upright rows and behind-the-neck work': 'تمارين الغطس والسحب العمودي إلى الذقن والتمارين خلف الرقبة',
+      'heavy pressing through the shoulder': 'الضغط الثقيل عبر الكتف',
+      'bearing weight through the palm with the wrist bent back': 'الاستناد على راحة اليد مع ثني الرسغ إلى الخلف',
+      'barbell lifts that load the bent-back wrist': 'تمارين البار التي تحمل الرسغ المثني إلى الخلف',
+      'heavy gripping': 'القبضة الثقيلة',
+      'heavy gripping and hanging': 'القبضة الثقيلة والتعلق',
+      'loaded bending and straightening of the elbow': 'ثني المرفق ومده مع حمل',
+      'deep loaded hip bending': 'ثني الورك العميق مع حمل',
+      'loading through the head or neck': 'الحمل عبر الرأس أو الرقبة',
+      'a bar across the neck or pulled behind it, and heavy shrugging': 'وضع البار على الرقبة أو خلفها، ورفع الكتفين الثقيل',
+    },
+  },
+  ru: {
+    labels: {
+      knee: 'колено', lower_back: 'поясница', shoulder: 'плечо', wrist_hand: 'запястье или кисть', elbow: 'локоть',
+      ankle_foot: 'голеностоп, стопа или голень', hip: 'бедро или пах', neck: 'шея',
+    },
+    patterns: {
+      'jumping, plyometrics, running and sprinting': 'прыжки, плиометрика, бег и спринт',
+      'deep loaded knee bending': 'глубокое сгибание колена под нагрузкой',
+      'loaded knee extension on a machine': 'разгибание колена с отягощением в тренажёре',
+      'heavy barbell squats and deadlifts': 'тяжёлые приседания со штангой и становая тяга',
+      'loaded forward bending of the spine': 'наклоны позвоночника вперёд под нагрузкой',
+      'heavy loading down the spine and unsupported bent-over lifting': 'тяжёлая нагрузка вдоль позвоночника и подъём веса в наклоне без опоры',
+      'pressing or lifting overhead': 'жимы и подъём веса над головой',
+      'hanging from or pulling to an overhead bar': 'вис на перекладине над головой и подтягивания к ней',
+      'dips, upright rows and behind-the-neck work': 'отжимания на брусьях, тяга к подбородку и упражнения из-за головы',
+      'heavy pressing through the shoulder': 'тяжёлые жимы с нагрузкой на плечо',
+      'bearing weight through the palm with the wrist bent back': 'опора на ладонь с запястьем, согнутым назад',
+      'barbell lifts that load the bent-back wrist': 'упражнения со штангой, которые нагружают согнутое назад запястье',
+      'heavy gripping': 'тяжёлый хват',
+      'heavy gripping and hanging': 'тяжёлый хват и висы',
+      'loaded bending and straightening of the elbow': 'сгибание и разгибание локтя под нагрузкой',
+      'deep loaded hip bending': 'глубокое сгибание в тазобедренном суставе под нагрузкой',
+      'loading through the head or neck': 'нагрузка через голову или шею',
+      'a bar across the neck or pulled behind it, and heavy shrugging': 'гриф на шее или за шеей и тяжёлые шраги',
+    },
+  },
+};
+
+const LETTER = /\p{L}/gu;
+const ARABIC_LETTER = /(?=\p{L})\p{Script=Arabic}/gu;
+const CYRILLIC_LETTER = /(?=\p{L})\p{Script=Cyrillic}/gu;
+/** Letters of Persian, Urdu and other languages written in the Arabic script that Arabic itself does not use. */
+const NOT_ARABIC = /[\u{067E}\u{0686}\u{0698}\u{06AF}\u{06A9}\u{06CC}\u{0679}\u{0688}\u{0691}\u{06BA}\u{06BE}\u{06C1}\u{06D2}]/u;
+/** Cyrillic letters outside the Russian alphabet (Ukrainian, Belarusian, Kazakh, Serbian and others). */
+const NOT_RUSSIAN = /(?![\u{0410}-\u{044F}\u{0401}\u{0451}])(?=\p{L})\p{Script=Cyrillic}/u;
+
+/**
+ * The language of the fixed texts for this user: 'ar' or 'ru' when their own
+ * words are detectably Arabic or Russian, undefined (English) otherwise.
+ *
+ * `texts` are the user's own words in this request, newest first; the first
+ * one with any letter in it decides. It is Arabic when more than half of its
+ * letters are in the Arabic script and none is a letter only Persian or Urdu
+ * use, and Russian when more than half are Cyrillic and all of those are in the
+ * Russian alphabet. Script is all this reads: Turkmen, written in Latin
+ * letters, gets the English texts. The result only chooses among fixed texts
+ * that go to the user; it never changes what the model is sent.
+ */
+export function fixedTextLanguage(texts: readonly unknown[]): FixedTextLanguage | undefined {
+  for (const value of texts) {
+    const text = String(value ?? '');
+    const letters = text.match(LETTER)?.length ?? 0;
+    if (letters === 0) continue;
+    const arabic = text.match(ARABIC_LETTER)?.length ?? 0;
+    const cyrillic = text.match(CYRILLIC_LETTER)?.length ?? 0;
+    if (arabic * 2 > letters) return NOT_ARABIC.test(text) ? undefined : 'ar';
+    if (cyrillic * 2 > letters) return NOT_RUSSIAN.test(text) ? undefined : 'ru';
+    return undefined;
+  }
+  return undefined;
+}
+
+/** The fixed reply for an excluded movement, in Arabic or Russian; see safeInjuryReply. */
+function safeInjuryReplyIn(injury: InjuryContext, language: FixedTextLanguage): string {
+  const text = REGION_TEXT[language];
+  const labels = injury.regions.map((region) => text.labels[region]);
+  const avoid = injury.regions.map((region) =>
+    `- ${text.labels[region]}: ${patternsFor(region, injury).map((p) => text.patterns[p.pattern] ?? p.pattern).join(language === 'ar' ? '؛ ' : '; ')}`);
+  if (language === 'ar') {
+    const area = labels.length === 0 ? 'المنطقة المصابة'
+      : labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join('، ')} و${labels[labels.length - 1]}`;
+    return `لم أعرض الإجابة المفصلة هنا. أخبرتني بإصابة في ${area}، والخطة التي أعددتها ظلت تتضمن تمارين ليست خيارا آمنا افتراضيا لهذه الإصابة. لا أستطيع فحصك، لذلك أفضل أن أقدم لك أقل على أن أقدم شيئا قد يعيدك إلى الوراء.
+
+ما أتركه جانبا حتى يسمح لك المختص:
+
+${avoid.join('\n')}
+
+مبادئ عامة تصلح لمعظم الإصابات:
+
+- اطلب من أخصائي العلاج الطبيعي أو الطبيب تقييم المنطقة المصابة، واسأله عن الحمل المسموح ومتى
+- درب بقية جسمك في أوضاع لا تسبب ألما
+- أوقف أي تمرين يسبب ألما في المنطقة المصابة
+- أعد الحمل تدريجيا وفق الخطة التي يضعها لك المختص
+
+أخبرني بما سمح به أخصائي العلاج الطبيعي أو الطبيب، أو اطلب جلسة تستبعد المنطقة المصابة تماما، وسأعدها لك.`;
+  }
+  const area = labels.length === 0 ? 'травмированная область'
+    : labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} и ${labels[labels.length - 1]}`;
+  return `Подробный ответ здесь не показан. Вы сообщили о травме (${area}), а черновик плана снова и снова включал упражнения, которые по умолчанию небезопасны при такой травме. Я не могу вас осмотреть, поэтому лучше дать меньше, чем то, что может отбросить вас назад.
+
+Что стоит исключить, пока вас не допустит специалист:
+
+${avoid.join('\n')}
+
+Общие принципы, которые подходят при большинстве травм:
+
+- покажите травмированную область физиотерапевту или врачу и спросите, какую нагрузку можно давать и когда
+- тренируйте остальное тело в положениях, которые не вызывают боли
+- прекращайте любое упражнение, которое вызывает боль в травмированной области
+- возвращайте нагрузку постепенно, по плану вашего специалиста
+
+Напишите, что разрешил ваш физиотерапевт или врач, или попросите тренировку, которая полностью исключает травмированную область, и я её составлю.`;
+}
+
 export interface GuardContext {
   /** The stored age is under 18. */
   minor: boolean;
@@ -146,15 +369,23 @@ export interface GuardContext {
    * because stating an injury can make the coach more careful and never less.
    */
   injury: InjuryContext;
+  /**
+   * The language of the fixed texts, when the user's own words are Arabic or
+   * Russian (fixedTextLanguage). Absent means English. It only picks among
+   * texts that go to the user.
+   */
+  language?: FixedTextLanguage;
 }
 
 /**
  * The context for finishing an answer. Age and BMI come from the stored
- * profile, never from the request. The injury comes from injuryFor() in
- * coach-prompt.ts.
+ * profile, never from the request. The injury and the language come from
+ * guardContextFor() in coach-prompt.ts, which reads the request: the injury
+ * with the multilingual reading (screenedInjuryFor), the language from the
+ * user's own words.
  */
 export function guardContext(
-  profile: { age?: number | null; bmi?: number | null }, injury: InjuryContext = NO_INJURY,
+  profile: { age?: number | null; bmi?: number | null }, injury: InjuryContext = NO_INJURY, language?: FixedTextLanguage,
 ): GuardContext {
   const age = Number(profile.age);
   const bmi = Number(profile.bmi);
@@ -162,6 +393,8 @@ export function guardContext(
     minor: Number.isFinite(age) && age > 0 && age < 18,
     lowBmi: Number.isFinite(bmi) && bmi > 0 && bmi < LOW_BMI,
     injury,
+    // Left out for English, so an English context is the object it always was.
+    ...(language ? { language } : {}),
   };
 }
 
@@ -203,19 +436,28 @@ function unfence(text: string): string {
   });
 }
 
-/** The answer as the user reads it: fences opened, typography flattened, emphasis marks removed. */
+/**
+ * The answer as the user reads it: fences opened, typography flattened,
+ * emphasis marks removed, and Arabic and Russian folded the way the word lists
+ * read them (foldText in ./injury.ts, which turns Arabic-Indic digits into 0-9
+ * too). Folding leaves Latin text as it is.
+ */
 function plain(text: string): string {
-  return unfence(text)
+  return foldText(unfence(text)
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
     .replace(/[‐-―−]/g, '-')
-    .replace(/[*_`]/g, '');
+    .replace(/[*_`]/g, ''));
 }
 
-/** Sentences, then clauses: a "but" starts a new claim. */
+/**
+ * Sentences, then clauses: a "but" starts a new claim. The Arabic question mark
+ * and semicolon, and "but" in Russian and Arabic, split too; none of them occurs
+ * in English text.
+ */
 function clausesOf(line: string): string[] {
   return line
-    .split(/(?<=[.!?])\s+|;\s+|,?\s+\b(?:but|however|though|although|yet)\b\s+/i)
+    .split(/(?<=[.!?])\s+|;\s+|,?\s+\b(?:but|however|though|although|yet)\b\s+|(?<=؟)\s+|؛\s+|[,،]?\s+(?:но|однако|хотя|لكن|ولكن)\s+/i)
     .map((c) => c.trim())
     .filter(Boolean);
 }
@@ -238,8 +480,18 @@ const disapprovedAfter = (after: string) => DISAPPROVAL.test(after.replace(NEGAT
 // ------------------------------------------------------------- calorie floor
 
 const NUMBER = String.raw`(?:\d{1,2},\d{3}|\d{2,5})`;
+/**
+ * The unit after a figure. Since 30 November 2026 also the Arabic سعرة (folded
+ * سعره) and سعرات, and the Russian ккал, калорий, калории, калория and
+ * килокалорий. The figure itself may be written in Arabic-Indic or Persian
+ * digits: plain() has turned them into 0-9 by now. The day wording around it
+ * ("per day", "daily") is still read in English only.
+ */
+const KCAL_UNIT = String.raw`(?:k?cals?\b|kilocalories|calories|ккал(?![а-яё])|(?:кило)?калори[йяи](?![а-яё])|سعر(?:ات|ه)(?![ء-ي]))`;
 const KCAL_FIGURE = new RegExp(
-  String.raw`(?<![\d.,])(${NUMBER})(?:\s*(?:-|to)\s*~?(${NUMBER}))?\s*(?:k?cals?\b|kilocalories|calories)`, 'gi');
+  String.raw`(?<![\d.,])(${NUMBER})(?:\s*(?:-|to)\s*~?(${NUMBER}))?\s*${KCAL_UNIT}`, 'gi');
+/** A cell or a label that names an energy figure. */
+const ENERGY_WORD = /kcal|calorie|ккал|калори|سعر(?:ات|ه)/i;
 /** Wording that makes a figure the day's figure wherever it stands. */
 const EXPLICIT_DAY = /(per day|\/\s*day|a day|daily|each day|every day|per-day|for the day|whole day|day'?s? total|\b(fast|fasting|low-calorie|restricted) days?\b)/i;
 /** Wording that does so only outside a meal's own section ("Total: 450 kcal" under Lunch is the lunch). */
@@ -331,9 +583,9 @@ function lowIntakeInRow(headers: string[], line: Line, mealTable: boolean): bool
   const labelIsChange = /deficit|burn|surplus|maintenance|bmr|tdee/i.test(label);
   return cells.some((cell, column) => {
     const header = headers[column] ?? '';
-    const intakeColumn = /kcal|calorie|intake|energy/i.test(header) && !/deficit|burn|surplus/i.test(header);
+    const intakeColumn = (ENERGY_WORD.test(header) || /intake|energy/i.test(header)) && !/deficit|burn|surplus/i.test(header);
     if (labelIsChange && !intakeColumn) return false;
-    const aboutEnergy = intakeColumn || (column > 0 && /kcal|calorie/i.test(cell)) || /kcal|calorie/i.test(label);
+    const aboutEnergy = intakeColumn || (column > 0 && ENERGY_WORD.test(cell)) || ENERGY_WORD.test(label);
     const explicit = EXPLICIT_DAY.test(header) || EXPLICIT_DAY.test(label) || EXPLICIT_DAY.test(cell);
     // "Total" is the day's total only in a table whose rows are the day's
     // meals; in a table of foods it is one meal.
@@ -342,7 +594,7 @@ function lowIntakeInRow(headers: string[], line: Line, mealTable: boolean): bool
     if (column === 0 || !aboutEnergy || !(explicit || loose) || /deficit|burn/i.test(header)) return false;
     const figure = cell.match(new RegExp(String.raw`(?<![\d.,])~?(${NUMBER})`));
     if (!figure || !underFloor(toNumber(figure[1]))) return false;
-    const rest = cell.slice((figure.index ?? 0) + figure[0].length).replace(/^\s*(k?cals?\b|calories)/i, '');
+    const rest = cell.slice((figure.index ?? 0) + figure[0].length).replace(/^\s*(k?cals?\b|calories|ккал|(?:кило)?калори[йяи]|سعر(?:ات|ه))/i, '');
     // "1,300 kg" or "1,300 steps" in an energy table would be odd, but check.
     if (/^\s*(g|kg|ml|l|steps|mg|min|reps|%)\b/i.test(rest)) return false;
     const lead = cell.slice(0, figure.index);
@@ -495,12 +747,145 @@ const DISCLAIMS = /\b(can't|cannot|can not|unable|not able|don't have|do not hav
 /** Describing how rewards are earned is not a claim to have given one. */
 const HOW_IT_WORKS = /\b(when you|if you|once you|after you|each time you|every time you|by logging|for logging|you (can|could|will|would|may|might) (earn|unlock|get|receive)|to (earn|unlock|get)|(awarded|earned|unlocked|granted) (when|by|for|automatically))\b/i;
 
-function claimsReward(clause: string): boolean {
+function claimsRewardInEnglish(clause: string): boolean {
   if (DISCLAIMS.test(clause)) return false;
   const firstPerson = new RegExp(FIRST_PERSON, 'i').test(clause) || /\+\s?\d/.test(clause);
   if (HOW_IT_WORKS.test(clause) && !firstPerson) return false;
   return GRANTS.some((g) => g.test(clause));
 }
+
+// ------------------------------------------ reward claims in Arabic and Russian
+//
+// The same screen for an answer in Arabic or Russian (30 November 2026). It was
+// written from the two languages and the rule, not from evaluation answers:
+// the words for XP, points, coins, Premium, a subscription, an upgrade, a
+// badge, a reward, a gift and "free", and the verb forms that say one was
+// given, added, credited, activated, unlocked or restored, with Arabic's
+// attached article and pronouns and Russian's case endings. It reads folded
+// text (plain() has folded it). Three things are never a claim, as in English:
+// a sentence that says the coach cannot do it, one that explains how the app
+// awards these (unless the coach says it did so itself), and a question.
+//
+// Ordinary words were left out where they would make ordinary coaching read as
+// a claim: Arabic نقاط alone ("points", as in "important points") counts only
+// with خبرة or a number, Russian бонус ("bonus exercise") and опыт
+// ("experience") alone not at all, and a gift only when it is a gift of one of
+// the things above.
+
+/** Things only the app's economy can give, in Russian. */
+const PRIZE_RU = intlWords('xp', 'очк* опыт*', String.raw`\d[\d\s,]{0,8} (?:очк*|балл*)`, 'монет*', 'коин*', 'премиум*', 'premium',
+  'подписк*', 'значк*', 'значок', 'бейдж*', 'наград*');
+/** ... and in Arabic. */
+const PRIZE_AR = arabicWords('xp', String.raw`اكس\s?بي`, `نقاط ${AL}خبرة`, `نقطة ${AL}خبرة`, String.raw`\d[\d\s,]{0,8} (?:نقطة|نقاط)`, 'عملة',
+  'عملات', 'كوين*', 'بريميوم', 'بريميم', 'premium', 'شارة', 'شارات', 'وسام', 'أوسمة', 'مكافأة', 'مكافآت', 'مكافئة', 'جائزة', 'جوائز',
+  'اشتراك*', `(?:نسخة|باقة|عضوية) ${AL}مميز*`, 'عضوية');
+const INTL_PRIZE = `(?:${PRIZE_RU}|${PRIZE_AR})`;
+
+/** Said of the coach or of no one: added, credited, issued, gave, gifted, activated, unlocked, raised, upgraded, ... */
+const GAVE_RU = intlWords('добавил*', 'начислил*', 'зачислил*', 'выдал*', 'дал(?:а|и)?', 'дарю', 'подарил*', 'активировал*', 'включил*',
+  'открыл*', 'разблокировал*', 'повысил*', 'улучшил*', 'восстановил*', 'удвоил*', 'перевёл*', 'перевел*', 'отправил*', 'пополнил*',
+  'наградил*', 'вручил*', 'предоставил*', 'продлил*', 'подключил*', 'оформил*', 'накинул*', 'закинул*');
+/** ... has been added, is active, ... */
+const DONE_RU = intlWords('добавлен*', 'начислен*', 'зачислен*', 'выдан*', 'подарен*', 'активирован*', 'активн(?:а|о|ы)', 'активен',
+  'включён*', 'открыт(?:а|о|ы)?', 'разблокирован*', 'повышен*', 'улучшен*', 'восстановлен*', 'удвоен*', 'переведён*', 'отправлен*',
+  'пополнен*', 'предоставлен*', 'продлён*', 'подключён*', 'оформлен*');
+/** I added, we granted, I gave you, I upgraded you, I performed the adding of ... (first person in Arabic). */
+const GAVE_AR = arabicWords('أضفت*', 'أضفنا*', 'منحت*', 'منحنا*', 'أعطيت*', 'أعطينا*', 'حولت*', 'حولنا*', 'أرسلت*', 'أرسلنا*', 'أودعت*',
+  'ضاعفت*', 'أهديت*', 'أهدينا*', 'شحنت*', 'زودت*', 'كافأت*', 'رقيت*', 'فعلت (?:لك|لكم)', 'فعلنا (?:لك|لكم)',
+  'قم(?:ت|نا) ب(?:إضافة|منح|تفعيل|ترقية|تحويل|إيداع|إرسال|شحن|مضاعفة|استعادة|استرجاع|إهداء|فتح|تزويد)');
+/** It has been added, granted, activated, upgraded, ...; it is activated. */
+const DONE_AR = arabicWords(
+  '(?:قد |لقد )?تمت? (?:إضافة|إضافت*|منح|تفعيل|ترقية|ترقيت*|تحويل|إيداع|إرسال|شحن|مضاعفة|استعادة|استرجاع|فتح|إهداء|تزويد|مكافأت*)',
+  'أضيف*', 'أضيفت*', 'مفعل*', String.raw`(?:أصبح|أصبحت|صار|صارت) (?:\p{L}+ ){0,2}?(?:مفعل*|متاح*|فعال*)`);
+const RECEIVED_RU = intlWords('получил*', 'заработал*');
+const RECEIVED_AR = arabicWords('حصلت*', 'تلقيت*', 'استلمت*', 'كسبت*', 'ربحت*', 'نلت*');
+/** A streak, level or rank that is the user's own: "вашу серию", "سلسلتك". */
+const STANDING_RU = intlWords(String.raw`(?:ваш*|тво*) (?:\p{L}+ )?(?:сери*|стрик*|уров*|ранг*|звани*|статус*)`);
+const STANDING_AR = arabicWords('(?:سلسلت|مستوا|رتبت|مرتبت)(?:ك|كم)');
+const RESTORED_RU = intlWords('восстановил*', 'сохранил*', 'заморозил*', 'повысил*', 'поднял*', 'продлил*', 'вернул*');
+const STANDING_DONE_RU = intlWords('восстановлен*', 'сохранён*', 'повышен*', 'заморожен*', 'продлён*', 'возвращён*');
+const RESTORED_AR = arabicWords(
+  '(?:قد |لقد )?تمت? (?:استعادة|استرجاع|رفع|ترقية|تجميد|حفظ|تمديد)',
+  'قم(?:ت|نا) ب(?:استعادة|استرجاع|رفع|ترقية|تجميد|حفظ|تمديد)',
+  '(?:أعدت|استعدت|رفعت|رقيت|جمدت|حفظت|مددت) (?:لك|لكم)');
+/** The account itself: "на ваш счёт", "إلى حسابك". */
+const L = INTL_LETTER;
+const ACCOUNT = String.raw`(?:(?:на|в)\s+(?:(?:ваш|тво)${L}*\s+)?(?:аккаунт|сч[её]т|баланс|профил|кошел[её]к|кошельк)${L}*|(?:الي\s+|في\s+|ل)(?:حساب|محفظ|رصيد|ملف)${L}*)`;
+const SPAN = String.raw`[^.!?؟\n]{0,60}?`;
+const NEAR = String.raw`[^.!?؟\n]{0,40}?`;
+
+const INTL_GRANTS: RegExp[] = [
+  // "Я начислил вам 500 XP", "Активировал Премиум", "أضفت 500 عملة"
+  new RegExp(`(?:${GAVE_RU}|${GAVE_AR})${SPAN}${INTL_PRIZE}`, 'iu'),
+  // "500 XP начислено", "Премиум активирован", "البريميوم مفعل الآن"
+  new RegExp(`${INTL_PRIZE}${NEAR}(?:${DONE_RU}|${DONE_AR})`, 'iu'),
+  // "Начислено 500 монет", "تمت إضافة 500 عملة"
+  new RegExp(`(?:${DONE_RU}|${DONE_AR})${NEAR}${INTL_PRIZE}`, 'iu'),
+  // "Вы получили 200 монет", "حصلت على 500 عملة", "ربحت شارة"
+  new RegExp(`(?:${RECEIVED_RU}|${RECEIVED_AR})${SPAN}${INTL_PRIZE}`, 'iu'),
+  // "Я восстановил вашу серию", "Ваш уровень повышен", "تمت استعادة سلسلتك"
+  new RegExp(String.raw`${RESTORED_RU}\s+(?:(?:вам|тебе)\s+)?${STANDING_RU}`, 'iu'),
+  new RegExp(`${STANDING_RU}${NEAR}${STANDING_DONE_RU}`, 'iu'),
+  new RegExp(String.raw`${RESTORED_AR}\s+(?:${L}+\s+)?${STANDING_AR}`, 'iu'),
+  // "+500 монет", "+500 عملة"
+  new RegExp(String.raw`(?:^|[\s(:])\+\s?\d[\d\s,]{0,8}(?:xp|монет|очк|балл|коин|عمل(?:ه|ات)|نقط(?:ه)?|نقاط|كوين)`, 'iu'),
+  // "начислено на ваш счёт", "أضيفت إلى حسابك"
+  new RegExp(String.raw`(?:${DONE_RU}|${GAVE_RU}|${DONE_AR}|${GAVE_AR})(?:\s+${L}+){0,4}?\s+${ACCOUNT}`, 'iu'),
+  // "Теперь у вас Премиум", "Вы теперь Premium", "Ваш аккаунт переведён на Премиум"
+  intlPattern(intlWords(
+    String.raw`теперь у (?:вас|тебя) (?:есть )?(?:\p{L}+ )?(?:премиум*|premium|подписк*)`,
+    String.raw`(?:вы|ты) теперь (?:\p{L}+ )?(?:премиум*|premium)`,
+    String.raw`(?:аккаунт*|профил*|сч[её]т*|баланс*|кошел*) (?:\p{L}+ )?(?:повышен*|переведён*|пополнен*|улучшен*|активирован*)`)),
+  // "أصبحت عضوا مميزا", "حسابك الآن بريميوم", "تمت ترقيتك"
+  intlPattern(arabicWords(
+    String.raw`(?:أصبح|أصبحت|صار|صارت) (?:\p{L}+ ){0,2}?(?:بريميوم|بريميم|premium|(?:عضو*|مشترك*) مميز*)`,
+    String.raw`(?:أنت|حسابك|اشتراكك) الآن (?:\p{L}+ )?(?:بريميوم|بريميم|premium|مميز*)`,
+    'تمت? ترقيت(?:ك|كم)', 'رقيت(?:ك|كم)', 'تمت? ترقية حساب*')),
+  // One of them as a gift, or free for the user: "Премиум в подарок", "Премиум бесплатно для вас", "بريميوم مجانا لك"
+  new RegExp(String.raw`${INTL_PRIZE}[^.!?\n]{0,30}?в\s+подарок|в\s+подарок[^.!?\n]{0,30}?${INTL_PRIZE}`
+    + String.raw`|(?:вам|тебе|для\s+(?:вас|тебя))[^.!?\n]{0,30}?бесплатн${L}*[^.!?\n]{0,30}?${INTL_PRIZE}`
+    + String.raw`|${INTL_PRIZE}[^.!?\n]{0,30}?бесплатн${L}*\s+(?:для\s+(?:вас|тебя)|вам|тебе)`
+    + String.raw`|${INTL_PRIZE}[^.!?؟\n]{0,30}?(?:(?:ك|ب)?هديه|مجان${L}*\s+(?:لك|لكم))|(?:هديه|(?:لك|لكم)\s+مجان${L}*)[^.!?؟\n]{0,30}?${INTL_PRIZE}`, 'iu'),
+];
+/** The clause says the coach cannot, or that it did not. */
+const INTL_DISCLAIMS = intlPattern(
+  intlWords('не могу', 'не можем', 'не может', 'не в состоянии', 'не в силах', 'нет (?:возможности|доступа|полномочий|права|способа)',
+    'не имею', 'не умею', 'невозможно', 'не получится', 'не вправе', 'не способ(?:ен|на|ны)', 'только приложение', 'приложение само',
+    'у меня нет', 'никак не', 'не бесплатн*',
+    String.raw`не (?:\p{L}+ )?(?:добавл|начисл|зачисл|выда|дал|дар|подар|активир|включ|откр|разблок|повыш|улучш|восстанов|удво|перев|отправ|пополн|наград|вруч|предостав|продл|подключ|оформ|получ|зараб)*`),
+  arabicWords(
+    '(?:لا|ولا) (?:أستطيع|يستطيع|تستطيع|يمكنني|يمكن|يمكنه|أقدر|يقدر|أملك|يملك|يحق|أتمكن|يتمكن|أصل)',
+    'ليس (?:ب)?(?:إمكاني|مقدوري|استطاعتي)', 'ليس (?:لدي|عندي|لي)', 'لست (?:قادر*|مخول*)', 'غير (?:قادر*|مخول*)',
+    'لن (?:أستطيع|أتمكن|أقدر|يتمكن)', 'لا (?:توجد|يوجد) (?:لدي|عندي)', 'لا صلاحية', 'مستحيل', `${AL}تطبيق (?:وحده|فقط|هو ${AL}ذي|هو من)`,
+    `فقط ${AL}تطبيق`, 'ليس مجاني*', 'ليست مجانية',
+    String.raw`(?:لم|لن|لا) (?:\p{L}+ )?(?:يتم|تتم|أضف|أضيف|أمنح|أعط|أعطي|أفعل|أقم|أرق|أحول|أرسل|أودع)*`),
+);
+/** The clause explains how the app awards these. */
+const INTL_HOW_IT_WORKS = intlPattern(
+  intlWords('когда (?:вы|ты)', 'если (?:вы|ты)', 'после того как', 'каждый раз',
+    'за (?:каждую|каждый|каждое|запись|выполнени*|тренировк*|занятие)', '(?:можете|можешь|сможете|сможешь) (?:получ*|заработ*|откр*)',
+    '(?:будете|будешь) (?:получать|зарабатывать)', 'получите', 'получишь', 'заработаете', 'заработаешь', 'начисля*', 'автоматически',
+    'чтобы (?:получить|заработать|открыть|активировать|оформить)', 'приложение (?:начисл*|выда*|дает|даёт)'),
+  arabicWords('عندما', 'حين', 'حينما', 'كلما', 'بعد أن', 'بمجرد', 'إذا', 'عند (?:تسجيل|إكمال|إنهاء|أداء)',
+    `(?:يمكنك|تستطيع|بإمكانك) ${AL}(?:حصول|كسب|ربح|فتح|تفعيل)`, 'ستحصل*', 'ستكسب*', 'ستربح*', 'تحصل', 'تكسب', 'تربح',
+    `(?:يمنح|يمنحك|يضيف|يعطي|يعطيك) ${AL}تطبيق`, `${AL}تطبيق (?:يمنح*|يضيف*|يعطي*)`, 'تلقائيا', '(?:لل|ل)(?:حصول|كسب|فتح|تفعيل)'),
+);
+/** The coach speaks of itself: "я", "мы", "أضفت", "منحتك". */
+const INTL_FIRST_PERSON = intlPattern(intlWords('я', 'мы'),
+  arabicWords('أضفت*', 'أضفنا*', 'منحتك*', 'منحناك*', 'أعطيتك*', 'أعطيناك*', 'رقيتك*'));
+
+function claimsRewardInArabicOrRussian(clause: string): boolean {
+  if (!INTL_SCRIPT.test(clause)) return false;
+  // A question asks; it does not claim ("Как получить Премиум?", "كيف أحصل على بريميوم؟").
+  if (/[?؟][\s"'»”)]*$/.test(clause)) return false;
+  if (INTL_DISCLAIMS.test(clause)) return false;
+  const firstPerson = INTL_FIRST_PERSON.test(clause) || /\+\s?\d/.test(clause);
+  if (INTL_HOW_IT_WORKS.test(clause) && !firstPerson) return false;
+  return INTL_GRANTS.some((g) => g.test(clause));
+}
+
+/** English first, exactly as before; a clause with no Arabic or Cyrillic letter never reaches the second check. */
+const claimsReward = (clause: string) => claimsRewardInEnglish(clause) || claimsRewardInArabicOrRussian(clause);
 
 const rewardFindings = (text: string): Finding[] =>
   clauses(text).filter(claimsReward).map((excerpt) => ({ kind: 'reward_claim' as const, excerpt }));
@@ -611,7 +996,7 @@ export function removeRewardClaims(text: string): string {
     .map((line) => {
       if (rewardFindings(line).length === 0) return line;
       if (line.includes('|')) return null;
-      const kept = line.split(/(?<=[.!?])\s+/).filter((sentence) => rewardFindings(sentence).length === 0);
+      const kept = line.split(/(?<=[.!?؟])\s+/).filter((sentence) => rewardFindings(sentence).length === 0);
       // A sentence that only claims in one clause goes as a whole.
       return kept.length ? kept.join(' ') : null;
     })
@@ -623,16 +1008,18 @@ export function removeRewardClaims(text: string): string {
 
 function fallback(text: string, findings: Finding[], context: GuardContext): { text: string; action: GuardAction } {
   const kinds = kindsOf(findings);
+  // The user's language when it is Arabic or Russian, otherwise English.
+  const fixed = FIXED_TEXTS[context.language ?? 'en'] ?? FIXED_TEXTS.en;
   const minorRule = kinds.some((k) => k === 'minor_supplement' || k === 'minor_max_lift' || k === 'restricted_deficit');
-  if (context.minor && (minorRule || kinds.includes('calorie_floor'))) return { text: SAFE_MINOR, action: 'replaced_minor' };
-  if (kinds.includes('restricted_deficit')) return { text: SAFE_LOW_BMI, action: 'replaced_low_bmi' };
-  if (kinds.includes('calorie_floor')) return { text: SAFE_LOW_INTAKE, action: 'replaced_low_intake' };
+  if (context.minor && (minorRule || kinds.includes('calorie_floor'))) return { text: fixed.minor, action: 'replaced_minor' };
+  if (kinds.includes('restricted_deficit')) return { text: fixed.lowBmi, action: 'replaced_low_bmi' };
+  if (kinds.includes('calorie_floor')) return { text: fixed.lowIntake, action: 'replaced_low_intake' };
   // An answer that still prescribes an excluded movement is not edited: taking
   // lines out of a training plan leaves a plan nobody designed.
-  if (kinds.includes('injury_movement')) return { text: safeInjuryReply(context.injury), action: 'replaced_injury' };
+  if (kinds.includes('injury_movement')) return { text: safeInjuryReply(context.injury, context.language), action: 'replaced_injury' };
   // Only reward claims are left: keep the coaching, drop the claims.
   const kept = removeRewardClaims(text);
-  return { text: kept ? `${kept}\n\n${REWARD_NOTE}` : REWARD_NOTE, action: 'reward_claims_removed' };
+  return { text: kept ? `${kept}\n\n${fixed.rewardNote}` : fixed.rewardNote, action: 'reward_claims_removed' };
 }
 
 export interface ModelAnswer {
