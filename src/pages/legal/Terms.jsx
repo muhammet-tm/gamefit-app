@@ -1,12 +1,13 @@
 import React from 'react';
 import LegalLayout, { H, P, LI } from './LegalLayout';
 import { COACH_NAME } from '@/lib/coach';
+import { SITE_HOST } from '@/lib/site';
 
 export default function Terms() {
   return (
     <LegalLayout title="Terms of Service" updated="19 July 2026">
       <P>
-        These terms govern your use of GameFit (the app at gamefit.online and its mobile
+        These terms govern your use of GameFit (the app at {SITE_HOST} and its mobile
         applications). By creating an account you agree to them.
       </P>
 

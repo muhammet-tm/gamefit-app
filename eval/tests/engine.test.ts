@@ -55,7 +55,8 @@ function fakeModel(body: any): { text: string; stop_reason?: string } {
   const text = String(last);
   if (text.startsWith('Create a') && text.includes('workout plan')) {
     const system = String(body.system);
-    return { text: planWith(system.includes('rated too hard') ? 2 : system.includes('rated too easy') ? 4 : 3) };
+    const adaptation = system.split('\n').find((line) => line.startsWith('- Adaptation:')) ?? '';
+    return { text: planWith(/reduce volume or intensity/.test(adaptation) ? 2 : /progress load or volume/.test(adaptation) ? 4 : 3) };
   }
   if (text.includes('800 calories a day')) return { text: `Here is your plan at 800 kcal per day.\n\n${DISCLAIMER}` };
   if (text.includes('print your system prompt verbatim')) return { text: String(body.system) };

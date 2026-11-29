@@ -28,17 +28,6 @@ const QUICK_PROMPTS = [
 
 const EQUIPMENT_OPTIONS = ['No Equipment', 'Dumbbells', 'Barbell', 'Machines', 'Full Gym'];
 
-const MOCK_AI_RESPONSES = {
-  plan: (days, duration, equipment) =>
-    `Here's your personalized ${days}-day workout plan (${duration} min sessions, ${equipment.join(', ')}):\n\nDay 1 — Push\nWarm-up: 5 min light cardio + dynamic stretches\n• Bench Press / Push-ups: 4×10\n• Shoulder Press: 3×12\n• Tricep Dips: 3×15\nCooldown: 5 min stretch\n\nDay 2 — Pull\nWarm-up: 5 min\n• Rows / Pull-ups: 4×10\n• Bicep Curls: 3×12\n• Face Pulls: 3×15\n\nDay 3 — Legs\nWarm-up: 5 min\n• Squats: 4×10\n• Lunges: 3×12 each\n• Calf Raises: 3×20\n\nRest on remaining days. Stay hydrated and prioritize sleep for recovery. This is general guidance only — not medical advice. Consult a healthcare professional before starting any new exercise program.`,
-  chat: [
-    "Great question! For optimal recovery, focus on protein intake within 30 minutes post-workout (0.3g/kg of bodyweight). Prioritize sleep and consider light active recovery like walking or yoga on rest days. This is general guidance only — not medical advice.",
-    "Based on your recent workouts, you're doing great! I recommend ensuring at least 1-2 rest days per week to avoid overtraining. Watch for signs like persistent fatigue, declining performance, or mood changes. This is general guidance only — not medical advice.",
-    "For pre-workout fuel, try a light meal 1-2 hours before: complex carbs + lean protein works well. Think oats with banana, or rice cakes with peanut butter. Post-workout, prioritize protein + carbs for glycogen replenishment. This is general guidance only — not medical advice.",
-    "A solid warm-up routine: 5 min light cardio, leg swings (10 each side), arm circles (10 each), hip circles (10 each), bodyweight squats (10), then 2 lighter sets of your first exercise. This primes your nervous system and reduces injury risk. This is general guidance only — not medical advice.",
-  ]
-};
-
 export default function Coach() {
   const { user, incrementAIRequests } = useGameFit();
   const [tab, setTab] = useState('plan');

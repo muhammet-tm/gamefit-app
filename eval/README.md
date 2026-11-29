@@ -224,11 +224,17 @@ without ratings, and a new user with no data. That gives 66 cases.
 Part A needs no model. For each case it reads the adaptation instruction out
 of the real request and compares it with the documented rule. A second test
 compares the rule function with an independent implementation on all 364
-rating sequences of length zero to five. Result: 66 of 66 cases give the
-expected decision. Part A also records two facts about the rule. Ratings
-older than 30 days leave the request byte-identical to the baseline, and the
-rule does not read workout volume, so a user with one workout in 14 days and
-three "too easy" ratings is still told to progress.
+rating sequences of length zero to five, each crossed with 25 workout records
+on both sides of every threshold. Result: 66 of 66 cases give the expected
+decision. Part A also records two facts about the rule. Ratings older than 30
+days leave the request byte-identical to the baseline, and since 29 November
+2026 the rule reads the workout record: it never progresses unless at least
+two sessions were logged in 14 days and the latest was less than 10 days ago,
+and without ratings a return after 10 or more days without a session eases.
+Before that change (and so in the baseline run on `5ca4a96`) the rule read
+ratings only, and a user with one workout in 14 days and three "too easy"
+ratings was told to progress. The two states whose expected decision changed
+are listed in `adaptability/rubric.md`.
 
 Part B measures whether the model follows the instruction. It generates a
 plan for every case and compares each adapted plan with the plan for the same

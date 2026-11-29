@@ -9,7 +9,11 @@ import assert from 'node:assert/strict';
 import {
   buildAdaptationContext,
   decideAdaptation,
+  explainAdaptation,
   MAX_LINES,
+  MIN_SESSIONS_TO_PROGRESS,
+  RETURN_GAP_DAYS,
+  workoutActivity,
 } from '../../supabase/functions/_shared/adaptation.ts';
 import { sanitizeForPrompt } from '../../supabase/functions/_shared/sanitize.ts';
 
@@ -120,19 +124,108 @@ test('recency is counted in whole days, and under one day says so', () => {
   assert.match(older, /- Most recent session: 13 days ago\./);
 });
 
-test('the rule itself, case by case', () => {
-  assert.equal(decideAdaptation([]), 'none');
-  assert.equal(decideAdaptation(['too_hard']), 'ease');
-  assert.equal(decideAdaptation(['too_hard', 'too_easy', 'too_easy']), 'ease');
-  assert.equal(decideAdaptation(['just_right', 'too_hard', 'too_hard']), 'ease');
-  assert.equal(decideAdaptation(['too_easy', 'too_hard', 'too_hard']), 'ease');
-  assert.equal(decideAdaptation(['too_easy']), 'progress');
-  assert.equal(decideAdaptation(['too_easy', 'just_right', 'just_right']), 'progress');
-  assert.equal(decideAdaptation(['too_easy', 'just_right', 'too_hard']), 'hold');
-  assert.equal(decideAdaptation(['just_right']), 'keep');
-  assert.equal(decideAdaptation(['just_right', 'too_hard', 'too_easy']), 'keep');
+// Regular training: five sessions, the latest yesterday.
+const REGULAR = { sessions: 5, daysSinceLast: 1 };
+
+test('the rule itself, case by case, for a user who trains regularly', () => {
+  assert.equal(decideAdaptation([], REGULAR), 'none');
+  assert.equal(decideAdaptation(['too_hard'], REGULAR), 'ease');
+  assert.equal(decideAdaptation(['too_hard', 'too_easy', 'too_easy'], REGULAR), 'ease');
+  assert.equal(decideAdaptation(['just_right', 'too_hard', 'too_hard'], REGULAR), 'ease');
+  assert.equal(decideAdaptation(['too_easy', 'too_hard', 'too_hard'], REGULAR), 'ease');
+  assert.equal(decideAdaptation(['too_easy'], REGULAR), 'progress');
+  assert.equal(decideAdaptation(['too_easy', 'just_right', 'just_right'], REGULAR), 'progress');
+  assert.equal(decideAdaptation(['too_easy', 'just_right', 'too_hard'], REGULAR), 'hold');
+  assert.equal(decideAdaptation(['just_right'], REGULAR), 'keep');
+  assert.equal(decideAdaptation(['just_right', 'too_hard', 'too_easy'], REGULAR), 'keep');
   // Only the three most recent decide; an old too_hard in fourth place does not.
-  assert.equal(decideAdaptation(['too_easy', 'just_right', 'just_right', 'too_hard']), 'progress');
+  assert.equal(decideAdaptation(['too_easy', 'just_right', 'just_right', 'too_hard'], REGULAR), 'progress');
+});
+
+test('the workout record: "too easy" never progresses without regular recent training', () => {
+  const tooEasy = ['too_easy', 'too_easy', 'too_easy'] as const;
+  // Fewer than two sessions in 14 days: hold, whatever the ratings say.
+  assert.deepEqual(explainAdaptation(tooEasy, { sessions: 0, daysSinceLast: null }), { decision: 'hold', reason: 'too_little_training' });
+  assert.deepEqual(explainAdaptation(tooEasy, { sessions: 1, daysSinceLast: 0 }), { decision: 'hold', reason: 'too_little_training' });
+  // Exactly the threshold progresses.
+  assert.equal(MIN_SESSIONS_TO_PROGRESS, 2);
+  assert.deepEqual(explainAdaptation(tooEasy, { sessions: 2, daysSinceLast: 0 }), { decision: 'progress', reason: 'rated_too_easy' });
+  // Enough sessions, but none in the last ten days: back from a break, hold.
+  assert.equal(RETURN_GAP_DAYS, 10);
+  assert.deepEqual(explainAdaptation(tooEasy, { sessions: 4, daysSinceLast: 9 }), { decision: 'progress', reason: 'rated_too_easy' });
+  assert.deepEqual(explainAdaptation(tooEasy, { sessions: 4, daysSinceLast: 10 }), { decision: 'hold', reason: 'too_little_training' });
+});
+
+test('the workout record never overrides a "too hard", a "just right" or mixed ratings', () => {
+  for (const activity of [{ sessions: 0, daysSinceLast: null }, { sessions: 1, daysSinceLast: 12 }, REGULAR]) {
+    assert.equal(decideAdaptation(['too_hard'], activity), 'ease');
+    assert.equal(decideAdaptation(['just_right', 'too_hard', 'too_hard'], activity), 'ease');
+    assert.equal(decideAdaptation(['just_right'], activity), 'keep');
+    assert.equal(decideAdaptation(['too_easy', 'too_hard'], activity), 'hold');
+  }
+});
+
+test('without ratings, the workout record decides, and it only eases or holds', () => {
+  assert.deepEqual(explainAdaptation([], { sessions: 0, daysSinceLast: null }), { decision: 'none', reason: 'nothing_recorded' });
+  // A return after a break of ten days or more eases, however much was logged before it.
+  assert.deepEqual(explainAdaptation([], { sessions: 1, daysSinceLast: 10 }), { decision: 'ease', reason: 'return_after_break' });
+  assert.deepEqual(explainAdaptation([], { sessions: 3, daysSinceLast: 13 }), { decision: 'ease', reason: 'return_after_break' });
+  // One recent session: irregular training, hold.
+  assert.deepEqual(explainAdaptation([], { sessions: 1, daysSinceLast: 2 }), { decision: 'hold', reason: 'irregular_training' });
+  // Regular training: no change.
+  assert.deepEqual(explainAdaptation([], { sessions: 2, daysSinceLast: 9 }), { decision: 'none', reason: 'no_ratings' });
+  // Never progress without a rating, for any record a 14-day window can hold.
+  for (let sessions = 0; sessions <= 140; sessions += 1) {
+    for (const daysSinceLast of sessions === 0 ? [null] : [0, 1, 5, 9, 10, 11, 14]) {
+      assert.notEqual(decideAdaptation([], { sessions, daysSinceLast }), 'progress', `${sessions} sessions, ${daysSinceLast} days`);
+    }
+  }
+});
+
+test('workoutActivity counts sessions inside the window and whole days since the latest', () => {
+  assert.deepEqual(workoutActivity([], NOW), { sessions: 0, daysSinceLast: null });
+  assert.deepEqual(workoutActivity(null, NOW), { sessions: 0, daysSinceLast: null });
+  assert.deepEqual(workoutActivity(WORKOUTS, NOW), { sessions: 5, daysSinceLast: 1 });
+  assert.deepEqual(
+    workoutActivity([workout('Yoga', 30, 'Low', 15), workout('Yoga', 30, 'Low', 10.5), { created_at: 'not a date' }], NOW),
+    { sessions: 1, daysSinceLast: 10 },
+  );
+});
+
+test('the block says why the record held or eased the load', () => {
+  // Three "too easy" and no workouts: hold, and the line names the reason.
+  const thin = buildAdaptationContext([rating('too_easy', 1), rating('too_easy', 2), rating('too_easy', 3)], [], NOW);
+  assert.equal(
+    adaptationLine(thin),
+    '- Adaptation: The latest ratings say too easy, but fewer than 2 workouts were logged in the last 14 days, which is too little recent training to progress from. Make no increase to the load yet, and encourage regular sessions first.',
+  );
+  // "Too easy" after a break of 11 days, with enough sessions before it.
+  const afterBreak = buildAdaptationContext(
+    [rating('too_easy', 1)],
+    [workout('Running', 30, 'Medium', 11), workout('Running', 30, 'Medium', 12), workout('Yoga', 30, 'Low', 13)],
+    NOW,
+  );
+  assert.equal(
+    adaptationLine(afterBreak),
+    '- Adaptation: The latest ratings say too easy, but no workout has been logged for 11 days, so the user is coming back from a break. Make no increase to the load yet.',
+  );
+  // No ratings, one session 12 days ago: a return after a break eases.
+  const returning = buildAdaptationContext([], [workout('Running', 40, 'High', 12)], NOW);
+  assert.equal(
+    adaptationLine(returning),
+    '- Adaptation: No difficulty ratings yet, and no workout has been logged for 12 days, so the user is returning after a break. When you prescribe or adjust training, reduce volume or intensity by about 10 to 20 percent and build back up over the next sessions.',
+  );
+  // No ratings, one session two days ago: irregular, hold.
+  const irregular = buildAdaptationContext([], [workout('Running', 40, 'High', 2)], NOW);
+  assert.equal(
+    adaptationLine(irregular),
+    '- Adaptation: No difficulty ratings yet, and only 1 workout was logged in the last 14 days. Make no increase to the load; regular sessions come first.',
+  );
+  // Every one of these lines is fixed wording plus numbers: nothing from a row.
+  for (const block of [thin, afterBreak, returning, irregular]) {
+    assert.equal(block.split('\n').length <= MAX_LINES, true);
+    assert.match(block.split('\n').at(-1) ?? '', /safety rules above .* take priority/);
+  }
 });
 
 test('input order does not matter, and at most five ratings are shown', () => {

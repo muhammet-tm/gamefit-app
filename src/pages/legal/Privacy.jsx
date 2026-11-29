@@ -1,6 +1,7 @@
 import React from 'react';
 import LegalLayout, { H, P, LI } from './LegalLayout';
 import { COACH_NAME } from '@/lib/coach';
+import { DELETE_ACCOUNT_URL } from '@/lib/site';
 
 export default function Privacy() {
   return (
@@ -67,8 +68,8 @@ export default function Privacy() {
       <H>Retention and deletion</H>
       <P>
         We keep your data while your account exists. You can permanently delete your account at
-        any time in the app (Profile → Delete Account) or by following the steps at
-        gamefit.online/delete-account. Deletion removes your profile, workouts, meals, coaching
+        any time in the app (Profile → Delete Account) or by following the steps at{' '}
+        <span data-testid="delete-account-url">{DELETE_ACCOUNT_URL}</span>. Deletion removes your profile, workouts, meals, coaching
         logs, photos, rewards, and the record of days you used the app, and cancels any active
         subscription. Some payment records are retained by Stripe as required by financial
         regulations.

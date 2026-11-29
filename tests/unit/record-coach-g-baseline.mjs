@@ -37,8 +37,13 @@ const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtur
 export const BASELINE_COMMIT = '9f937828e78e878011204786fa4282a6cd1010c6';
 export const FIXTURE_PATH = path.join(FIXTURES, 'coach-g-baseline.json');
 
-/** The commit of this branch that holds the hardened coach-g and _shared code. */
-export const HARDENED_COMMIT = 'ceef2980c73c43a2748a4ec1902e1623d5fa2e22';
+/**
+ * The commit that holds the hardened coach-g and _shared code. It was
+ * ceef298 (the second hardening round) until the audit round of 29 November
+ * 2026, which changed the adaptation rule, the sanitizer, the chat window and
+ * the meal-name screen (tests/unit/coach-prompt.test.ts, difference 8).
+ */
+export const HARDENED_COMMIT = '84fd6976c1295c53465435f9b6497c47e0d73297';
 export const HARDENED_FIXTURE_PATH = path.join(FIXTURES, 'coach-g-hardened.json');
 
 const git = (...args) => execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 });

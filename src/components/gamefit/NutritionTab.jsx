@@ -2,10 +2,13 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Lock, Camera, Plus, Trash2, Loader2, Crown, X, Sunrise, Apple, Salad, Cookie,
-  UtensilsCrossed, Moon, Flame, Beef, Wheat, Droplet, Wand2, Pencil,
+  UtensilsCrossed, Moon, Flame, Beef, Wheat, Droplet, Pencil,
 } from 'lucide-react';
 import { supabase, updateProfile, invokeFunction } from '@/api/supabase';
 import ActionSheet, { SelectTrigger } from '@/components/gamefit/ActionSheet';
+import NutritionPlanCard from '@/components/gamefit/NutritionPlanCard';
+import { MEAL_NAME_MAX_LENGTH, MEAL_TYPES, mealEntrySchema, validate } from '@/lib/validation';
+import { PHOTO_TYPE, mealPhotoName, prepareMealPhoto } from '@/lib/mealPhoto';
 
 // "today" in the user's timezone (UAE) — not UTC, so late-evening meals
 // don't land on tomorrow's log
@@ -14,7 +17,6 @@ const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-const MEAL_TYPES = ['Breakfast', 'Morning Snack', 'Lunch', 'Afternoon Snack', 'Dinner', 'Evening Snack'];
 const MEAL_ICONS = {
   'Breakfast': Sunrise, 'Morning Snack': Apple, 'Lunch': Salad,
   'Afternoon Snack': Cookie, 'Dinner': UtensilsCrossed, 'Evening Snack': Moon,
@@ -74,7 +76,7 @@ function AddMealModal({ onSave, onClose }) {
   const [form, setForm] = useState({ meal_name: '', meal_type: 'Breakfast', calories: '', protein_g: '', carbs_g: '', fat_g: '' });
   const [showMealTypeSheet, setShowMealTypeSheet] = useState(false);
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }));
-  const valid = form.meal_name && form.calories;
+  const valid = validate(mealEntrySchema, form).ok;
 
   return (
     <motion.div className="fixed inset-0 z-50 flex items-end justify-center"
@@ -88,9 +90,9 @@ function AddMealModal({ onSave, onClose }) {
         onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h3 className="font-heading font-black text-xl" style={{ color: 'var(--gf-text-primary)' }}>Add Meal</h3>
-          <button onClick={onClose}><X size={20} style={{ color: 'var(--gf-text-secondary)' }} /></button>
+          <button type="button" onClick={onClose} aria-label="Close"><X size={20} aria-hidden="true" style={{ color: 'var(--gf-text-secondary)' }} /></button>
         </div>
-        <input placeholder="Meal name (e.g. Salmon & Broccoli)" value={form.meal_name}
+        <input aria-label="Meal name" maxLength={MEAL_NAME_MAX_LENGTH} placeholder="Meal name (e.g. Salmon & Broccoli)" value={form.meal_name}
           onChange={e => set('meal_name', e.target.value)}
           className="w-full px-4 py-3 rounded-xl font-body text-sm outline-none"
           style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: '1px solid var(--gf-border)' }} />
@@ -100,18 +102,18 @@ function AddMealModal({ onSave, onClose }) {
             label="Meal type"
             onClick={() => setShowMealTypeSheet(true)}
           />
-          <input placeholder="Calories *" type="number" value={form.calories} onChange={e => set('calories', e.target.value)}
+          <input aria-label="Calories (kcal)" placeholder="Calories *" type="number" inputMode="numeric" min="0" max="10000" value={form.calories} onChange={e => set('calories', e.target.value)}
             className="px-3 py-3 rounded-xl font-body text-sm outline-none"
             style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: '1px solid var(--gf-border)' }} />
         </div>
         <div className="grid grid-cols-3 gap-3">
           {[['protein_g', 'Protein (g)', '#E5614A'], ['carbs_g', 'Carbs (g)', '#7FBBD4'], ['fat_g', 'Fat (g)', '#F59E0B']].map(([k, label, color]) => (
-            <input key={k} placeholder={label} type="number" value={form[k]} onChange={e => set(k, e.target.value)}
+            <input key={k} aria-label={label} placeholder={label} type="number" inputMode="decimal" min="0" max="1000" value={form[k]} onChange={e => set(k, e.target.value)}
               className="px-3 py-3 rounded-xl font-body text-xs outline-none"
               style={{ backgroundColor: 'var(--gf-bg-elevated)', color, border: `1px solid ${form[k] ? color + '60' : 'var(--gf-border)'}` }} />
           ))}
         </div>
-        <button onClick={() => valid && onSave(form)} disabled={!valid}
+        <button onClick={() => { const r = validate(mealEntrySchema, form); if (r.ok) onSave(r.data); }} disabled={!valid}
           className="gf-cta w-full py-4 rounded-2xl font-heading font-black text-lg flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-40">
           <Plus size={20} /> Save Meal
         </button>
@@ -131,70 +133,150 @@ function AddMealModal({ onSave, onClose }) {
   );
 }
 
-function SnapResultSheet({ result, onSave, onRetry, onClose }) {
+/** The editable copy of an estimate: numbers as the fields hold them, rounded for a person. */
+function estimateToForm(result) {
+  const grams = (v) => (Number.isFinite(Number(v)) ? String(Math.round(Number(v) * 10) / 10) : '');
+  return {
+    meal_name: String(result?.meal_name ?? '').slice(0, MEAL_NAME_MAX_LENGTH),
+    meal_type: result?.meal_type || 'Lunch',
+    calories: Number.isFinite(Number(result?.calories)) ? String(Math.round(Number(result.calories))) : '',
+    protein_g: grams(result?.protein_g),
+    carbs_g: grams(result?.carbs_g),
+    fat_g: grams(result?.fat_g),
+  };
+}
+
+/**
+ * The meal-photo estimate, which the user can correct before saving.
+ *
+ * The values are an estimate from a picture, so every one of them is an input
+ * the user can change: the name, the meal type, calories and the three
+ * macronutrients. Saving checks them with the same schema as a meal typed by
+ * hand. Correcting costs nothing: there is no second AI call. "Fix Results"
+ * used to open the camera again and spend another analysis (code audit of
+ * 29 November 2026, M2); taking a new photo is still offered, and says so.
+ */
+function MealEstimateSheet({ result, onSave, onRetake, onClose }) {
+  const [form, setForm] = useState(() => estimateToForm(result));
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [showMealTypeSheet, setShowMealTypeSheet] = useState(false);
+  const set = (k, v) => { setForm((p) => ({ ...p, [k]: v })); setError(''); };
+  const edited = JSON.stringify(form) !== JSON.stringify(estimateToForm(result));
+  const fieldStyle = { backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: '1px solid var(--gf-border)' };
+  const hasScore = result.health_score != null && Number.isFinite(Number(result.health_score));
+
+  const save = async () => {
+    const checked = validate(mealEntrySchema, form);
+    if (!checked.ok) { setError(checked.message); return; }
+    setSaving(true);
+    const message = await onSave({ ...checked.data, image_url: result.image_url, health_score: hasScore ? Number(result.health_score) : null });
+    setSaving(false);
+    if (message) setError(message);
+  };
+
   return (
     <motion.div className="fixed inset-0 z-50 flex items-end justify-center"
       style={{ backgroundColor: 'rgba(0,0,0,0.7)' }}
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <motion.div className="w-full max-w-lg rounded-t-3xl pb-10 overflow-hidden"
-        style={{ backgroundColor: 'var(--gf-bg-surface)' }}
+      <motion.div role="dialog" aria-modal="true" aria-labelledby="meal-estimate-heading"
+        className="w-full max-w-lg rounded-t-3xl overflow-y-auto max-h-[92vh]"
+        style={{ backgroundColor: 'var(--gf-bg-surface)', paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom))' }}
         initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
         transition={{ type: 'spring', damping: 28, stiffness: 300 }}>
         {result.image_url && (
-          <div className="relative h-48 w-full overflow-hidden">
-            <img src={result.image_url} alt="meal" className="w-full h-full object-cover" />
+          <div className="relative h-40 w-full overflow-hidden">
+            <img src={result.image_url} alt="Your meal photo" className="w-full h-full object-cover" />
             <div className="absolute inset-0" style={{ background: 'linear-gradient(to bottom, transparent 50%, var(--gf-bg-surface) 100%)' }} />
           </div>
         )}
         <div className="px-6 pt-4 space-y-4">
-          <div>
-            <h3 className="font-heading font-black text-2xl" style={{ color: 'var(--gf-text-primary)' }}>{result.meal_name}</h3>
-            {result.health_score && (
-              <div className="flex items-center gap-2 mt-1">
-                <span className="font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>Health Score</span>
-                <div className="flex-1 h-1.5 w-24 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--gf-border)' }}>
-                  <div className="h-full rounded-full" style={{ width: `${result.health_score * 10}%`, backgroundColor: '#5FBF7C' }} />
-                </div>
-                <span className="font-body text-xs font-bold" style={{ color: '#5FBF7C' }}>{result.health_score}/10</span>
-              </div>
-            )}
-          </div>
-          <div className="rounded-2xl p-4 flex items-center gap-4"
-            style={{ backgroundColor: 'var(--gf-bg-elevated)', border: '1px solid var(--gf-border)' }}>
-            <Flame size={30} strokeWidth={2} style={{ color: 'var(--gf-ember-text)' }} aria-hidden="true" />
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>Calories</p>
-              <p className="font-heading font-black text-4xl" style={{ color: 'var(--gf-text-primary)' }}>{result.calories}</p>
+              <h3 id="meal-estimate-heading" className="font-heading font-black text-xl" style={{ color: 'var(--gf-text-primary)' }}>
+                Check the estimate
+              </h3>
+              <p className="font-body text-xs mt-0.5" style={{ color: 'var(--gf-text-secondary)' }}>
+                Estimated from your photo. Correct anything that looks wrong, then save.
+              </p>
+            </div>
+            <button type="button" onClick={onClose} aria-label="Close without saving" className="p-1">
+              <X size={20} aria-hidden="true" style={{ color: 'var(--gf-text-secondary)' }} />
+            </button>
+          </div>
+
+          {result.notes && (
+            <p className="font-body text-sm" style={{ color: 'var(--gf-text-secondary)' }}>{result.notes}</p>
+          )}
+          {hasScore && (
+            <div className="flex items-center gap-2">
+              <span className="font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>Health score</span>
+              <div className="flex-1 h-1.5 w-24 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--gf-border)' }}>
+                <div className="h-full rounded-full" style={{ width: `${Number(result.health_score) * 10}%`, backgroundColor: '#5FBF7C' }} />
+              </div>
+              <span className="font-body text-xs font-bold" style={{ color: 'var(--gf-text-primary)' }}>{Number(result.health_score)}/10</span>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <label htmlFor="estimate-name" className="font-body text-sm font-semibold block" style={{ color: 'var(--gf-text-primary)' }}>Meal name</label>
+            <input id="estimate-name" type="text" value={form.meal_name} maxLength={MEAL_NAME_MAX_LENGTH}
+              onChange={(e) => set('meal_name', e.target.value)}
+              className="w-full px-4 py-3 rounded-xl font-body text-sm outline-none" style={fieldStyle} />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <SelectTrigger value={form.meal_type} label="Meal type" onClick={() => setShowMealTypeSheet(true)} />
+            <div className="space-y-1.5">
+              <label htmlFor="estimate-calories" className="font-body text-xs font-semibold flex items-center gap-1" style={{ color: 'var(--gf-text-primary)' }}>
+                <Flame size={13} aria-hidden="true" style={{ color: 'var(--gf-ember-text)' }} /> Calories (kcal)
+              </label>
+              <input id="estimate-calories" type="number" inputMode="numeric" min="0" max="10000" step="1"
+                value={form.calories} onChange={(e) => set('calories', e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl font-heading font-black text-lg outline-none" style={fieldStyle} />
             </div>
           </div>
+
           <div className="grid grid-cols-3 gap-3">
             {[
-              { label: 'Protein', value: result.protein_g, Icon: Beef, color: '#E5614A' },
-              { label: 'Carbs', value: result.carbs_g, Icon: Wheat, color: '#7FBBD4' },
-              { label: 'Fats', value: result.fat_g, Icon: Droplet, color: '#F59E0B' },
-            ].map(m => (
-              <div key={m.label} className="rounded-2xl p-3 text-center"
-                style={{ backgroundColor: 'var(--gf-bg-elevated)', border: `1px solid ${m.color}30` }}>
-                <m.Icon size={19} strokeWidth={2.1} className="mx-auto" style={{ color: m.color }} aria-hidden="true" />
-                <p className="font-body text-[10px] mt-1" style={{ color: 'var(--gf-text-secondary)' }}>{m.label}</p>
-                <p className="font-heading font-black text-xl" style={{ color: m.color }}>{m.value}g</p>
+              { key: 'protein_g', id: 'estimate-protein', label: 'Protein (g)', Icon: Beef },
+              { key: 'carbs_g', id: 'estimate-carbs', label: 'Carbs (g)', Icon: Wheat },
+              { key: 'fat_g', id: 'estimate-fat', label: 'Fat (g)', Icon: Droplet },
+            ].map((m) => (
+              <div key={m.key} className="space-y-1.5">
+                <label htmlFor={m.id} className="font-body text-xs font-semibold flex items-center gap-1" style={{ color: 'var(--gf-text-primary)' }}>
+                  <m.Icon size={13} aria-hidden="true" style={{ color: 'var(--gf-text-secondary)' }} /> {m.label}
+                </label>
+                <input id={m.id} type="number" inputMode="decimal" min="0" max="1000" step="0.1"
+                  value={form[m.key]} onChange={(e) => set(m.key, e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl font-body text-sm outline-none" style={fieldStyle} />
               </div>
             ))}
           </div>
-          <div className="flex gap-3">
-            <button onClick={onRetry}
-              className="flex-1 py-3 rounded-2xl font-heading font-black text-base flex items-center justify-center gap-2"
-              style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: '1px solid var(--gf-border)' }}>
-              <Wand2 size={16} strokeWidth={2.2} aria-hidden="true" /> Fix Results
-            </button>
-            <button onClick={() => onSave(result)}
-              className="flex-1 py-3 rounded-2xl font-heading font-black text-base flex items-center justify-center gap-2"
-              style={{ backgroundColor: 'var(--gf-text-primary)', color: 'var(--gf-bg-primary)' }}>
-              Done
-            </button>
-          </div>
+
+          {error && (
+            <p role="alert" className="font-body text-sm" style={{ color: 'var(--gf-error)' }}>{error}</p>
+          )}
+
+          <button type="button" onClick={save} disabled={saving}
+            className="gf-cta w-full py-3.5 rounded-2xl font-heading font-black text-base flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-70">
+            {saving ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <Plus size={18} aria-hidden="true" />}
+            {edited ? 'Save corrected meal' : 'Save meal'}
+          </button>
+          <button type="button" onClick={onRetake}
+            className="w-full py-3 rounded-2xl font-body font-semibold text-sm flex items-center justify-center gap-2"
+            style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: '1px solid var(--gf-border)' }}>
+            <Camera size={16} strokeWidth={2.2} aria-hidden="true" /> Take a new photo (uses another analysis)
+          </button>
         </div>
       </motion.div>
+
+      <ActionSheet
+        isOpen={showMealTypeSheet}
+        onClose={() => setShowMealTypeSheet(false)}
+        title="Meal Type"
+        options={MEAL_TYPES.map((t) => ({ label: t, selected: form.meal_type === t, onSelect: () => set('meal_type', t) }))}
+      />
     </motion.div>
   );
 }
@@ -208,6 +290,7 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
   const [showAddModal, setShowAddModal] = useState(false);
   const [showSnapResult, setShowSnapResult] = useState(null);
   const [snapLoading, setSnapLoading] = useState(false);
+  const [snapError, setSnapError] = useState('');
   const [calorieGoal, setCalorieGoal] = useState(user.calorie_goal || DEFAULT_GOALS.calories);
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalInput, setGoalInput] = useState(calorieGoal);
@@ -243,26 +326,35 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
     fat_g: acc.fat_g + (m.fat_g || 0),
   }), { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 });
 
-  const handleSaveMeal = async (form) => {
-    if (!user?.id) return;
+  /**
+   * Save a meal checked by mealEntrySchema (typed by hand, or an estimate the
+   * user confirmed or corrected). Returns '' on success, or the sentence to
+   * show when the save failed.
+   */
+  const handleSaveMeal = async (meal) => {
+    if (!user?.id) return 'You are not signed in.';
     const entry = {
       user_id: user.id,
-      meal_name: form.meal_name,
-      meal_type: form.meal_type || 'Breakfast',
-      calories: Number(form.calories) || 0,
-      protein_g: Number(form.protein_g) || 0,
-      carbs_g: Number(form.carbs_g) || 0,
-      fat_g: Number(form.fat_g) || 0,
-      image_url: form.image_url || null,
-      health_score: form.health_score || null,
+      meal_name: meal.meal_name,
+      meal_type: meal.meal_type || 'Breakfast',
+      calories: meal.calories,
+      protein_g: meal.protein_g,
+      carbs_g: meal.carbs_g,
+      fat_g: meal.fat_g,
+      image_url: meal.image_url || null,
+      health_score: meal.health_score ?? null,
       logged_date: todayStr,
     };
     const { data: saved, error } = await supabase
       .from('meal_logs').insert(entry).select().single();
-    if (error) { console.error('Meal save failed:', error.message); return; }
+    if (error) {
+      console.error('Meal save failed:', error.message);
+      return 'The meal could not be saved. Please try again.';
+    }
     setMeals(prev => [saved, ...prev]);
     setShowAddModal(false);
     setShowSnapResult(null);
+    return '';
   };
 
   const handleDeleteMeal = async (id) => {
@@ -280,19 +372,35 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
     const file = e.target.files?.[0];
     if (!file) return;
     setSnapLoading(true);
+    setSnapError('');
     try {
-      // upload into the user's private folder, then let the server analyze it
+      // Re-encode first: the upload is a new JPEG with no EXIF, GPS or device
+      // data in it, at most 1,600 px on its long side (src/lib/mealPhoto.js).
+      // If the photo cannot be decoded, nothing is uploaded.
+      const photo = await prepareMealPhoto(file);
+
+      // Upload into the user's private folder, then let the server analyze it.
       // The server accepts exactly "<my id>/<plain file name>": letters,
       // digits, dot, underscore and hyphen, with no ".." (see
-      // supabase/functions/_shared/meal-path.ts). Keep this name inside that.
-      const safeName = file.name.replace(/[^\w.-]/g, '_').replace(/\.{2,}/g, '.').slice(-80);
-      const path = `${user.id}/${Date.now()}-${safeName}`;
+      // supabase/functions/_shared/meal-path.ts). mealPhotoName() fits that,
+      // and leaves the original file name (which can name a place or a
+      // person) behind.
+      const path = `${user.id}/${mealPhotoName()}`;
       const { error: upError } = await supabase.storage
-        .from('meal-photos').upload(path, file, { contentType: file.type });
-      if (upError) throw upError;
+        .from('meal-photos').upload(path, photo, { contentType: PHOTO_TYPE });
+      if (upError) throw new Error('The photo could not be uploaded. Please try again.');
 
-      const res = await invokeFunction('coach-g', { type: 'meal_analysis', image_path: path });
-      const result = res?.analysis ?? {};
+      let res;
+      try {
+        res = await invokeFunction('coach-g', { type: 'meal_analysis', image_path: path });
+      } catch (err) {
+        if (err.premium_required) { onLimitHit?.(); return; }
+        // The server's own sentence: "Could not analyze this photo — try a
+        // clearer shot.", the daily limit, a size refusal, and so on.
+        throw err;
+      }
+      const result = res?.analysis;
+      if (!result) throw new Error('The analysis came back empty. Please try again.');
 
       // a short-lived signed URL so the photo shows in Today's Log
       const { data: signed } = await supabase.storage
@@ -305,7 +413,8 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
       });
       incrementAIRequests?.();
     } catch (err) {
-      console.error(err);
+      // Every failure used to end in console.error with nothing on screen.
+      setSnapError(err?.message || 'Could not analyze this photo. Please try again.');
     } finally {
       setSnapLoading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -369,8 +478,9 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
         {isPremium ? (
           <div>
             <input ref={fileInputRef} type="file" accept="image/*" capture="environment"
-              className="hidden" onChange={handleSnapPhoto} />
+              className="hidden" onChange={handleSnapPhoto} aria-label="Meal photo" data-testid="meal-photo-input" />
             <button
+              type="button"
               onClick={() => !snapLoading && fileInputRef.current?.click()}
               disabled={snapLoading}
               className="gf-cta w-full py-4 rounded-2xl font-heading font-black text-lg flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-70">
@@ -381,8 +491,13 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
               )}
             </button>
             <p className="text-center font-body text-xs mt-1.5" style={{ color: 'var(--gf-text-secondary)' }}>
-              AI analyzes calories, protein, carbs & fat from your photo
+              AI estimates calories, protein, carbs & fat from your photo. You can correct the estimate before saving.
             </p>
+            {snapError && (
+              <p role="alert" className="text-center font-body text-sm mt-2" style={{ color: 'var(--gf-error)' }}>
+                {snapError}
+              </p>
+            )}
           </div>
         ) : (
           <button onClick={onLimitHit}
@@ -401,6 +516,9 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
           <Plus size={20} /> Add Meal Manually
         </button>
       </div>
+
+      {/* A one-day meal plan from the coach */}
+      <NutritionPlanCard atLimit={atLimit} onLimitHit={onLimitHit} incrementAIRequests={incrementAIRequests} />
 
       {/* Today's Meal Log */}
       <div>
@@ -463,10 +581,10 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
       </AnimatePresence>
       <AnimatePresence>
         {showSnapResult && (
-          <SnapResultSheet
+          <MealEstimateSheet
             result={showSnapResult}
             onSave={handleSaveMeal}
-            onRetry={() => { setShowSnapResult(null); fileInputRef.current?.click(); }}
+            onRetake={() => { setShowSnapResult(null); fileInputRef.current?.click(); }}
             onClose={() => setShowSnapResult(null)}
           />
         )}

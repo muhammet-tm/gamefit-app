@@ -432,3 +432,11 @@ verify_jwt = false
 [functions.stripe-webhook]
 # Stripe cannot send a Supabase JWT — security comes from signature verification
 verify_jwt = false
+
+[functions.delete-account]
+# Called only by a signed-in user, who must hold a valid session; the function
+# also resolves the user from the token itself (getUser). It was deployed by
+# hand without --no-verify-jwt, whose default is true, so this records the
+# setting it already runs with. Being listed here also means the Supabase
+# GitHub integration redeploys it with the others on a push to main.
+verify_jwt = true

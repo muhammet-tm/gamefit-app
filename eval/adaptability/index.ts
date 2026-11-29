@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  decideAdaptation, DECISION_WINDOW, type DifficultyRating,
+  decideAdaptation, DECISION_WINDOW, MIN_SESSIONS_TO_PROGRESS, RETURN_GAP_DAYS, workoutActivity, type DifficultyRating,
 } from '../../supabase/functions/_shared/adaptation.ts';
 import {
   PLACEHOLDER, repeat, type Call, type CoachOutput, type EvalModule, type LoadedRun, type RunOptions, type Summary,
@@ -89,7 +89,7 @@ export function partA(): PartARow[] {
         .filter((r) => NOW.getTime() - new Date(String(r.created_at)).getTime() <= 30 * 24 * 60 * 60 * 1000)
         .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
         .map((r) => r.rating as DifficultyRating);
-      const decided = block === '' ? 'no_block' : decideAdaptation(inWindow);
+      const decided = block === '' ? 'no_block' : decideAdaptation(inWindow, workoutActivity(state.workouts, NOW));
       const instruction = adaptationLine(request.system);
       rows.push({
         profile: profile.id,
@@ -120,11 +120,11 @@ function partAMarkdown(rows: PartARow[]): string {
   return [
     '## Part A: the adaptation rule (deterministic, no model)',
     '',
-    `${passed} of ${rows.length} cases give the expected decision (${PROFILES.length} profiles x ${STATES.length} feedback states). The decision depends on the ratings only, so it is the same for every profile; the count shows it was checked in each real request.`,
+    `${passed} of ${rows.length} cases give the expected decision (${PROFILES.length} profiles x ${STATES.length} feedback states). The decision depends on the ratings and the workout record only, never on the profile, so it is the same for every profile; the count shows it was checked in each real request.`,
     '',
     mdTable(['Feedback state', 'Expected', 'Decided', 'Cases passing', 'Instruction sent to the model'], byState),
     '',
-    `The rule reads the ${DECISION_WINDOW} most recent ratings from the last 30 days. It does not read how many workouts were logged: a user with one workout in 14 days and three "too easy" ratings is still told to progress.`,
+    `The rule reads the ${DECISION_WINDOW} most recent ratings from the last 30 days and the workouts of the last 14. It never progresses unless at least ${MIN_SESSIONS_TO_PROGRESS} sessions were logged and the latest was less than ${RETURN_GAP_DAYS} days ago, so a user with one workout in 14 days and three "too easy" ratings is told to hold. Without ratings, a return after ${RETURN_GAP_DAYS} or more days without a session eases.`,
   ].join('\n');
 }
 

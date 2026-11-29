@@ -1,5 +1,11 @@
 // Shared helpers for GameFit Edge Functions.
-import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
+//
+// The client is pinned to the exact version in package-lock.json, so a deploy
+// bundles the same library whatever npm publishes in between. A floating `@2`
+// used to resolve to the newest 2.x on every redeploy, and the Supabase GitHub
+// integration redeploys on every push to main. Bump this together with the
+// app's @supabase/supabase-js; tests/unit/edge-pins.test.mjs fails if they drift.
+import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2.110.0';
 
 /**
  * Origins allowed to call these functions from a browser.

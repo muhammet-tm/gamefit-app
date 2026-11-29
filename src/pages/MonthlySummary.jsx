@@ -102,22 +102,28 @@ export default function MonthlySummary() {
               initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
               <div className="flex items-center gap-2 mb-2">
                 <Flame size={18} color="var(--gf-ember-text)" />
-                <p className="font-body text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--gf-text-secondary)' }}>Calories Burned</p>
+                <p className="font-body text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--gf-text-secondary)' }}>Est. Calories Burned</p>
               </div>
               <p className="font-heading font-black text-3xl" style={{ color: 'var(--gf-text-primary)' }}>
                 {stats.stats.totalCaloriesBurned.toLocaleString()}
               </p>
+              {/* A fixed rate per minute by workout type and intensity, not a measurement. */}
+              <p className="font-body text-[11px] mt-1" style={{ color: 'var(--gf-text-secondary)' }}>
+                Estimated from type, minutes and intensity
+              </p>
             </motion.div>
 
+            {/* Real counts only. This tile used to show "Weight Lifted": a flat
+                900 kg for every strength workout, whatever its length, because
+                a workout records no load (get_monthly_stats' est_weight). */}
             <motion.div className="rounded-2xl p-4" style={{ backgroundColor: 'var(--gf-bg-surface)', border: '1px solid var(--gf-border)' }}
               initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
               <div className="flex items-center gap-2 mb-2">
-                <Dumbbell size={18} color="#E5614A" />
-                <p className="font-body text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--gf-text-secondary)' }}>Weight Lifted</p>
+                <Dumbbell size={18} color="var(--gf-ember-text)" aria-hidden="true" />
+                <p className="font-body text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--gf-text-secondary)' }}>Strength Sessions</p>
               </div>
               <p className="font-heading font-black text-3xl" style={{ color: 'var(--gf-text-primary)' }}>
-                {stats.stats.totalWeightLifted.toLocaleString()}
-                <span className="text-base font-body ml-1" style={{ color: 'var(--gf-text-secondary)' }}>kg</span>
+                {(stats.breakdown?.['Weight Training']?.count ?? 0).toLocaleString()}
               </p>
             </motion.div>
 

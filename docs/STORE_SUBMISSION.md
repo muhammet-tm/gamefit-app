@@ -11,12 +11,23 @@ account owner) can do. Written 19 July 2026 against the current store rules.
 | Not a "website mirror" (Apple 4.2 / Play webview policy) | ✅ full interactive app: game economy, AI coach, offline-capable shell |
 | In-app purchases policy (Apple 3.1.1 / Play billing) | ✅ native builds **hide all purchase UI** ("reader" pattern — like Netflix). Subscriptions happen on the web; premium unlocks in-app via login. The apps never link to the purchase page. |
 | In-app account deletion (Apple 5.1.1(v) / Play policy) | ✅ Profile → Delete Account calls the `delete-account` function: cancels Stripe subscription, wipes all data, removes login |
-| Web deletion resource (Play Data-safety requirement) | ✅ https://gamefit.online/delete-account |
-| Privacy Policy + Terms URLs | ✅ https://gamefit.online/privacy and /terms (drafts — get legal review) |
+| Web deletion resource (Play Data-safety requirement) | ✅ https://gamefit-app.vercel.app/delete-account (see "Which address to give the stores" below) |
+| Privacy Policy + Terms URLs | ✅ https://gamefit-app.vercel.app/privacy and /terms (drafts — get legal review) |
 | Google OAuth outside embedded webviews | ✅ native builds open the system browser and return via the `online.gamefit.app://` deep link (registered in AndroidManifest + Info.plist) |
 | App icons & splash screens | ✅ generated for both platforms from `resources/` (re-run `npx capacitor-assets generate`) |
 | Store screenshots | ✅ `store-assets/appstore/` (1290×2796) and `store-assets/play/` (1080×1920) |
 | Target API (Play: API 36 from 31 Aug 2026) | ✅ Capacitor 7 targets current Android APIs; keep `npx npm update @capacitor/android` before submission |
+
+## Which address to give the stores
+
+Until `gamefit.online` points at Vercel, give the stores the Vercel alias:
+https://gamefit-app.vercel.app/delete-account, /privacy and /terms. On
+29 November 2026 every `gamefit.online` address answered with a Base44 error
+page (HTTP 402), so a store reviewer following the old links found no deletion
+page. The app's own pages take the address from `VITE_SITE_URL`
+(`src/lib/site.js`, default the Vercel alias), so after the DNS cutover set
+`VITE_SITE_URL=https://gamefit.online` in Vercel, redeploy, and then change the
+three store answers to the same domain.
 
 ## Costs you cannot avoid (platform fees)
 
@@ -61,7 +72,7 @@ Alternative: any physical Mac with Xcode (open `ios/App/App.xcworkspace`).
 
 - App category: Health & Fitness. Content rating questionnaire → Everyone/Teen.
 - Data safety form: mirrors the Apple list above; deletion URL:
-  https://gamefit.online/delete-account
+  https://gamefit-app.vercel.app/delete-account
 - Store listing: use `store-assets/play/` screenshots + a 1024×500 feature
   graphic (ask Claude to generate it from the brand kit when you're ready).
 - Countries: start with UAE + GCC, expand later.

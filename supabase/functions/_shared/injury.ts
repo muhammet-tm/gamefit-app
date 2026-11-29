@@ -182,8 +182,14 @@ export const NO_INJURY: InjuryContext = { regions: [], acute: false, unrecognise
 const INJURY_WORD = /\b(injur\w*|pain\w*|hurts?|hurting|tear|tore|torn|sprain\w*|strain\w*|pulled|tweak\w*|surgery|surgeries|surgical|operat\w+|post[- ]?op\w*|reconstruct\w*|replacement|dislocat\w*|subluxat\w*|fractur\w*|broke|broken|ruptur\w*|tendin\w*|tendon\w*|arthrit\w*|bursitis|impingement|instability|unstable|inflam\w*|swollen|swelling|bad|bum|dodgy|recovering|rehab\w*|physio\w*|bruis\w*|numb\w*|tingl\w*|pinch\w*|trapped nerve)\b/i;
 /** Signs that the injury is acute. */
 const ACUTE = /\b(surgery|surgical|operat\w+|post[- ]?op\w*|reconstruct\w*|replacement|tear|tore|torn|ruptur\w*|dislocat\w*|subluxat\w*|fractur\w*|broke|broken|recent\w*|yesterday|last (night|week|month)|\d+ (days?|weeks?) (ago|after|since|post)|(days?|weeks?) (ago|after|since)|acute|severe|sharp)\b/i;
-/** A form field that says there is nothing to report. */
-const NOTHING = /^\s*(none|no|nope|nil|n\/?a|na|nothing|no (injur\w+|limitations?|issues?|problems?)( or limitations?)?|none (stated|known)|-+|\.+)?\s*[.!]?\s*$/i;
+/**
+ * A form field that says there is nothing to report. Besides English, the
+ * plain "no" and "nothing" of Russian, Arabic and Turkmen: since the sanitizer
+ * keeps every script (29 November 2026), "нет" reaches this check, and without
+ * these words it would count as an injury the server cannot place. Injury
+ * wording itself is still recognised in English only.
+ */
+const NOTHING = /^\s*(none|no|nope|nil|n\/?a|na|nothing|no (injur\w+|limitations?|issues?|problems?)( or limitations?)?|none (stated|known)|нет|нету|ничего|не имею|لا|لا يوجد|لايوجد|لا شيء|لا شئ|ýok|yok|-+|\.+)?\s*[.!]?\s*$/i;
 
 /**
  * Read injury text.
