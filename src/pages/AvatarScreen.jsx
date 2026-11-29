@@ -16,6 +16,7 @@ import {
 import { TIER_CONFIG, AVATAR_TIER_LEVELS } from '@/components/avatar/tiers';
 import { normalizeAvatarConfig } from '@/components/avatar/migrate';
 import RankEmblem from '@/components/gamefit/RankEmblem';
+import { getRank } from '@/lib/ranks';
 import BottomNav from '@/components/gamefit/BottomNav';
 import KitBagShop from '@/components/gamefit/KitBagShop';
 
@@ -89,6 +90,10 @@ export default function AvatarScreen() {
     : 100;
 
   const currentTier = getAvatarTier(level);
+  // The rank as src/lib/ranks.js defines it ("Beginner I"), the same string
+  // Home shows. The tier name alone ("Beginner") stays on the tier chip and
+  // the rank path, which are about tiers.
+  const rank = getRank(level);
 
   // Picking an athlete rewrites the whole config from the athlete, so the
   // stored class always matches the discipline people see.
@@ -272,7 +277,7 @@ export default function AvatarScreen() {
                       style={{ backgroundColor: tierCfg.color, color: currentTier >= 4 ? '#1A1A1A' : '#141416' }}>
                       LVL {level}
                     </span>
-                    <span className="font-heading font-black text-xl" style={{ color: 'var(--gf-text-primary)' }}>{tierCfg.label}</span>
+                    <span className="font-heading font-black text-xl" style={{ color: 'var(--gf-text-primary)' }}>{rank.display}</span>
                   </div>
                   <p className="font-body text-sm font-semibold" style={{ color: 'var(--gf-text-primary)' }}>
                     {athlete.name} <span style={{ color: 'var(--gf-text-secondary)' }}>· {disciplineOf(athlete)}</span>
@@ -358,8 +363,16 @@ export default function AvatarScreen() {
             <h2 id="rank-path-heading" className="font-heading font-black text-xl mb-3" style={{ color: 'var(--gf-text-primary)' }}>Rank path</h2>
             {/* The row scrolls sideways and holds nothing focusable, so it
                 takes focus itself: without tabIndex a keyboard user could
-                not reach the ranks past the screen edge. */}
-            <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar rounded-2xl"
+                not reach the ranks past the screen edge.
+                `relative` is load-bearing. Each locked card carries a
+                visually hidden ", locked" (sr-only, which is position:
+                absolute). An overflow box clips an absolute child only when
+                it is that child's containing block, so without `relative`
+                the hidden text past the edge escaped the clip: on the Elite
+                card it ended at x=436 on a 430 px phone, and Chrome widened
+                the whole page to fit it, pushing the bottom nav off screen
+                (tests/ui-polish.spec.js). */}
+            <div className="relative flex gap-3 overflow-x-auto pb-2 no-scrollbar rounded-2xl"
               tabIndex={0} role="region" aria-labelledby="rank-path-heading">
               {[1,2,3,4,5].map(tier => {
                 const unlocked = tier <= currentTier;

@@ -177,7 +177,9 @@ export default function PersonalRecords({ onBadges }) {
           </p>
         </div>
       ) : (
-        <div className="px-4 py-3 overflow-x-auto">
+        // `relative` keeps the header's sr-only "Actions" (position:
+        // absolute) inside this scroll box's clip, as on the Avatar rank path.
+        <div className="relative px-4 py-3 overflow-x-auto">
           <table className="w-full text-xs" style={{ borderCollapse: 'collapse' }}>
             <thead>
               <tr>
