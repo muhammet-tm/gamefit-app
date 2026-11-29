@@ -27,7 +27,7 @@ const DEFAULT_GOALS = { calories: 2000, protein_g: 150, carbs_g: 200, fat_g: 65 
 // The three macros are a data series, so they take the chart series tokens
 // (src/index.css), which are set per theme. They were the dark theme's
 // literals (#E5614A, #7FBBD4, #F59E0B), 2.1 to 3.4:1 as text on the light
-// theme's white (axe, 30 November 2026).
+// theme's white (axe, 29 November 2026).
 const MACRO_COLORS = { protein: 'var(--chart-5)', carbs: 'var(--chart-2)', fat: 'var(--chart-1)' };
 
 function CalorieRing({ consumed, goal }) {

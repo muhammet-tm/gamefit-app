@@ -11,7 +11,8 @@ A mobile-first fitness app that turns workouts into an RPG: log a workout →
 earn XP/coins → keep a streak → level up through ranks (Bronze → Silver →
 Gold → Platinum → Apex, each with Roman-numeral sub-ranks) → evolve a
 layered SVG avatar (5 classes × 5 tiers) → chat with an AI coach ("Coach G").
-Premium (Stripe, AED 29.99/mo or AED 214.99/yr) unlocks unlimited AI coaching.
+Premium (Stripe, AED 29.99/mo or AED 214.99/yr) raises AI coaching to a
+fair-use limit of 100 requests a day and adds meal-photo analysis (30 a day).
 
 Founder (the user) is a **non-expert coder** — explain things in plain
 English, avoid jargon dumps, keep them informed of tradeoffs rather than
@@ -1574,9 +1575,9 @@ Things to keep:
    chip and a tier-tinted card. Exception: a screen that paints a literal
    charcoal ground in both themes (workout complete) uses `color`.
 2. **`--gf-error` / `--gf-success` / `--gf-on-error`**, not the dark theme's
-   literals `#E5614A` / `#5FBF7C`, for text on themed grounds. Some literals
-   remain in screens the scan did not reach (Nutrition tab, Premium modal,
-   Avatar Coach, Admin).
+   literals `#E5614A` / `#5FBF7C`, for text on themed grounds. The literals
+   left in screens this scan did not reach (Nutrition tab, Premium modal,
+   Avatar Coach, Admin) were replaced in Phase 21.
 3. **One `<main>` per screen, `BottomNav` outside it** (a fixed element inside
    the transformed `ScreenTransition` is positioned against it). One `h1` per
    screen; Home's is the greeting.
@@ -1854,9 +1855,93 @@ reads, the AI credit cap, badges, `pg_temp` on every SECURITY DEFINER),
 (signed-out in both browsers; stubbed signed-in journeys in Chromium).
 
 **Not done here, owner decisions:** a LICENSE (none exists; choosing one is
-the owner's call); "unlimited AI coaching" still appears on the Premium page,
-its modal, the route description and the Terms, against a 100-a-day ceiling;
-real counts on the admin page need an admin-only SQL function.
+the owner's call); real counts on the admin page need an admin-only SQL
+function. (The Premium copy that promised coaching with no limit was fixed in
+Phase 21.)
+
+## Phase 21: release candidate `release/2026-11-30` (#13 then #12, plus accessibility and copy; not merged)
+
+`release/2026-11-30` is `origin/main` (520dea2) with `fix/audit-round-2026-11-29`
+(PR #13) and then `fix/a11y-and-streak` (PR #12) merged `--no-ff`. The only
+conflict was `package.json`'s `test:unit` line, which both extend: both lists
+are kept. Release order is Phase 20's (apply
+`20261130120002_stripe_webhook_events.sql` and
+`20261130120001_keep_record_badges.sql` after a dry run, then merge).
+
+**Accessibility on the screens the first scan did not reach.**
+`scripts/measure/axe-scan.cjs` now scans the chapter's 14 views first and
+unchanged (`AXE_ONLY_CHAPTER_VIEWS=1` stops there), then 34 more screens per
+theme: Coach chat, the Nutrition tab (free and Premium, Add Meal sheet and
+its meal-type picker, one-day meal plan, editable meal estimate), the Premium page (free and
+Premium) and sheet, Avatar Coach, the Friends invite states, Monthly Summary,
+Marketplace, all ten onboarding steps, the five admin tabs and the New Reward
+form, plus Forgot password and Delete account signed out. Writes, coach-g,
+the meal-photo upload and other players are answered by page routes (see
+`scripts/measure/README.md`); the profile read is changed in memory to reach
+the Premium and admin variants. Before the fixes (28b9ca0): 197 nodes on 55 of
+the 100 views by theme (button-name 82, color-contrast 53,
+page-has-heading-one 20, select-name 16, heading-order 14, label 6,
+scrollable-region-focusable 6); the original 14 views were still at 0. After
+(be0603f): 0 on all 102 (the meal-type picker joined the scan with its fix).
+Raw results: the chapter folder's
+`_build/chapter_inputs/raw/axe_release_candidate/` (`before_fixes/` holds the
+first run, `run_notes.json` the method).
+
+Things to keep:
+
+1. **Series colours are the chart tokens.** Macros (protein, carbs, fat) and
+   the Avatar Coach stats use `--chart-5`, `--chart-2`, `--chart-1`,
+   `--chart-4`, which `src/index.css` sets per theme. The dark theme's
+   literals (`#E5614A`, `#7FBBD4`, `#F59E0B`, `#5FBF7C`) were 2.1 to 3.4:1 as
+   text on white. `--chart-5` in dark is 4.3:1 on `--gf-bg-elevated`: keep it
+   off that ground as text (the Add Meal inputs use ink and a coloured edge).
+2. **Gold fills take `--gf-on-accent`, error fills `--gf-on-error`.** White
+   on gold was 1.9:1 (Premium billing toggle, admin refresh button,
+   Marketplace badge). The `--gf-green` / `--gf-purple` aliases are gone from
+   the files touched here.
+3. **Onboarding paints charcoal in both themes**, so it keeps literal
+   colours (like the workout-complete screen): `#F4B044` for the BMI label,
+   `#A1A1AA` for "Continue without connecting". Its h1 is visually hidden;
+   the step titles are h2. The age, weight and height pickers are spin
+   buttons (`role="spinbutton"`, arrows, Page, Home, End); before, a keyboard
+   could not reach them at all.
+4. **Dialog titles are h2** (Add Meal, the meal estimate, the Premium sheet),
+   with `role="dialog"` and `aria-modal`. Section titles under a screen's
+   header are h2 (meal-plan card, Today's Log, Monthly Summary, Premium).
+5. **Avatar Coach's send button referenced `conversation`, which does not
+   exist**: typing one character threw a ReferenceError. Removed.
+6. **`ActionSheet` stops clicks from bubbling.** Opened inside Add Meal, its
+   option click reached Add Meal's backdrop through the React tree, so
+   picking a meal type closed Add Meal too (confirmed on the old file). Its
+   chosen option is `--gf-gold-text`, it is a named dialog, and a
+   `SelectTrigger` is named "label: value".
+
+`tests/release-candidate.spec.js` (Chromium, stubbed backend) covers 3, 5, 6
+and the Premium limits.
+
+**Copy: Premium has limits.** coach-g caps Premium at 100 text requests and
+30 meal photos a Dubai day; the Premium page, its sheet, `RouteMeta`, the
+Terms (now dated 29 November 2026), the generated `llms.txt` and the
+free-cap refusal said "unlimited". All now read from `src/lib/premiumLimits.js`,
+and `tests/unit/premium-limits.test.mjs` pins those figures to coach-g's
+constants and fails if a no-limit claim returns. The welcome email already
+had the limits (Phase 20). The free-cap refusal changed wording only, so the
+hardened coach recording was re-made (`HARDENED_COMMIT`), and difference 0
+in `coach-prompt.test.ts` names that one exception.
+
+Left as they are, on purpose: `docs/SECURITY_AUDIT_2026-08-25.md` (a record of
+the finding that led to the cap) and the support address
+`support@gamefit.online` (owner decision). Not this repository: the
+marketing site's `src/pages/llms.txt.ts` in `D:\gamefit-web` still says
+"Unlimited AI".
+
+Other Premium copy claims a reviewer may question, not changed here (owner's
+call on what Premium sells): the sheet marks "Advanced workout plans" and
+"Nutrition AI guidance" as Premium only, while free accounts can generate
+plans and one-day meal plans within their 10 a month; the Premium page lists
+"Global Leaderboard", "Advanced Analytics" and "Exclusive Avatar Items",
+which no code gates, and a PRO badge "on your profile and leaderboard" that
+only the profile shows.
 
 ## Sibling project: the marketing site (started 2026-08-08)
 

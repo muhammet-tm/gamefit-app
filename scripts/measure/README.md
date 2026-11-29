@@ -92,7 +92,7 @@ The chapter's 14 views (and the fixture board) are scanned first, exactly as
 before; `AXE_ONLY_CHAPTER_VIEWS=1` stops there. After them come the screens
 that run did not reach: Forgot password and Delete account (signed out); the
 Coach Chat tab before and after one answer; the Nutrition tab, its Add Meal
-sheet and the Premium sheet; the Premium page; Avatar Coach before and after
+sheet with its meal-type picker, and the Premium sheet; the Premium page; Avatar Coach before and after
 one answer; the Friends tab with an invite for you, two friends and an invite
 you sent, then with a refused address and a removal awaiting confirmation,
 then after an invite was sent; Monthly Summary; Marketplace; the ten

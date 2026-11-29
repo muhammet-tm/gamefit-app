@@ -262,7 +262,7 @@ export default function FriendsPanel({ friends, ownEmail, refreshKey, onChanged,
                         aria-label={`Yes, remove ${friend.display_name} from your friends`}
                         className={buttonCls}
                         // A filled error button: as text on the elevated ground
-                        // the dark theme's coral was 4.3:1 (axe, 30 November 2026).
+                        // the dark theme's coral was 4.3:1 (axe, 29 November 2026).
                         style={{ backgroundColor: 'var(--gf-error)', color: 'var(--gf-on-error)', border: '1px solid var(--gf-error)' }}>
                         <UserMinus size={15} aria-hidden="true" />Remove
                       </button>

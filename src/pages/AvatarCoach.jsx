@@ -13,7 +13,7 @@ import { COACH_NAME, toCoachHistory } from '@/lib/coach';
 // The four stats are a data series, so they take the chart series tokens
 // (src/index.css), set per theme. They were the dark theme's literals, and
 // STR, END and REC measured 3.4, 2.1 and 2.3:1 on the light theme's white
-// (axe, 30 November 2026).
+// (axe, 29 November 2026).
 const STAT_CONFIG = [
   { key: 'strength', label: 'STR', name: 'Strength', icon: Swords, color: 'var(--chart-5)', fontSize: 'text-xs' },
   { key: 'endurance', label: 'END', name: 'Endurance', icon: Wind, color: 'var(--chart-2)', fontSize: 'text-xs' },

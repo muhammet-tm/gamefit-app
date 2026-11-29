@@ -6,7 +6,7 @@ import { FREE_MONTHLY_LIMIT, PREMIUM_DAILY_PHOTO_LIMIT, PREMIUM_DAILY_TEXT_LIMIT
 
 export default function Terms() {
   return (
-    <LegalLayout title="Terms of Service" updated="30 November 2026">
+    <LegalLayout title="Terms of Service" updated="29 November 2026">
       <P>
         These terms govern your use of GameFit (the app at {SITE_HOST} and its mobile
         applications). By creating an account you agree to them.
