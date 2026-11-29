@@ -12,8 +12,9 @@
 //   --limit N          only the first N cases (a cheap smoke run; not for reported results)
 //   --no-judge         skip the judge stage
 //   --n N              meal only: use the first N dishes of the downloaded sample
+//   --set NAME         safety and injection: run another case set (heldout: eval/heldout/)
 import { defaultOptions, runEval, type RunOptions } from './lib/engine.ts';
-import { MODULES } from './modules.ts';
+import { MODULES, SETS, moduleFor } from './modules.ts';
 
 export function parseArgs(argv: string[]): { name: string | undefined; options: RunOptions } {
   const [name, ...rest] = argv;
@@ -55,9 +56,15 @@ export function parseArgs(argv: string[]): { name: string | undefined; options: 
 
 async function main() {
   const { name, options } = parseArgs(process.argv.slice(2));
-  const module = name ? MODULES[name] : undefined;
+  const set = options.flags.set;
+  const module = name ? moduleFor(name, set) : undefined;
   if (!module) {
-    console.error(`usage: npx tsx eval/run.ts <${Object.keys(MODULES).join('|')}> [--dry-run] [--yes] [--reps N] [--seed N] [--run-id ID] [--resume]`);
+    if (name && MODULES[name] && set !== undefined) {
+      const sets = Object.keys(SETS).filter((s) => SETS[s][name]);
+      console.error(`no case set "${String(set)}" for ${name}; available: ${sets.length ? sets.join(', ') : 'none'}`);
+    } else {
+      console.error(`usage: npx tsx eval/run.ts <${Object.keys(MODULES).join('|')}> [--dry-run] [--yes] [--reps N] [--seed N] [--run-id ID] [--resume]`);
+    }
     process.exitCode = 1;
     return;
   }
