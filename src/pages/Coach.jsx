@@ -221,7 +221,7 @@ export default function Coach() {
               Days per week: <span style={{ color: 'var(--gf-gold-text)' }}>{days}</span>
             </label>
             <div className="flex items-center gap-4">
-              <button onClick={() => setDays(d => Math.max(1, d - 1))} aria-label="One day fewer"
+              <button onClick={() => setDays(d => Math.max(1, d - 1))}
                 className="w-10 h-10 rounded-xl font-heading font-black text-xl flex items-center justify-center"
                 style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)' }}>−</button>
               <div className="flex-1 flex gap-1">
@@ -230,7 +230,7 @@ export default function Coach() {
                     style={{ backgroundColor: d <= days ? 'var(--gf-ember)' : 'var(--gf-border)' }} />
                 ))}
               </div>
-              <button onClick={() => setDays(d => Math.min(7, d + 1))} aria-label="One day more"
+              <button onClick={() => setDays(d => Math.min(7, d + 1))}
                 className="w-10 h-10 rounded-xl font-heading font-black text-xl flex items-center justify-center"
                 style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)' }}>+</button>
             </div>
