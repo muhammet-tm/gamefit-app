@@ -196,21 +196,17 @@ test.describe('interface polish of d1de16b, signed in against a stubbed backend'
     });
   });
 
-  test('a Premium account is not shown the Premium plans as locked', async ({ page }) => {
-    const seen = await stubSupabase(page, { accountType: 'premium' });
-    await signIn(page, seen);
-    await page.goto('/coach');
-    await expect(page.getByRole('button', { name: /Generate Plan/ })).toBeVisible();
-    await expect(page.getByText('Premium Plans')).toHaveCount(0);
-    await expect(page.getByText('Marathon Training')).toHaveCount(0);
-  });
-
-  test('a free account sees the Premium plans as locked', async ({ page }) => {
-    const seen = await stubSupabase(page, { accountType: 'regular' });
-    await signIn(page, seen);
-    await page.goto('/coach');
-    await expect(page.getByText('Premium Plans')).toBeVisible();
-    await expect(page.getByText('Marathon Training')).toBeVisible();
+  test('no account is offered the Premium plans that do not exist', async ({ page }) => {
+    for (const accountType of ['premium', 'regular']) {
+      const seen = await stubSupabase(page, { accountType });
+      await signIn(page, seen);
+      await page.goto('/coach');
+      await expect(page.getByRole('button', { name: /Generate Plan/ })).toBeVisible();
+      await expect(page.getByText('Premium Plans')).toHaveCount(0);
+      await expect(page.getByText('Marathon Training')).toHaveCount(0);
+      await page.context().clearCookies();
+      await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch {} });
+    }
   });
 
   test('coin figures carry their unit, and Home and the Avatar screen name the rank alike', async ({ page }) => {

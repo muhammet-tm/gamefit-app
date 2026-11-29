@@ -108,7 +108,7 @@ export default function Profile() {
     { label: 'Total Workouts', value: workouts.length },
     { label: 'Best Streak', value: pluralize(user.best_streak, 'day') },
     { label: 'Current Streak', value: pluralize(user.current_streak, 'day') },
-    { label: 'All-Time Coins', value: Number(user.coins || 0).toLocaleString() },
+    { label: 'Coin Balance', value: Number(user.coins || 0).toLocaleString() },
   ];
 
   return (

@@ -265,34 +265,10 @@ export default function Coach() {
               }} />
           </div>
 
-          {/* Premium locked plans, shown to free accounts only. These three
-              are static labels: coach-g has no plan type, template or field
-              for them (a plan request is days, duration, equipment and
-              injuries, for every account), so there is nothing a Premium
-              account could open. Drawing them as "available" would point at
-              a feature that does not exist; drawing them locked to a Premium
-              account (as d1de16b did) said its own plan was withheld. What
-              free accounts are shown is the owner's call. */}
-          {!isPremium && (
-          <div>
-            <p className="font-body text-sm mb-2" style={{ color: 'var(--gf-text-secondary)' }}>Premium Plans</p>
-            <div className="space-y-2">
-              {/* Locked, and shown as locked by the lock badge and a dashed
-                  edge. These cards used to be drawn at 60% opacity, which took
-                  both labels to 2.3 to 3.2:1. */}
-              {['Marathon Training', 'Competition Prep', 'Advanced Powerlifting'].map(plan => (
-                <div key={plan} className="rounded-xl p-3 flex items-center justify-between"
-                  style={{ backgroundColor: 'var(--gf-bg-elevated)', border: '1px dashed var(--gf-border)' }}>
-                  <span className="font-body text-sm" style={{ color: 'var(--gf-text-secondary)' }}>{plan}</span>
-                  <span className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium"
-                    style={{ backgroundColor: 'rgba(244, 176, 68, 0.14)', color: 'var(--gf-gold-text)' }}>
-                    <Lock size={12} aria-hidden="true" /> Premium
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-          )}
+          {/* The three "Premium Plans" cards (Marathon Training, Competition
+              Prep, Advanced Powerlifting) were removed on 30 November 2026: coach-g
+              has no such plan type for any account, so offering them to free
+              accounts advertised a Premium feature that does not exist. */}
 
           {/* Generate button */}
           <button onClick={handleGeneratePlan} disabled={planLoading}
