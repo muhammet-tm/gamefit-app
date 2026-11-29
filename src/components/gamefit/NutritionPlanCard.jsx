@@ -63,9 +63,10 @@ export default function NutritionPlanCard({ atLimit, onLimitHit, incrementAIRequ
       style={{ backgroundColor: 'var(--gf-bg-surface)', border: '1px solid var(--gf-border)' }}>
       <div className="flex items-center gap-2">
         <Salad size={20} strokeWidth={2.2} aria-hidden="true" style={{ color: 'var(--gf-ember-text)' }} />
-        <h3 id="meal-plan-heading" className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>
+        {/* h2: the screen's h1 is the Coach header, and an h3 here skipped a level. */}
+        <h2 id="meal-plan-heading" className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>
           Plan a day of meals
-        </h3>
+        </h2>
       </div>
       <p className="font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>
         {COACH_NAME} plans one day of meals for your goal, never under 1,400 kcal, and leaves out what you list below.

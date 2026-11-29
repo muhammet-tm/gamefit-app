@@ -82,8 +82,39 @@ signed-out screens instead of stopping. `with_public_env.cjs`, which copied
 two values out of an env file into the environment, is not needed any more
 and was left out.
 
+Besides `axe_<screen>_<theme>.json`, every scan now writes
+`<screen>_<theme>/summary.json`: the counts and the violated and incomplete
+rules with their node counts.
+
+### Screens added for the release candidate (30 November 2026)
+
+The chapter's 14 views (and the fixture board) are scanned first, exactly as
+before; `AXE_ONLY_CHAPTER_VIEWS=1` stops there. After them come the screens
+that run did not reach: Forgot password and Delete account (signed out); the
+Coach Chat tab before and after one answer; the Nutrition tab, its Add Meal
+sheet and the Premium sheet; the Premium page; Avatar Coach before and after
+one answer; the Friends tab with an invite for you, two friends and an invite
+you sent, then with a refused address and a removal awaiting confirmation,
+then after an invite was sent; Monthly Summary; Marketplace; the ten
+onboarding steps; the Nutrition tab of a Premium account with its one-day
+meal plan and the editable meal estimate; the Premium page of a Premium
+account; and the five admin tabs plus the New Reward form.
+
+What those screens need that would write, call the coach or show another
+player is answered in the browser by page routes: the profile read is fetched
+for real and changed in memory (account type, requests used, role), coach-g
+gets fixed text and never reaches a model, the meal-photo upload, its signed
+URL and the image are answered locally, and friends, invites and one logged
+meal are fictional rows named `Fixture N`. Onboarding is stepped through with
+NEXT and its last step's buttons are never pressed. `get_workout_stats` and
+`get_monthly_stats` joined the read-only functions the guard lets through
+(both are STABLE). Everything else still meets the guard, so a scan writes
+nothing.
+
 ## What was not checked in the move
 
 `first-load.mjs` was run on this branch. `lighthouse.mjs` and `axe-scan.cjs`
 were checked for syntax only: running them downloads Lighthouse and axe-core,
-which the move was not allowed to do.
+which the move was not allowed to do. `axe-scan.cjs` has since been run, on
+the release candidate of 30 November 2026, with axe-core 4.14.1 from a local
+copy (the same `axe.min.js` file as the chapter's run).

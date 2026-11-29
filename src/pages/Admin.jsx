@@ -69,7 +69,7 @@ export default function Admin() {
         subtitle="GameFit Management Console"
         showBackButton={false}
         rightAction={<span className="px-3 py-1 rounded-full font-body text-xs font-bold"
-          style={{ backgroundColor: 'rgba(239,68,68,0.2)', color: '#E5614A' }}>
+          style={{ backgroundColor: 'var(--gf-error)', color: 'var(--gf-on-error)' }}>
           ADMIN
         </span>}
       />
@@ -78,13 +78,13 @@ export default function Admin() {
       <div className="flex gap-1 px-4 py-3 overflow-x-auto no-scrollbar"
         style={{ backgroundColor: 'var(--gf-bg-surface)', borderBottom: '1px solid var(--gf-border)' }}>
         {ADMIN_TABS.map(t => (
-          <button key={t.id} onClick={() => setTab(t.id)}
+          <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-pressed={tab === t.id}
             className="flex-shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl font-body text-xs font-medium transition-all"
             style={{
-              backgroundColor: tab === t.id ? 'var(--gf-green)' : 'var(--gf-bg-elevated)',
-              color: tab === t.id ? '#141416' : 'var(--gf-text-secondary)',
+              backgroundColor: tab === t.id ? 'var(--gf-gold)' : 'var(--gf-bg-elevated)',
+              color: tab === t.id ? 'var(--gf-on-accent)' : 'var(--gf-text-secondary)',
             }}>
-            <t.icon size={13} /> {t.label}
+            <t.icon size={13} aria-hidden="true" /> {t.label}
           </button>
         ))}
       </div>
@@ -104,7 +104,7 @@ export default function Admin() {
               {[
                 { label: 'Total Users', value: SAMPLE_ANALYTICS.totalUsers.toLocaleString(), color: 'var(--gf-gold-text)' },
                 { label: 'Premium Users', value: SAMPLE_ANALYTICS.premiumUsers, color: 'var(--gf-gold-text)' },
-                { label: 'Daily Active', value: SAMPLE_ANALYTICS.dau, color: '#7FBBD4' },
+                { label: 'Daily Active', value: SAMPLE_ANALYTICS.dau, color: 'var(--chart-2)' },
                 { label: 'Total Workouts', value: SAMPLE_ANALYTICS.totalWorkouts.toLocaleString(), color: 'var(--gf-ember-text)' },
                 { label: 'Total XP Distributed', value: `${(SAMPLE_ANALYTICS.totalXP / 1000).toFixed(0)}K`, color: 'var(--gf-gold-text)' },
                 { label: 'Premium Rate', value: `${((SAMPLE_ANALYTICS.premiumUsers / SAMPLE_ANALYTICS.totalUsers) * 100).toFixed(1)}%`, color: 'var(--gf-gold-text)' },
@@ -138,7 +138,7 @@ export default function Admin() {
                   <p className="font-body font-semibold text-sm truncate" style={{ color: 'var(--gf-text-primary)' }}>{u.display_name}</p>
                   <p className="font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>Lvl {u.current_level} · {u.total_xp.toLocaleString()} XP</p>
                 </div>
-                <select className="px-2 py-1 rounded-lg font-body text-xs outline-none"
+                <select aria-label={`Account type for ${u.display_name}`} className="px-2 py-1 rounded-lg font-body text-xs outline-none"
                   style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-secondary)', border: '1px solid var(--gf-border)' }}>
                   <option value="regular">Regular</option>
                   <option value="premium">Premium</option>
@@ -151,26 +151,26 @@ export default function Admin() {
         {/* Rewards */}
         {tab === 'rewards' && (
           <>
-            <button onClick={() => setShowAddReward(!showAddReward)}
+            <button type="button" onClick={() => setShowAddReward(!showAddReward)} aria-expanded={showAddReward}
               className="w-full py-3 rounded-xl font-heading font-black text-base flex items-center justify-center gap-2"
-              style={{ backgroundColor: 'var(--gf-green)', color: '#141416' }}>
-              <Plus size={18} /> Add Reward
+              style={{ backgroundColor: 'var(--gf-gold)', color: 'var(--gf-on-accent)' }}>
+              <Plus size={18} aria-hidden="true" /> Add Reward
             </button>
 
             {showAddReward && (
               <div className="rounded-2xl p-4 space-y-3" style={surfaceStyle}>
-                <h3 className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>New Reward</h3>
+                <h2 className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>New Reward</h2>
                 {[['reward_name', 'Name'], ['description', 'Description']].map(([k, label]) => (
                   <div key={k}>
-                    <p className="font-body text-xs mb-1" style={{ color: 'var(--gf-text-secondary)' }}>{label}</p>
-                    <input className={inputCls} style={inputStyle} value={newReward[k]}
+                    <label htmlFor={`new-reward-${k}`} className="font-body text-xs mb-1 block" style={{ color: 'var(--gf-text-secondary)' }}>{label}</label>
+                    <input id={`new-reward-${k}`} className={inputCls} style={inputStyle} value={newReward[k]}
                       onChange={e => setNewReward(r => ({ ...r, [k]: e.target.value }))} />
                   </div>
                 ))}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <p className="font-body text-xs mb-1" style={{ color: 'var(--gf-text-secondary)' }}>Cost (coins)</p>
-                    <input type="number" className={inputCls} style={inputStyle} value={newReward.cost_coins}
+                    <label htmlFor="new-reward-cost" className="font-body text-xs mb-1 block" style={{ color: 'var(--gf-text-secondary)' }}>Cost (coins)</label>
+                    <input id="new-reward-cost" type="number" className={inputCls} style={inputStyle} value={newReward.cost_coins}
                       onChange={e => setNewReward(r => ({ ...r, cost_coins: parseInt(e.target.value) }))} />
                   </div>
                   <div>
@@ -190,8 +190,8 @@ export default function Admin() {
                 <div className="flex gap-2">
                   <button onClick={() => setShowAddReward(false)} className="flex-1 py-2.5 rounded-xl font-heading font-black text-sm"
                     style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-secondary)' }}>Cancel</button>
-                  <button onClick={addReward} className="flex-1 py-2.5 rounded-xl font-heading font-black text-sm"
-                    style={{ backgroundColor: 'var(--gf-green)', color: '#141416' }}>Add</button>
+                  <button type="button" onClick={addReward} className="flex-1 py-2.5 rounded-xl font-heading font-black text-sm"
+                    style={{ backgroundColor: 'var(--gf-gold)', color: 'var(--gf-on-accent)' }}>Add</button>
                 </div>
               </div>
             )}
@@ -206,15 +206,18 @@ export default function Admin() {
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button onClick={() => toggleRewardActive(r.id)}
+                    <button type="button" onClick={() => toggleRewardActive(r.id)}
+                      aria-pressed={!!r.is_active} aria-label={`${r.reward_name} active`}
                       className="w-8 h-8 rounded-lg flex items-center justify-center"
-                      style={{ backgroundColor: r.is_active ? 'rgba(34,197,94,0.2)' : 'var(--gf-bg-elevated)' }}>
-                      {r.is_active ? <Check size={14} color="#5FBF7C" /> : <X size={14} color="var(--gf-text-secondary)" />}
+                      style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
+                      {r.is_active
+                        ? <Check size={14} aria-hidden="true" style={{ color: 'var(--gf-success)' }} />
+                        : <X size={14} aria-hidden="true" style={{ color: 'var(--gf-text-secondary)' }} />}
                     </button>
-                    <button onClick={() => deleteReward(r.id)}
+                    <button type="button" onClick={() => deleteReward(r.id)} aria-label={`Delete ${r.reward_name}`}
                       className="w-8 h-8 rounded-lg flex items-center justify-center"
-                      style={{ backgroundColor: 'rgba(239,68,68,0.1)' }}>
-                      <Trash2 size={14} color="#E5614A" />
+                      style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
+                      <Trash2 size={14} aria-hidden="true" style={{ color: 'var(--gf-error)' }} />
                     </button>
                   </div>
                 </div>
@@ -234,7 +237,7 @@ export default function Admin() {
                 style={{ borderBottom: i < AI_USAGE.length - 1 ? '1px solid var(--gf-border)' : 'none' }}>
                 <span className="font-body text-sm flex-1" style={{ color: 'var(--gf-text-secondary)' }}>{day.date}</span>
                 <div className="w-32 h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
-                  <div className="h-full rounded-full" style={{ width: `${(day.requests / 250) * 100}%`, backgroundColor: 'var(--gf-purple)' }} />
+                  <div className="h-full rounded-full" style={{ width: `${(day.requests / 250) * 100}%`, backgroundColor: 'var(--gf-gold)' }} />
                 </div>
                 <span className="font-heading font-black text-sm w-10 text-right" style={{ color: 'var(--gf-gold-text)' }}>{day.requests}</span>
               </div>
@@ -245,9 +248,9 @@ export default function Admin() {
         {/* Leaderboard management */}
         {tab === 'leaderboard' && (
           <>
-            <button className="w-full py-3.5 rounded-2xl font-heading font-black text-lg flex items-center justify-center gap-2"
-              style={{ backgroundColor: 'var(--gf-purple)', color: '#FFF' }}>
-              <Trophy size={20} /> Refresh Materialized View
+            <button type="button" className="w-full py-3.5 rounded-2xl font-heading font-black text-lg flex items-center justify-center gap-2"
+              style={{ backgroundColor: 'var(--gf-gold)', color: 'var(--gf-on-accent)' }}>
+              <Trophy size={20} aria-hidden="true" /> Refresh Materialized View
             </button>
             <p className="text-center font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>
               Last refreshed: just now · Auto-refreshes every 10 minutes

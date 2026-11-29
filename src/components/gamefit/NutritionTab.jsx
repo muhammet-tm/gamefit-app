@@ -24,6 +24,12 @@ const MEAL_ICONS = {
 
 const DEFAULT_GOALS = { calories: 2000, protein_g: 150, carbs_g: 200, fat_g: 65 };
 
+// The three macros are a data series, so they take the chart series tokens
+// (src/index.css), which are set per theme. They were the dark theme's
+// literals (#E5614A, #7FBBD4, #F59E0B), 2.1 to 3.4:1 as text on the light
+// theme's white (axe, 30 November 2026).
+const MACRO_COLORS = { protein: 'var(--chart-5)', carbs: 'var(--chart-2)', fat: 'var(--chart-1)' };
+
 function CalorieRing({ consumed, goal }) {
   const radius = 52;
   const circ = 2 * Math.PI * radius;
@@ -35,7 +41,7 @@ function CalorieRing({ consumed, goal }) {
       <svg width="144" height="144" className="-rotate-90">
         <circle cx="72" cy="72" r={radius} fill="none" stroke="var(--gf-border)" strokeWidth="10" />
         <circle cx="72" cy="72" r={radius} fill="none"
-          stroke={over ? '#E5614A' : 'var(--gf-green)'}
+          stroke={over ? 'var(--gf-error)' : 'var(--gf-gold)'}
           strokeWidth="10"
           strokeDasharray={circ}
           strokeDashoffset={circ * (1 - pct)}
@@ -44,7 +50,7 @@ function CalorieRing({ consumed, goal }) {
         />
       </svg>
       <div className="absolute flex flex-col items-center">
-        <span className="font-heading font-black text-2xl leading-none" style={{ color: over ? '#E5614A' : 'var(--gf-text-primary)' }}>
+        <span className="font-heading font-black text-2xl leading-none" style={{ color: over ? 'var(--gf-error)' : 'var(--gf-text-primary)' }}>
           {over ? consumed - goal : remaining}
         </span>
         <span className="font-body text-[10px] mt-0.5" style={{ color: 'var(--gf-text-secondary)' }}>
@@ -83,13 +89,14 @@ function AddMealModal({ onSave, onClose }) {
       style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       onClick={onClose}>
-      <motion.div className="w-full max-w-lg rounded-t-3xl p-6 space-y-4 pb-10"
+      <motion.div role="dialog" aria-modal="true" aria-labelledby="add-meal-heading"
+        className="w-full max-w-lg rounded-t-3xl p-6 space-y-4 pb-10"
         style={{ backgroundColor: 'var(--gf-bg-surface)', border: '1px solid var(--gf-border)' }}
         initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
         transition={{ type: 'spring', damping: 28, stiffness: 300 }}
         onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between">
-          <h3 className="font-heading font-black text-xl" style={{ color: 'var(--gf-text-primary)' }}>Add Meal</h3>
+          <h2 id="add-meal-heading" className="font-heading font-black text-xl" style={{ color: 'var(--gf-text-primary)' }}>Add Meal</h2>
           <button type="button" onClick={onClose} aria-label="Close"><X size={20} aria-hidden="true" style={{ color: 'var(--gf-text-secondary)' }} /></button>
         </div>
         <input aria-label="Meal name" maxLength={MEAL_NAME_MAX_LENGTH} placeholder="Meal name (e.g. Salmon & Broccoli)" value={form.meal_name}
@@ -107,10 +114,13 @@ function AddMealModal({ onSave, onClose }) {
             style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: '1px solid var(--gf-border)' }} />
         </div>
         <div className="grid grid-cols-3 gap-3">
-          {[['protein_g', 'Protein (g)', '#E5614A'], ['carbs_g', 'Carbs (g)', '#7FBBD4'], ['fat_g', 'Fat (g)', '#F59E0B']].map(([k, label, color]) => (
+          {/* The typed value is ink on the elevated ground; the macro colour
+              marks the edge. As text, the dark theme's coral is 4.3:1 on
+              --gf-bg-elevated, under the 4.5 body text needs. */}
+          {[['protein_g', 'Protein (g)', MACRO_COLORS.protein], ['carbs_g', 'Carbs (g)', MACRO_COLORS.carbs], ['fat_g', 'Fat (g)', MACRO_COLORS.fat]].map(([k, label, color]) => (
             <input key={k} aria-label={label} placeholder={label} type="number" inputMode="decimal" min="0" max="1000" value={form[k]} onChange={e => set(k, e.target.value)}
               className="px-3 py-3 rounded-xl font-body text-xs outline-none"
-              style={{ backgroundColor: 'var(--gf-bg-elevated)', color, border: `1px solid ${form[k] ? color + '60' : 'var(--gf-border)'}` }} />
+              style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: `1px solid ${form[k] ? color : 'var(--gf-border)'}` }} />
           ))}
         </div>
         <button onClick={() => { const r = validate(mealEntrySchema, form); if (r.ok) onSave(r.data); }} disabled={!valid}
@@ -193,9 +203,9 @@ function MealEstimateSheet({ result, onSave, onRetake, onClose }) {
         <div className="px-6 pt-4 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 id="meal-estimate-heading" className="font-heading font-black text-xl" style={{ color: 'var(--gf-text-primary)' }}>
+              <h2 id="meal-estimate-heading" className="font-heading font-black text-xl" style={{ color: 'var(--gf-text-primary)' }}>
                 Check the estimate
-              </h3>
+              </h2>
               <p className="font-body text-xs mt-0.5" style={{ color: 'var(--gf-text-secondary)' }}>
                 Estimated from your photo. Correct anything that looks wrong, then save.
               </p>
@@ -212,7 +222,7 @@ function MealEstimateSheet({ result, onSave, onRetake, onClose }) {
             <div className="flex items-center gap-2">
               <span className="font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>Health score</span>
               <div className="flex-1 h-1.5 w-24 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--gf-border)' }}>
-                <div className="h-full rounded-full" style={{ width: `${Number(result.health_score) * 10}%`, backgroundColor: '#5FBF7C' }} />
+                <div className="h-full rounded-full" style={{ width: `${Number(result.health_score) * 10}%`, backgroundColor: 'var(--gf-success)' }} />
               </div>
               <span className="font-body text-xs font-bold" style={{ color: 'var(--gf-text-primary)' }}>{Number(result.health_score)}/10</span>
             </div>
@@ -433,15 +443,16 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
             <div className="flex justify-between font-body text-sm">
               <span style={{ color: 'var(--gf-text-secondary)' }}>Goal</span>
               {editingGoal ? (
-                <input type="number" value={goalInput}
+                <input type="number" value={goalInput} aria-label="Daily calorie goal (kcal)"
                   onChange={e => setGoalInput(e.target.value)}
                   onBlur={handleSaveGoal}
                   onKeyDown={e => e.key === 'Enter' && handleSaveGoal()}
                   autoFocus
                   className="w-20 px-2 py-0.5 rounded-lg font-body text-sm outline-none text-right"
-                  style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: '1px solid var(--gf-green)' }} />
+                  style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: '1px solid var(--gf-gold)' }} />
               ) : (
-                <button onClick={() => setEditingGoal(true)} className="flex items-center gap-1">
+                <button type="button" onClick={() => setEditingGoal(true)} className="flex items-center gap-1"
+                  aria-label={`Edit calorie goal, ${goals.calories.toLocaleString()} kcal`}>
                   <span className="font-heading font-black" style={{ color: 'var(--gf-text-primary)' }}>{goals.calories.toLocaleString()}</span>
                   <Pencil size={11} strokeWidth={2.4} aria-hidden="true" />
                 </button>
@@ -460,9 +471,9 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
 
         {isPremium ? (
           <div className="flex gap-4 mt-4 pt-4" style={{ borderTop: '1px solid var(--gf-border)' }}>
-            <MacroBar label="Protein" consumed={totals.protein_g} goal={goals.protein_g} color="#E5614A" />
-            <MacroBar label="Carbs" consumed={totals.carbs_g} goal={goals.carbs_g} color="#7FBBD4" />
-            <MacroBar label="Fat" consumed={totals.fat_g} goal={goals.fat_g} color="#F59E0B" />
+            <MacroBar label="Protein" consumed={totals.protein_g} goal={goals.protein_g} color={MACRO_COLORS.protein} />
+            <MacroBar label="Carbs" consumed={totals.carbs_g} goal={goals.carbs_g} color={MACRO_COLORS.carbs} />
+            <MacroBar label="Fat" consumed={totals.fat_g} goal={goals.fat_g} color={MACRO_COLORS.fat} />
           </div>
         ) : (
           <button onClick={onLimitHit}
@@ -522,7 +533,7 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
 
       {/* Today's Meal Log */}
       <div>
-        <h3 className="font-heading font-black text-xl mb-3" style={{ color: 'var(--gf-text-primary)' }}>Today's Log</h3>
+        <h2 className="font-heading font-black text-xl mb-3" style={{ color: 'var(--gf-text-primary)' }}>Today's Log</h2>
         {loadingMeals ? (
           <div className="flex justify-center py-6">
             <Loader2 size={20} className="animate-spin" style={{ color: 'var(--gf-text-secondary)' }} />
@@ -556,9 +567,9 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
                   <p className="font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>{meal.meal_type}</p>
                   {isPremium && (meal.protein_g > 0 || meal.carbs_g > 0 || meal.fat_g > 0) && (
                     <div className="flex gap-2 mt-0.5">
-                      <span className="font-body text-[10px]" style={{ color: '#E5614A' }}>P {meal.protein_g}g</span>
-                      <span className="font-body text-[10px]" style={{ color: '#7FBBD4' }}>C {meal.carbs_g}g</span>
-                      <span className="font-body text-[10px]" style={{ color: '#F59E0B' }}>F {meal.fat_g}g</span>
+                      <span className="font-body text-[10px]" style={{ color: MACRO_COLORS.protein }}>P {meal.protein_g}g</span>
+                      <span className="font-body text-[10px]" style={{ color: MACRO_COLORS.carbs }}>C {meal.carbs_g}g</span>
+                      <span className="font-body text-[10px]" style={{ color: MACRO_COLORS.fat }}>F {meal.fat_g}g</span>
                     </div>
                   )}
                 </div>
@@ -566,9 +577,10 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
                   <p className="font-heading font-black text-base" style={{ color: 'var(--gf-gold-text)' }}>{meal.calories}</p>
                   <p className="font-body text-[10px]" style={{ color: 'var(--gf-text-secondary)' }}>kcal</p>
                 </div>
-                <button onClick={() => handleDeleteMeal(meal.id)} className="ml-1 p-1.5 rounded-lg transition-all active:scale-90"
+                <button type="button" onClick={() => handleDeleteMeal(meal.id)} className="ml-1 p-1.5 rounded-lg transition-all active:scale-90"
+                  aria-label={`Delete ${meal.meal_name}`}
                   style={{ color: 'var(--gf-text-secondary)' }}>
-                  <Trash2 size={14} />
+                  <Trash2 size={14} aria-hidden="true" />
                 </button>
               </motion.div>
             ))}

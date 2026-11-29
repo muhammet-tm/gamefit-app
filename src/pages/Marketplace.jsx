@@ -58,11 +58,11 @@ export default function Marketplace() {
         {/* Filter tabs */}
         <div className="flex gap-2">
           {CATEGORIES.map(c => (
-            <button key={c} onClick={() => setFilter(c)}
+            <button key={c} type="button" onClick={() => setFilter(c)} aria-pressed={filter === c}
               className="px-3 py-1.5 rounded-xl font-body text-sm font-medium transition-all"
               style={{
-                backgroundColor: filter === c ? 'var(--gf-amber)' : 'var(--gf-bg-elevated)',
-                color: filter === c ? '#141416' : 'var(--gf-text-secondary)',
+                backgroundColor: filter === c ? 'var(--gf-ember)' : 'var(--gf-bg-elevated)',
+                color: filter === c ? 'var(--gf-on-accent)' : 'var(--gf-text-secondary)',
               }}>
               {c}
             </button>
@@ -104,10 +104,11 @@ export default function Marketplace() {
                       style={{ color: 'var(--gf-gold-text)' }} aria-hidden="true" />;
                   })()}
                   {isPremiumLocked && (
+                    // A gold fill with ink: white on the old pale blue was 2.0 to 2.5:1.
                     <div className="absolute top-2 right-2 flex items-center gap-1 px-2 py-1 rounded-lg"
-                      style={{ backgroundColor: 'rgba(127, 187, 212,0.9)' }}>
-                      <Lock size={10} color="#FFF" />
-                      <span className="text-[10px] font-bold text-white">Premium</span>
+                      style={{ backgroundColor: 'var(--gf-gold)', color: 'var(--gf-on-accent)' }}>
+                      <Lock size={10} aria-hidden="true" />
+                      <span className="text-[10px] font-bold">Premium</span>
                     </div>
                   )}
                 </div>
@@ -158,9 +159,9 @@ export default function Marketplace() {
               initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', damping: 20 }}>
               <div className="text-center mb-5">
                 <span className="text-5xl">{REWARD_ICONS[confirmReward.reward_type]}</span>
-                <h3 className="font-heading font-black text-xl mt-3" style={{ color: 'var(--gf-text-primary)' }}>
+                <h2 className="font-heading font-black text-xl mt-3" style={{ color: 'var(--gf-text-primary)' }}>
                   Spend {confirmReward.cost_coins} coins on
-                </h3>
+                </h2>
                 <p className="font-heading font-black text-2xl mt-1" style={{ color: 'var(--gf-ember-text)' }}>
                   {confirmReward.reward_name}?
                 </p>
@@ -176,7 +177,7 @@ export default function Marketplace() {
                 </button>
                 <button onClick={confirmRedeem}
                   className="flex-1 py-3.5 rounded-xl font-heading font-black text-base"
-                  style={{ backgroundColor: 'var(--gf-amber)', color: '#141416' }}>
+                  style={{ backgroundColor: 'var(--gf-ember)', color: 'var(--gf-on-accent)' }}>
                   Confirm
                 </button>
               </div>
@@ -195,7 +196,7 @@ export default function Marketplace() {
               style={{ backgroundColor: 'var(--gf-bg-surface)', border: '1px solid var(--gf-border)' }}
               initial={{ scale: 0.8 }} animate={{ scale: 1 }} transition={{ type: 'spring' }}>
               <PartyPopper size={44} strokeWidth={1.7} style={{ color: 'var(--gf-gold-text)' }} aria-hidden="true" />
-              <h3 className="font-heading font-black text-2xl mt-3 mb-1" style={{ color: 'var(--gf-text-primary)' }}>Redeemed!</h3>
+              <h2 className="font-heading font-black text-2xl mt-3 mb-1" style={{ color: 'var(--gf-text-primary)' }}>Redeemed!</h2>
               <p className="font-heading font-black text-base mb-4" style={{ color: 'var(--gf-ember-text)' }}>{successCode.reward.reward_name}</p>
 
               {successCode.code && (
@@ -206,10 +207,12 @@ export default function Marketplace() {
                     <code className="flex-1 font-mono font-bold text-base tracking-widest" style={{ color: 'var(--gf-gold-text)' }}>
                       {successCode.code}
                     </code>
-                    <button onClick={copyCode}
+                    <button type="button" onClick={copyCode} aria-label={copied ? 'Code copied' : 'Copy code'}
                       className="w-8 h-8 rounded-lg flex items-center justify-center transition-all"
-                      style={{ backgroundColor: copied ? '#5FBF7C' : 'var(--gf-bg-primary)' }}>
-                      {copied ? <Check size={16} color="#FFF" /> : <Copy size={16} color="var(--gf-text-secondary)" />}
+                      style={{ backgroundColor: copied ? 'var(--gf-success)' : 'var(--gf-bg-primary)' }}>
+                      {copied
+                        ? <Check size={16} aria-hidden="true" style={{ color: 'var(--gf-bg-surface)' }} />
+                        : <Copy size={16} aria-hidden="true" style={{ color: 'var(--gf-text-secondary)' }} />}
                     </button>
                   </div>
                 </div>

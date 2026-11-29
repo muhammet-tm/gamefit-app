@@ -64,18 +64,18 @@ export default function MonthlySummary() {
 
         {/* Month selector */}
         <div className="flex items-center justify-center gap-4 px-5 py-3">
-          <button onClick={handlePrevMonth} className="p-2 rounded-lg transition">
-            <ChevronLeft size={20} color="var(--gf-text-secondary)" />
+          <button type="button" onClick={handlePrevMonth} className="p-2 rounded-lg transition" aria-label="Previous month">
+            <ChevronLeft size={20} color="var(--gf-text-secondary)" aria-hidden="true" />
           </button>
-          <button onClick={handleNextMonth} className="p-2 rounded-lg transition"
+          <button type="button" onClick={handleNextMonth} className="p-2 rounded-lg transition disabled:opacity-40" aria-label="Next month"
             disabled={month === now.getMonth() + 1 && year === now.getFullYear()}>
-            <ChevronRight size={20} color="var(--gf-text-secondary)" />
+            <ChevronRight size={20} color="var(--gf-text-secondary)" aria-hidden="true" />
           </button>
         </div>
 
       {loading ? (
         <div className="flex justify-center items-center h-64">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'var(--gf-green)' }} />
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'var(--gf-gold)' }} />
         </div>
       ) : !stats || stats.stats.totalWorkouts === 0 ? (
         <div className="px-5 pt-10 text-center">
@@ -131,7 +131,7 @@ export default function MonthlySummary() {
             <motion.div className="rounded-2xl p-4" style={{ backgroundColor: 'var(--gf-bg-surface)', border: '1px solid var(--gf-border)' }}
               initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
               <div className="flex items-center gap-2 mb-2">
-                <Calendar size={18} color="#4FC3F7" />
+                <Calendar size={18} color="var(--chart-2)" aria-hidden="true" />
                 <p className="font-body text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--gf-text-secondary)' }}>Workouts</p>
               </div>
               <p className="font-heading font-black text-3xl" style={{ color: 'var(--gf-text-primary)' }}>
@@ -142,7 +142,7 @@ export default function MonthlySummary() {
 
           {/* Key Metrics */}
           <div className="rounded-2xl p-4 space-y-3" style={{ backgroundColor: 'var(--gf-bg-surface)', border: '1px solid var(--gf-border)' }}>
-            <h3 className="font-heading font-black text-base" style={{ color: 'var(--gf-text-primary)' }}>Key Metrics</h3>
+            <h2 className="font-heading font-black text-base" style={{ color: 'var(--gf-text-primary)' }}>Key Metrics</h2>
             <div className="space-y-2">
               <div className="flex justify-between">
                 <span className="font-body text-sm" style={{ color: 'var(--gf-text-secondary)' }}>Total Duration</span>
@@ -174,7 +174,7 @@ export default function MonthlySummary() {
           {/* Exercise Breakdown */}
           {Object.keys(stats.breakdown).length > 0 && (
             <div className="rounded-2xl p-4" style={{ backgroundColor: 'var(--gf-bg-surface)', border: '1px solid var(--gf-border)' }}>
-              <h3 className="font-heading font-black text-base mb-3" style={{ color: 'var(--gf-text-primary)' }}>Exercise Breakdown</h3>
+              <h2 className="font-heading font-black text-base mb-3" style={{ color: 'var(--gf-text-primary)' }}>Exercise Breakdown</h2>
               <div className="space-y-2">
                 {Object.entries(stats.breakdown).map(([type, data]) => (
                   <div key={type} className="flex items-center justify-between px-3 py-2 rounded-lg"
@@ -197,7 +197,7 @@ export default function MonthlySummary() {
           {/* Best Day */}
           {stats.bestDay && (
             <div className="rounded-2xl p-4" style={{ backgroundColor: 'linear-gradient(135deg, rgba(244, 176, 68,0.1), rgba(127, 187, 212,0.1))', border: '1px solid var(--gf-border)' }}>
-              <h3 className="font-heading font-black text-base mb-2" style={{ color: 'var(--gf-text-primary)' }}>Best Day of the Month</h3>
+              <h2 className="font-heading font-black text-base mb-2" style={{ color: 'var(--gf-text-primary)' }}>Best Day of the Month</h2>
               <div className="space-y-1">
                 <p className="font-body text-sm" style={{ color: 'var(--gf-text-secondary)' }}>
                   {new Date(stats.bestDay.date).toLocaleDateString()} · {stats.bestDay.exercise}

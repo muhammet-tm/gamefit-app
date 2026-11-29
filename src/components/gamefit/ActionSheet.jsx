@@ -1,12 +1,17 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, ChevronDown, X } from 'lucide-react';
 
 export default function ActionSheet({ isOpen, onClose, title, children, options = [] }) {
+  const titleId = useId();
   const handleSelect = (option) => {
     option.onSelect?.();
     onClose();
   };
+  // A sheet opened from inside another sheet (the meal type in Add Meal)
+  // sits inside that sheet's backdrop, whose click closes it. React bubbles
+  // through the component tree, so picking a meal type closed Add Meal too.
+  const keep = (handler) => (e) => { e.stopPropagation(); handler?.(e); };
 
   return (
     <AnimatePresence>
@@ -19,13 +24,17 @@ export default function ActionSheet({ isOpen, onClose, title, children, options 
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={onClose}
+            onClick={keep(onClose)}
           />
 
           {/* Sheet */}
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={title ? titleId : undefined}
+            onClick={keep()}
             className="fixed bottom-0 left-0 right-0 z-50 rounded-t-3xl max-w-lg mx-auto"
-            style={{ 
+            style={{
               backgroundColor: 'var(--gf-bg-surface)',
               paddingBottom: 'env(safe-area-inset-bottom)'
             }}
@@ -42,11 +51,11 @@ export default function ActionSheet({ isOpen, onClose, title, children, options 
             {/* Header */}
             {(title || !options.length) && (
               <div className="px-6 pb-4 flex items-center justify-between">
-                <h3 className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>
+                <h2 id={titleId} className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>
                   {title}
-                </h3>
-                <button onClick={onClose} className="p-1">
-                  <X size={20} style={{ color: 'var(--gf-text-secondary)' }} />
+                </h2>
+                <button type="button" onClick={onClose} className="p-1" aria-label="Close">
+                  <X size={20} aria-hidden="true" style={{ color: 'var(--gf-text-secondary)' }} />
                 </button>
               </div>
             )}
@@ -58,18 +67,21 @@ export default function ActionSheet({ isOpen, onClose, title, children, options 
               </div>
             ) : null}
 
-            {/* Options list */}
+            {/* Options list. The chosen option is gold as TEXT, so it takes
+                --gf-gold-text: the fill colour was 1.9:1 on the light theme. */}
             {options.length > 0 && (
               <div className="px-6 pb-6 max-h-96 overflow-y-auto space-y-2">
                 {options.map((option, idx) => (
                   <button
                     key={idx}
+                    type="button"
+                    aria-pressed={!!option.selected}
                     onClick={() => handleSelect(option)}
                     className="w-full px-4 py-3 rounded-xl font-body text-sm font-medium text-left transition-all active:scale-95"
                     style={{
-                      backgroundColor: option.selected ? 'rgba(244, 176, 68,0.15)' : 'var(--gf-bg-elevated)',
-                      color: option.selected ? 'var(--gf-green)' : 'var(--gf-text-primary)',
-                      border: option.selected ? '1px solid var(--gf-green)' : '1px solid var(--gf-border)',
+                      backgroundColor: 'var(--gf-bg-elevated)',
+                      color: option.selected ? 'var(--gf-gold-text)' : 'var(--gf-text-primary)',
+                      border: option.selected ? '1px solid var(--gf-gold)' : '1px solid var(--gf-border)',
                     }}
                   >
                     <div className="flex items-center justify-between">
@@ -92,8 +104,12 @@ export default function ActionSheet({ isOpen, onClose, title, children, options 
 export function SelectTrigger({ value, label, icon: Icon, onClick, disabled = false }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       disabled={disabled}
+      aria-haspopup="dialog"
+      // The visible text is the value alone; the name also says what it sets.
+      aria-label={value && label ? `${label}: ${value}` : undefined}
       className="w-full px-4 py-3 rounded-xl font-body text-sm outline-none text-left flex items-center justify-between"
       style={{
         backgroundColor: 'var(--gf-bg-elevated)',
@@ -103,7 +119,9 @@ export function SelectTrigger({ value, label, icon: Icon, onClick, disabled = fa
       }}
     >
       <span>{value || label}</span>
-      {Icon ? <Icon size={16} style={{ color: 'var(--gf-text-secondary)' }} /> : <ChevronDown size={16} style={{ color: 'var(--gf-text-secondary)' }} />}
+      {Icon
+        ? <Icon size={16} aria-hidden="true" style={{ color: 'var(--gf-text-secondary)' }} />
+        : <ChevronDown size={16} aria-hidden="true" style={{ color: 'var(--gf-text-secondary)' }} />}
     </button>
   );
 }

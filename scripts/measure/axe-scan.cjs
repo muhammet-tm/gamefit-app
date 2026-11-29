@@ -44,6 +44,11 @@ const { chromium } = req('playwright');
 const AXE_SRC = fs.readFileSync(AXE_PATH, 'utf-8');
 fs.mkdirSync(OUT, { recursive: true });
 
+// The screens added for the release candidate of 30 November 2026 run after
+// the chapter's 14 views, which are scanned first and exactly as before. Set
+// AXE_ONLY_CHAPTER_VIEWS=1 to scan only those 14 (and the fixture board).
+const EXTRA = process.env.AXE_ONLY_CHAPTER_VIEWS !== '1';
+
 const EMAIL = process.env.E2E_EMAIL || '';
 const PASSWORD = process.env.E2E_PASSWORD || '';
 const SIGNED_IN = Boolean(EMAIL && PASSWORD);
@@ -78,7 +83,10 @@ function writeSafe(file, obj) {
   fs.writeFileSync(file, text + '\n');
 }
 
-const READ_RPCS = new Set(['get_leaderboard', 'get_friends_leaderboard', 'get_friend_invites']);
+// get_workout_stats and get_monthly_stats are STABLE as well (migration
+// 20260706120003_functions.sql); only the screens added in (c) below call them.
+const READ_RPCS = new Set(['get_leaderboard', 'get_friends_leaderboard', 'get_friend_invites',
+  'get_workout_stats', 'get_monthly_stats']);
 const netlog = { allowed: {}, stubbed: [], blocked: [], http_errors: [] };
 function dubaiDay() {
   return new Date(Date.now() + 4 * 3600 * 1000).toISOString().slice(0, 10);
@@ -288,6 +296,15 @@ async function scan(page, screen, theme, opts = {}) {
   if (screen.startsWith('leaderboard')) s.rank_labels = await measureRankLabels(page);
   const file = path.join(OUT, `axe_${screen}_${theme}.json`);
   writeSafe(file, s);
+  // The same result, short: counts by rule, in <screen>_<theme>/summary.json.
+  fs.mkdirSync(path.join(OUT, `${screen}_${theme}`), { recursive: true });
+  writeSafe(path.join(OUT, `${screen}_${theme}`, 'summary.json'), {
+    screen, theme, scope: s.scope, note: s.note, url_path: s.url_path, axe_version: s.axe_version,
+    timestamp: s.timestamp, counts: s.counts,
+    violations_by_rule: s.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes })),
+    incomplete_by_rule: s.incomplete.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes })),
+    detail: `axe_${screen}_${theme}.json`,
+  });
   console.log(`${screen} ${theme}: ${s.counts.violations} rules violated (${s.counts.violation_nodes} nodes), ${s.counts.passes} passes, ${s.counts.incomplete} incomplete; contrast failures ${s.color_contrast.violations.length}; path ${s.url_path}`);
   return s;
 }
@@ -295,6 +312,285 @@ async function scan(page, screen, theme, opts = {}) {
 const SIGNED_OUT = [
   ['login', '/login'], ['register', '/register'], ['privacy', '/privacy'], ['terms', '/terms'], ['notfound', '/no-such-page'],
 ];
+// Signed-out screens the chapter's run did not reach (added 30 November 2026).
+const SIGNED_OUT_EXTRA = [['forgot_password', '/forgot-password'], ['delete_account', '/delete-account']];
+
+// ---------------------------------------------------------------------------
+// (c) Screens the chapter's 14 views did not reach (added 30 November 2026).
+// What such a screen needs that would write, call the coach or show another
+// player is answered inside the browser by a page route, which runs before
+// the context's guard above:
+//   - the profile READ is fetched for real and changed in memory only, to
+//     reach the free, Premium and admin variants of a screen;
+//   - coach-g is answered with fixed text: no model is called;
+//   - the meal-photo upload, its signed URL and the image are answered locally;
+//   - friends, invites and one logged meal are fictional fixture rows.
+// Everything else still meets the guard, so the scan writes nothing.
+const STUB_PNG = fs.readFileSync(path.join(WT, 'public', 'icons', 'icon-192.png'));
+const DISCLAIMER = (fs.readFileSync(path.join(WT, 'supabase', 'functions', '_shared', 'coach-guard.ts'), 'utf-8')
+  .match(/DISCLAIMER =\s*'([^']+)'/) || [])[1] || '';
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+const jsonReply = (body, status = 200) => ({ status, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
+const onSupa = (prefix) => (url) => url.hostname === SUPA_HOST && url.pathname.startsWith(prefix);
+
+const STUB_PLAN = [
+  '**Your day of meals** (about 2,100 kcal)',
+  '',
+  '- **Breakfast:** Greek yoghurt with oats and berries (450 kcal)',
+  '- **Lunch:** Grilled chicken, brown rice and salad (650 kcal)',
+  '- **Snack:** An apple and a handful of almonds (250 kcal)',
+  '- **Dinner:** Baked salmon, potatoes and green beans (750 kcal)',
+  '',
+  'Drink water through the day.',
+  '',
+  DISCLAIMER,
+].join('\n');
+const STUB_CHAT = 'Recovery is your lowest stat right now. Two easy sessions this week, such as a 30-minute walk and a mobility routine, would raise it without adding fatigue.\n\n' + DISCLAIMER;
+const STUB_MEAL = { meal_name: 'Grilled chicken, rice and salad', calories: 640, protein_g: 46, carbs_g: 72, fat_g: 17,
+  health_score: 7, notes: 'Portion sizes are estimated from one photo.' };
+const fixturePlayer = (n, xp) => ({ user_id: '00000000-0000-4000-8000-' + String(100 + n).padStart(12, '0'),
+  display_name: 'Fixture ' + n, total_xp: xp, current_level: 3, avatar_tier: 1,
+  avatar_config: { version: 3, class: 'warrior', body: 'male' }, equipped_kit: {} });
+
+async function patchProfile(page, patch) {
+  await page.route(onSupa('/rest/v1/profiles'), async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const res = await route.fetch();
+    let body;
+    try { body = await res.json(); } catch { return route.fulfill({ response: res }); }
+    const apply = (o) => (o && typeof o === 'object' ? { ...o, ...patch } : o);
+    return route.fulfill({ response: res, json: Array.isArray(body) ? body.map(apply) : apply(body) });
+  });
+}
+
+async function stubCoach(page, log) {
+  await page.route(onSupa('/functions/v1/coach-g'), async (route) => {
+    const r = route.request();
+    if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    let type = null;
+    try { type = r.postDataJSON().type; } catch { /* no body */ }
+    log.push(type);
+    if (type === 'nutrition') return route.fulfill(jsonReply({ reply: STUB_PLAN }));
+    if (type === 'meal_analysis') return route.fulfill(jsonReply({ analysis: STUB_MEAL, meta: { version: 1 } }));
+    if (type === 'chat') return route.fulfill(jsonReply({ reply: STUB_CHAT, tag: 'axe-scan-stub' }));
+    return route.abort('blockedbyclient');
+  });
+}
+
+async function stubMealPhoto(page, log) {
+  await page.route(onSupa('/storage/v1/object/'), async (route) => {
+    const r = route.request();
+    const p = new URL(r.url()).pathname;
+    if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    if (r.method() === 'POST' && p.startsWith('/storage/v1/object/sign/')) {
+      log.sign += 1;
+      return route.fulfill(jsonReply({ signedURL: '/object/sign/' + p.slice('/storage/v1/object/sign/'.length) + '?token=axe-scan-stub' }));
+    }
+    if (r.method() === 'POST' && p.startsWith('/storage/v1/object/meal-photos/')) {
+      log.upload += 1;
+      return route.fulfill(jsonReply({ Key: p.slice('/storage/v1/object/'.length), Id: '00000000-0000-4000-8000-00000000f00d' }));
+    }
+    if (r.method() === 'GET' && p.startsWith('/storage/v1/object/sign/')) {
+      log.image += 1;
+      return route.fulfill({ status: 200, contentType: 'image/png', headers: CORS, body: STUB_PNG });
+    }
+    return route.fallback();
+  });
+}
+
+async function stubFriends(page, log) {
+  const now = new Date().toISOString();
+  const incoming = [{ id: 'fixture-in-1', display_name: 'Fixture 31', created_at: now }];
+  const outgoing = [{ id: 'fixture-out-1', email: 'fixture-pending@example.test', created_at: now }];
+  await page.route(onSupa('/rest/v1/rpc/get_friends_leaderboard'), async (route) => {
+    // The real read (the player's own row), with two fictional friends added.
+    let me = null;
+    try { const real = await (await route.fetch()).json(); me = real && real.me ? real.me : null; } catch { me = null; }
+    const rows = [...(me ? [me] : []), fixturePlayer(21, 1800), fixturePlayer(22, 900)]
+      .sort((a, b) => b.total_xp - a.total_xp).map((row, i) => ({ ...row, rank: i + 1 }));
+    log.push('board');
+    return route.fulfill(jsonReply({ entries: rows, me: me ? rows.find((row) => row.user_id === me.user_id) : null, total_players: rows.length }));
+  });
+  await page.route(onSupa('/rest/v1/rpc/get_friend_invites'), (route) => route.fulfill(jsonReply({ incoming, outgoing })));
+  await page.route(onSupa('/rest/v1/rpc/invite_friend'), (route) => { log.push('invite'); return route.fulfill(jsonReply({ ok: true })); });
+}
+
+async function stubMealLog(page) {
+  const meal = { id: '00000000-0000-4000-8000-00000000e001', meal_name: 'Fixture meal: oats and berries', meal_type: 'Breakfast',
+    calories: 420, protein_g: 18, carbs_g: 64, fat_g: 9, image_url: null, health_score: 8,
+    logged_date: new Date(Date.now() + 4 * 3600 * 1000).toISOString().slice(0, 10), created_at: new Date().toISOString() };
+  await page.route(onSupa('/rest/v1/meal_logs'), (route) => (route.request().method() === 'GET'
+    ? route.fulfill(jsonReply([meal])) : route.fallback()));
+}
+
+async function extraScreens(browser, opts, theme, run) {
+  const stubbed = { coach: [], friends: [], photo: { upload: 0, sign: 0, image: 0 } };
+  run['stubbed_' + theme] = stubbed;
+  const attempt = async (label, fn) => {
+    try { await fn(); } catch (e) { run.problems.push(`${label} ${theme}: ${scrub(String((e && e.message) || e)).slice(0, 300)}`); }
+  };
+  const open = async (patch) => {
+    const ctx = await browser.newContext(opts);
+    await guard(ctx);
+    const page = await ctx.newPage();
+    watchResponses(page);
+    await patchProfile(page, patch);
+    await stubCoach(page, stubbed.coach);
+    await stubMealPhoto(page, stubbed.photo);
+    const go = async (p) => { await page.goto(BASE + p, { waitUntil: 'domcontentloaded' }); await settle(page); };
+    return { ctx, page, go };
+  };
+  const add = async (page, screen, note, scopeOpts = {}) => {
+    const s = await scan(page, screen, theme, { ...scopeOpts, note: 'added for the release candidate; ' + note });
+    run.screens.push(s.screen + '/' + theme);
+  };
+  const tab = (page, name) => page.getByRole('button', { name, exact: true }).click();
+
+  // 1. A free account with no AI requests used this month (changed in memory).
+  {
+    const { ctx, page, go } = await open({ account_type: 'regular', ai_requests_this_month: 0 });
+    await attempt('coach_chat', async () => {
+      await go('/coach');
+      await tab(page, 'Chat');
+      await settle(page, 1500);
+      await add(page, 'coach_chat', 'Coach screen, Chat tab, before any message; free account');
+      await page.getByRole('button', { name: 'Suggest a warm-up routine' }).click();
+      await page.getByText('Recovery is your lowest stat').waitFor({ timeout: 15000 });
+      await settle(page, 1500);
+      await add(page, 'coach_chat_reply', 'Chat tab after one quick prompt, answered by fixed local text (no model call); the rating buttons are not pressed');
+    });
+    await attempt('coach_nutrition', async () => {
+      await go('/coach');
+      await tab(page, 'Nutrition');
+      await settle(page, 1500);
+      await add(page, 'coach_nutrition', 'Coach screen, Nutrition tab, free account: macros locked, the one-day meal-plan card');
+      await page.getByRole('button', { name: /Add Meal Manually/ }).click();
+      await settle(page, 1200);
+      await add(page, 'coach_nutrition_add_meal', 'the Add Meal sheet on the Nutrition tab, nothing saved');
+      await page.getByRole('button', { name: /^Meal type/ }).click();
+      await page.getByRole('dialog', { name: 'Meal Type' }).waitFor({ timeout: 10000 });
+      await settle(page, 1000);
+      await add(page, 'coach_nutrition_meal_type', 'the Meal Type picker opened from the Add Meal sheet');
+      await page.getByRole('button', { name: 'Lunch', exact: true }).click();
+      // Picking a type must close only the picker, not the Add Meal sheet.
+      await page.getByRole('dialog', { name: 'Add Meal' }).waitFor({ timeout: 5000 });
+      await settle(page, 800);
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await settle(page, 800);
+      await page.getByRole('button', { name: /Snap a Photo/ }).click();
+      await settle(page, 1500);
+      await add(page, 'premium_modal', 'the Premium sheet, opened by the locked Snap a Photo button on the Nutrition tab');
+    });
+    await attempt('premium', async () => {
+      await go('/premium');
+      await add(page, 'premium', 'the Premium page, free account');
+    });
+    await attempt('avatar_coach', async () => {
+      await go('/avatar-coach');
+      await add(page, 'avatar_coach', 'Avatar Coach screen before any message (stats from the read-only get_workout_stats)');
+      await page.getByRole('button', { name: 'Which stat is weakest?' }).click();
+      await page.getByText('Recovery is your lowest stat').waitFor({ timeout: 15000 });
+      await settle(page, 1500);
+      await add(page, 'avatar_coach_chat', 'Avatar Coach after one quick prompt, answered by fixed local text (no model call)');
+    });
+    await attempt('friends', async () => {
+      await stubFriends(page, stubbed.friends);
+      await go('/leaderboard');
+      await page.getByRole('tab', { name: /Friends/ }).click();
+      await page.getByRole('region', { name: 'Invites for you' }).waitFor({ timeout: 15000 });
+      await settle(page, 1500);
+      await add(page, 'friends_invites', 'Friends tab with fictional rows: an invite for you, two friends, an invite you sent');
+      await page.getByRole('button', { name: 'Remove Fixture 21 from your friends' }).click();
+      await page.getByRole('textbox', { name: "Friend's email address" }).fill('not-an-email');
+      await page.getByRole('button', { name: 'Send invite' }).click();
+      await settle(page, 1000);
+      await add(page, 'friends_invite_error', 'an invalid address submitted (refused in the browser, nothing sent) and a removal waiting for confirmation');
+      await page.getByRole('button', { name: 'Keep Fixture 21 as a friend' }).click();
+      await page.getByRole('textbox', { name: "Friend's email address" }).fill('fixture-new@example.test');
+      await page.getByRole('button', { name: 'Send invite' }).click();
+      await page.getByText('If that email belongs to a GameFit account').waitFor({ timeout: 15000 });
+      await settle(page, 1000);
+      await add(page, 'friends_invite_sent', 'after an invite was sent, answered locally');
+    });
+    await attempt('monthly_summary', async () => {
+      await go('/monthly-summary');
+      await add(page, 'monthly_summary', 'Monthly Summary (the read-only get_monthly_stats)');
+    });
+    await attempt('marketplace', async () => {
+      await go('/marketplace');
+      await add(page, 'marketplace', 'Marketplace');
+    });
+    await attempt('onboarding', async () => {
+      await go('/onboarding');
+      const steps = [
+        ['onboarding_01_gender', () => page.getByRole('button', { name: 'MALE', exact: true }).click()],
+        ['onboarding_02_athlete', () => page.getByRole('radio').first().click()],
+        ['onboarding_03_age', null],
+        ['onboarding_04_weight', null],
+        ['onboarding_05_height', null],
+        ['onboarding_06_goal', () => page.getByRole('button', { name: /General fitness/ }).click()],
+        ['onboarding_07_experience', () => page.getByRole('button', { name: /never worked out/ }).click()],
+        ['onboarding_08_weekly', () => page.getByRole('button', { name: /^3 days/ }).click()],
+        ['onboarding_09_meet', null],
+        ['onboarding_10_health', null],
+      ];
+      for (let i = 0; i < steps.length; i += 1) {
+        const [name, pick] = steps[i];
+        if (pick) await pick();
+        await settle(page, 1200);
+        await add(page, name, `onboarding step ${i + 1} of 10, its choice made; stepped through with NEXT, nothing saved (the last step's buttons are not pressed)`);
+        if (i < steps.length - 1) await page.getByRole('button', { name: /^NEXT/ }).click();
+      }
+    });
+    await ctx.close();
+  }
+
+  // 2. A Premium account (account_type changed in memory), with one fixture meal logged.
+  {
+    const { ctx, page, go } = await open({ account_type: 'premium', ai_requests_this_month: 0 });
+    await stubMealLog(page);
+    await attempt('coach_nutrition_premium', async () => {
+      await go('/coach');
+      await tab(page, 'Nutrition');
+      await settle(page, 1500);
+      await add(page, 'coach_nutrition_premium', 'Nutrition tab, Premium: macros, Snap a Photo, one fictional meal in Today\'s Log');
+      await page.getByRole('button', { name: /Create meal plan/ }).click();
+      await page.locator('[data-testid="meal-plan"]').waitFor({ timeout: 15000 });
+      await settle(page, 1200);
+      await add(page, 'meal_plan', 'the one-day meal plan, answered by fixed local text (no model call)');
+      await page.locator('[data-testid="meal-photo-input"]').setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: STUB_PNG });
+      await page.locator('[aria-labelledby="meal-estimate-heading"]').waitFor({ timeout: 20000 });
+      await settle(page, 1500);
+      await add(page, 'meal_estimate_sheet', 'the editable meal estimate; upload, analysis and signed URL answered locally (no model call, nothing stored)');
+    });
+    await attempt('premium_member', async () => {
+      await go('/premium');
+      await add(page, 'premium_member', 'the Premium page for a Premium account');
+    });
+    await ctx.close();
+  }
+
+  // 3. The admin console (role changed in memory; the page reads no data).
+  {
+    const { ctx, page, go } = await open({ role: 'admin' });
+    await attempt('admin', async () => {
+      await go('/admin');
+      if (!new URL(page.url()).pathname.startsWith('/admin')) throw new Error('admin page not reached: ' + new URL(page.url()).pathname);
+      await add(page, 'admin_analytics', 'Admin, Analytics tab (sample data)');
+      for (const [label, id] of [['Users', 'users'], ['Rewards', 'rewards'], ['AI Usage', 'ai'], ['Leaderboard', 'leaderboard']]) {
+        await tab(page, label);
+        await settle(page, 1000);
+        await add(page, 'admin_' + id, `Admin, ${label} tab (sample data)`);
+        if (id === 'rewards') {
+          await page.getByRole('button', { name: /Add Reward/ }).click();
+          await settle(page, 800);
+          await add(page, 'admin_rewards_form', 'Admin, Rewards tab with the New Reward form open, nothing saved');
+        }
+      }
+    });
+    await ctx.close();
+  }
+}
 
 (async () => {
   const run = { started_at: new Date().toISOString(), base_url: BASE, viewport: '390x844', device_scale_factor: 3,
@@ -320,6 +616,16 @@ const SIGNED_OUT = [
         }
         await settle(page);
         run.screens.push((await scan(page, name, theme)).screen + '/' + theme);
+      }
+      if (EXTRA) {
+        for (const [name, p] of SIGNED_OUT_EXTRA) {
+          await page.goto(BASE + p, { waitUntil: 'domcontentloaded' });
+          if (name === 'forgot_password') {
+            await page.waitForSelector('[data-token-ready="true"]', { timeout: 25000 }).catch(() => run.problems.push(name + ' ' + theme + ': captcha token not ready'));
+          }
+          await settle(page);
+          run.screens.push((await scan(page, name, theme, { note: 'added for the release candidate' })).screen + '/' + theme);
+        }
       }
       await ctx.close();
     }
@@ -418,6 +724,10 @@ const SIGNED_OUT = [
       run['fixture_board_answers_' + theme] = fixtureHits;
       await page.unroute(/\/rest\/v1\/rpc\/get_leaderboard/);
       await ctx.close();
+    }
+
+    if (EXTRA) {
+      for (const theme of ['light', 'dark']) await extraScreens(browser, ctxOpts(theme, state), theme, run);
     }
   } catch (e) {
     run.problems.push('stopped: ' + scrub(String(e && e.message || e)).slice(0, 400));
