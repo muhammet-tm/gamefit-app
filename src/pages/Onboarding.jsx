@@ -104,8 +104,11 @@ function ScrollPicker({ value, onChange, min, max, unit, label, step = 1 }) {
         aria-valuetext={unit ? `${value} ${unit}` : String(value)}
         className="overflow-y-scroll no-scrollbar relative z-0 rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B044]"
         style={{ height: ITEM_H * 3, width: '100%', scrollSnapType: 'y mandatory' }}>
-        {/* top padding */}
-        <div style={{ height: ITEM_H }} />
+        {/* Top padding. It is a snap point too: without one, scrollTop 0 (the
+            lowest value in the middle row) was not a valid resting place, so
+            mandatory snapping moved it on to the next value and the minimum
+            (16 yrs, 30 kg, 120 cm) could not be chosen. */}
+        <div style={{ height: ITEM_H, scrollSnapAlign: 'start' }} />
         {items.map(v => {
           const isSelected = v === value;
           return (

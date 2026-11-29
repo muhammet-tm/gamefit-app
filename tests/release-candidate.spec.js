@@ -86,9 +86,13 @@ test.describe('release candidate, signed in against a stubbed backend', () => {
     await expect(age).toHaveAttribute('aria-valuetext', '23 yrs');
     await page.keyboard.press('PageDown');
     await expect(age).toHaveAttribute('aria-valuenow', '33');
+    // The minimum must stay put once scrolling has settled: before the top
+    // padding was a snap point, mandatory snapping moved 16 on to 17.
     await page.keyboard.press('Home');
+    await page.waitForTimeout(1000);
     await expect(age).toHaveAttribute('aria-valuenow', '16');
     await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(500);
     await expect(age).toHaveAttribute('aria-valuenow', '16');
     await page.getByRole('button', { name: 'Previous step' }).click();
     await expect(page.getByRole('heading', { level: 2, name: 'Choose your athlete' })).toBeVisible();
