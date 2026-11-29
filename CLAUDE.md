@@ -1904,7 +1904,9 @@ Things to keep:
    `#A1A1AA` for "Continue without connecting". Its h1 is visually hidden;
    the step titles are h2. The age, weight and height pickers are spin
    buttons (`role="spinbutton"`, arrows, Page, Home, End); before, a keyboard
-   could not reach them at all.
+   could not reach them at all. The padding above the first value is a snap
+   point: without it, mandatory snapping moved the minimum (16 yrs, 30 kg,
+   120 cm) on to the next value, so it could never be chosen.
 4. **Dialog titles are h2** (Add Meal, the meal estimate, the Premium sheet),
    with `role="dialog"` and `aria-modal`. Section titles under a screen's
    header are h2 (meal-plan card, Today's Log, Monthly Summary, Premium).
