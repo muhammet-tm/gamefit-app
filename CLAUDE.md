@@ -1553,6 +1553,50 @@ invited again, within the daily limit), no notification or email when an
 invite arrives, and no index on `lower(auth.users.email)`, so each invite is
 one scan of the users table. None of it has run against the hosted project.
 
+## Phase 19: accessibility fixes, stale streak, nav highlight (branch `fix/a11y-and-streak`, 2026-11-29; not merged)
+
+Fixes everything axe-core 4.14.1 reported on the release `520dea2` (14 views,
+both themes, 390x844; method and raw output in the chapter folder's
+`_build/chapter_inputs/raw/axe_520dea2/` and `axe_after_fix/`). No rule was
+disabled and nothing was hidden. Frontend only, no migration.
+
+Things to keep:
+
+1. **Tier colours are fills; tier names use `text`.** `TIER_CONFIG[t].text`
+   (and `getRank().text`) is `var(--gf-tier-N-text)`, defined per theme in
+   `src/index.css`. The fills as text were 1.77 to 3.41:1 on the light
+   theme's white. `npm run check:avatar` reads those variables and the grounds
+   from `index.css` and fails under 4.5:1 on page, surface, elevated, a tier
+   chip and a tier-tinted card. Exception: a screen that paints a literal
+   charcoal ground in both themes (workout complete) uses `color`.
+2. **`--gf-error` / `--gf-success` / `--gf-on-error`**, not the dark theme's
+   literals `#E5614A` / `#5FBF7C`, for text on themed grounds. Some literals
+   remain in screens the scan did not reach (Nutrition tab, Premium modal,
+   Avatar Coach, Admin).
+3. **One `<main>` per screen, `BottomNav` outside it** (a fixed element inside
+   the transformed `ScreenTransition` is positioned against it). One `h1` per
+   screen; Home's is the greeting.
+4. **`XPRing`'s progressbar role is on the SVG**, not the wrapper: the wrapper
+   holds the tappable avatar, and a progressbar may not contain a button.
+5. **Do not fade text to show "locked".** The Coach Premium plans and the
+   Avatar rank path were drawn at 60% and 45% opacity (2.2 to 3.2:1); they now
+   use a dashed edge and a lock, and only the emblem fades.
+6. **The streak shown is `liveStreak()`** (`src/lib/activityDay.js`).
+   `profiles.current_streak` is only rewritten by the next `log_workout()`, so
+   a streak that lapsed months ago still read "1 day" and the coach said it
+   "ends at midnight". The display applies the server's own rule on the Dubai
+   calendar from `last_workout_day`: alive while the last workout was today or
+   yesterday in Dubai, else 0. Re-checked when the app returns to the
+   foreground. No database change was needed.
+7. **The active tab follows the URL** (`src/lib/tabRoutes.js`, read in
+   `TabStackNavigation.jsx`). Non-tab routes (leaderboard, Premium) keep the
+   tab you came from; opened directly, Home. The active button carries
+   `aria-current="page"`.
+
+The measurement scripts select the progress card by an `h3` reading
+"Last 14 Days" and the Avatar Shop control as a button named "Shop", so those
+stay as they are. The scan depends on them.
+
 ## Known limitations (disclosed, not hidden)
 
 - **The adaptive coach loop is deployed but not checked live.** Step 4 of
