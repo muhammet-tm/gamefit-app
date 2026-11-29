@@ -29,6 +29,9 @@ export default function BottomNav() {
           return (
             <button
               key={path}
+              type="button"
+              // The active tab is announced, not only coloured.
+              aria-current={isActive ? 'page' : undefined}
               onClick={() => {
                 switchTab(tab);
                 const tabLocation = getTabLocation(tab);
@@ -41,6 +44,7 @@ export default function BottomNav() {
                   about 1.9:1; --gf-ember-text clears AA on both themes. */}
               <Icon
                 size={22}
+                aria-hidden="true"
                 style={{ color: isActive ? 'var(--gf-ember-text)' : 'var(--gf-text-secondary)' }}
                 strokeWidth={isActive ? 2.5 : 1.8}
               />

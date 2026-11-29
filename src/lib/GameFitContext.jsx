@@ -4,7 +4,7 @@ import { supabase, getMe, updateProfile, callRpc } from '@/api/supabase';
 import { normalizeAvatarConfig, isLegacyConfig } from '@/components/avatar/migrate';
 import { normalizeKit } from '@/components/avatar/kitbag';
 import { track, identify, resetAnalytics } from '@/lib/analytics';
-import { dubaiMonth } from '@/lib/activityDay';
+import { dubaiMonth, liveStreak } from '@/lib/activityDay';
 
 const GameFitContext = createContext(null);
 
@@ -26,6 +26,7 @@ const FRESH_USER = {
   best_streak: 0,
   weekly_workout_count: 0,
   last_workout_date: null,
+  last_workout_day: null,   // profiles.last_workout_day, the Dubai date
   avatar_tier: 1,
   fitness_goal: 'General Fitness',
   fitness_level: 'Beginner',
@@ -126,7 +127,11 @@ export function GameFitProvider({ children }) {
           current_level: me.current_level ?? 1,
           avatar_tier: getAvatarTier(me.current_level ?? 1),
           coins: (me.total_coins_earned ?? 0) - (me.total_coins_spent ?? 0),
-          current_streak: me.current_streak ?? 0,
+          // The stored count is only rewritten by the next workout, so a
+          // streak that ended weeks ago still reads as live. liveStreak()
+          // applies the server's own rule (Dubai days) at read time.
+          current_streak: liveStreak(me.current_streak, me.last_workout_day),
+          last_workout_day: me.last_workout_day ?? null,
           best_streak: me.best_streak ?? 0,
           badges: me.badges || [],
           owned_accessories: me.owned_accessories || [],
@@ -170,6 +175,22 @@ export function GameFitProvider({ children }) {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
 
+  // A phone app is often left open overnight and resumed the next day, so the
+  // streak is checked again whenever the app comes back to the foreground.
+  // liveStreak() only ever lowers a lapsed streak to 0, so repeating it is
+  // harmless; a new workout still sets the count from the server.
+  React.useEffect(() => {
+    const recheck = () => {
+      if (document.visibilityState !== 'visible') return;
+      setUser(u => {
+        const live = liveStreak(u.current_streak, u.last_workout_day);
+        return live === u.current_streak ? u : { ...u, current_streak: live };
+      });
+    };
+    document.addEventListener('visibilitychange', recheck);
+    return () => document.removeEventListener('visibilitychange', recheck);
+  }, []);
+
   // Log a workout. The UI updates instantly with a local preview; the server
   // computes the real XP/coins/streak/badges and its answer overwrites the
   // preview (so nobody can cheat, and every device agrees).
@@ -212,6 +233,7 @@ export function GameFitProvider({ children }) {
         avatar_tier: res.user.avatar_tier,
         coins: res.user.coins,
         current_streak: res.user.current_streak,
+        last_workout_day: res.user.last_workout_day ?? prev.last_workout_day,
         best_streak: res.user.best_streak,
         badges: res.new_badges?.length
           ? [...new Set([...(prev.badges || []), ...res.new_badges])]
