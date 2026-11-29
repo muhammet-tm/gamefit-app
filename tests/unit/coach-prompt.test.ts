@@ -10,8 +10,9 @@
 //
 // fixtures/coach-g-hardened.json is the same recording for the hardened
 // pipeline, over the same 60 scenarios plus the ones the hardening added. It
-// was last re-recorded for the audit round of 29 November 2026 (difference 8
-// below says what that round changed).
+// was re-recorded for the audit round of 29 November 2026 (difference 8
+// below says what that round changed) and again for the release candidate of
+// 30 November 2026, whose only change is the free-cap sentence (difference 0).
 //
 // The tests below do three things:
 //   1. prove each fixture is the recording of its commit (re-recorded from git
@@ -131,9 +132,23 @@ const answered = reachedModel.filter((p) => p.before.status === 200);
 test('difference 0: what did not change at all', () => {
   // Every request the handler refused before calling the model is refused in
   // exactly the same way: same status, same body, same database calls, same logs.
+  // One exception, in wording only: the free-cap refusal promised Premium
+  // "unlimited access", and Premium is capped at 100 requests a day, so the
+  // sentence now says that (release candidate of 30 November 2026). Its
+  // status, error code, database calls and logs are unchanged.
   const refused = pairs.filter((p) => p.before.anthropic.length === 0);
   assert.equal(refused.length, 13);
-  for (const p of refused) assert.deepEqual(p.after, p.before, p.name);
+  for (const p of refused) {
+    if (p.name === 'free allowance used up') {
+      assert.match(p.before.response.message, /unlimited access/);
+      assert.equal(p.after.response.message,
+        "You've used your free coaching for this month. Premium raises the limit to 100 coaching requests a day.");
+      assert.deepEqual({ ...p.after, response: { ...p.after.response, message: null } },
+        { ...p.before, response: { ...p.before.response, message: null } }, p.name);
+    } else {
+      assert.deepEqual(p.after, p.before, p.name);
+    }
+  }
 
   // For all 60: the same HTTP status, the same log lines, the same number of
   // model calls, and the same database calls in the same order, with one

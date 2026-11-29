@@ -1,5 +1,5 @@
 {
- "baseline_commit": "84fd6976c1295c53465435f9b6497c47e0d73297",
+ "baseline_commit": "9688c62de085cc40e7a65e7f296a348e5eee0e43",
  "now": "2026-11-20T10:00:00.000Z",
  "scenarios": [
   {
@@ -5772,7 +5772,7 @@
    "status": 429,
    "response": {
     "error": "Free tier limit reached",
-    "message": "You've used your free coaching for this month — upgrade to Premium for unlimited access.",
+    "message": "You've used your free coaching for this month. Premium raises the limit to 100 coaching requests a day.",
     "premium_required": true
    },
    "anthropic": [],
