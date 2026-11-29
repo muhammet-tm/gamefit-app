@@ -60,7 +60,7 @@ export default function StravaCallback() {
   }, []);
 
   return (
-    <div className="min-h-screen flex flex-col pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+    <main className="min-h-screen flex flex-col pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       <ScreenTransition direction="forward">
         <ScreenHeader 
           title="Connecting Strava"
@@ -80,6 +80,6 @@ export default function StravaCallback() {
             style={{ borderColor: 'var(--gf-border)', borderTopColor: 'var(--gf-green)' }} />
         </div>
       </ScreenTransition>
-    </div>
+    </main>
   );
 }

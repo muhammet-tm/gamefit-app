@@ -107,7 +107,7 @@ export default function Login() {
   const inputStyle = { backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: '1px solid var(--gf-border)' };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-5 py-10"
+    <main className="min-h-screen flex flex-col items-center justify-center px-5 py-10"
       style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       <motion.div
         className="w-full max-w-sm"
@@ -161,7 +161,7 @@ export default function Login() {
 
         {error && (
           <div role="alert" className="mb-3 px-4 py-3 rounded-xl text-sm font-body"
-            style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: '#E5614A', border: '1px solid rgba(239,68,68,0.3)' }}>
+            style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: 'var(--gf-error)', border: '1px solid rgba(239,68,68,0.3)' }}>
             {error}
           </div>
         )}
@@ -281,6 +281,6 @@ export default function Login() {
           Continue with Google
         </button>
       </motion.div>
-    </div>
+    </main>
   );
 }

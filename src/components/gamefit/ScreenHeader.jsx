@@ -33,9 +33,9 @@ export default function ScreenHeader({
           paddingTop: 'calc(1rem + env(safe-area-inset-top))'
         }}>
         {showBackButton && !isRootPage && (
-          <button onClick={handleBack} className="p-1.5 rounded-lg transition-all active:scale-90"
+          <button onClick={handleBack} type="button" aria-label="Go back" className="p-1.5 rounded-lg transition-all active:scale-90"
             style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
-            <ChevronLeft size={20} style={{ color: 'var(--gf-text-primary)' }} />
+            <ChevronLeft size={20} style={{ color: 'var(--gf-text-primary)' }} aria-hidden="true" />
           </button>
         )}
         <div className="flex-1">
@@ -59,9 +59,9 @@ export default function ScreenHeader({
       <div className="flex items-start justify-between mb-2">
         <div className="flex items-center gap-3 flex-1">
           {showBackButton && !isRootPage && (
-            <button onClick={handleBack} className="p-1.5 rounded-lg transition-all active:scale-90 flex-shrink-0"
+            <button onClick={handleBack} type="button" aria-label="Go back" className="p-1.5 rounded-lg transition-all active:scale-90 flex-shrink-0"
               style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
-              <ChevronLeft size={20} style={{ color: 'var(--gf-text-primary)' }} />
+              <ChevronLeft size={20} style={{ color: 'var(--gf-text-primary)' }} aria-hidden="true" />
             </button>
           )}
           <div className="flex-1 min-w-0">

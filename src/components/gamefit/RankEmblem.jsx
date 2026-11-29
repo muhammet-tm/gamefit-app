@@ -31,7 +31,7 @@ export default function RankEmblem({ level = 1, size = 40, showLabel = false, cl
       </svg>
       {showLabel && (
         <span className="font-heading font-black uppercase"
-          style={{ color: rank.color, fontSize: Math.max(10, size * 0.26), letterSpacing: '0.06em' }}>
+          style={{ color: rank.text, fontSize: Math.max(10, size * 0.26), letterSpacing: '0.06em' }}>
           {rank.display}
         </span>
       )}

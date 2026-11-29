@@ -168,7 +168,7 @@ export default function Register() {
         />
         <p className="text-center text-sm text-muted-foreground mt-4">
           Didn't receive the code?{" "}
-          <button onClick={handleResend} className="text-primary font-medium hover:underline">
+          <button onClick={handleResend} className="font-medium hover:underline" style={{ color: 'var(--gf-ember-text)' }}>
             Resend
           </button>
         </p>
@@ -184,7 +184,7 @@ export default function Register() {
       footer={
         <>
           Already have an account?{" "}
-          <Link to="/login" className="text-primary font-medium hover:underline">
+          <Link to="/login" className="font-medium hover:underline" style={{ color: 'var(--gf-ember-text)' }}>
             Log in
           </Link>
         </>

@@ -453,7 +453,7 @@ export default function Onboarding() {
   const isLast = step === TOTAL_STEPS - 1;
 
   return (
-    <div className="min-h-screen flex flex-col px-5 pb-8 pt-12" style={{ backgroundColor: '#141416' }}>
+    <main className="min-h-screen flex flex-col px-5 pb-8 pt-12" style={{ backgroundColor: '#141416' }}>
       {/* Header */}
       <div className="flex items-center gap-3 mb-4">
         {step > 0 ? (
@@ -497,6 +497,6 @@ export default function Onboarding() {
           </button>
         )}
       </div>
-    </div>
+    </main>
   );
 }

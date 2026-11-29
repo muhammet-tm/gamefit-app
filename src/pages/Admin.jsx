@@ -57,7 +57,7 @@ export default function Admin() {
   };
 
   return (
-    <div className="min-h-screen pb-8" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+    <main className="min-h-screen pb-8" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       <ScreenTransition direction="forward">
       <ScreenHeader 
         title="Admin Panel"
@@ -265,6 +265,6 @@ export default function Admin() {
           { label: 'Avatar Item', selected: newReward.reward_type === 'AvatarItem', onSelect: () => setNewReward(r => ({ ...r, reward_type: 'AvatarItem' })) },
         ]}
       />
-    </div>
+    </main>
   );
 }

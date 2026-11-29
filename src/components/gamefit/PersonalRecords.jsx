@@ -112,9 +112,9 @@ export default function PersonalRecords({ onBadges }) {
   return (
     <div className="rounded-2xl overflow-hidden" style={{ border: '1px solid var(--gf-border)', backgroundColor: 'var(--gf-bg-surface)' }}>
       <div className="px-4 py-3 flex items-center justify-between" style={{ borderBottom: '1px solid var(--gf-border)' }}>
-        <h3 className="font-heading font-black text-lg flex items-center gap-2" style={{ color: 'var(--gf-text-primary)' }}>
-          <Trophy size={18} color="var(--gf-amber, #F59E0B)" /> Personal Records
-        </h3>
+        <h2 className="font-heading font-black text-lg flex items-center gap-2" style={{ color: 'var(--gf-text-primary)' }}>
+          <Trophy size={18} color="var(--gf-amber, #F59E0B)" aria-hidden="true" /> Personal Records
+        </h2>
         <button onClick={() => { setShowForm(v => !v); setFormError(''); }}
           className="px-3 py-1.5 rounded-xl font-body text-xs font-semibold flex items-center gap-1 transition-all active:scale-95"
           style={{ backgroundColor: 'var(--gf-green)', color: '#141416' }}>
@@ -142,7 +142,7 @@ export default function PersonalRecords({ onBadges }) {
               onChange={e => setForm(f => ({ ...f, reps: e.target.value }))}
               className="w-24 px-4 py-3 rounded-xl font-body text-sm outline-none" style={inputStyle} />
           </div>
-          {formError && <p className="font-body text-xs" style={{ color: '#E5614A' }}>{formError}</p>}
+          {formError && <p className="font-body text-xs" style={{ color: 'var(--gf-error)' }}>{formError}</p>}
           <button onClick={submit} disabled={saving}
             className="gf-cta w-full py-3 rounded-xl font-heading font-black text-base transition-all active:scale-95"
             style={{ opacity: saving ? 0.6 : 1 }}>
@@ -181,10 +181,14 @@ export default function PersonalRecords({ onBadges }) {
           <table className="w-full text-xs" style={{ borderCollapse: 'collapse' }}>
             <thead>
               <tr>
-                {['Exercise', 'Best', 'Date', ''].map(h => (
+                {['Exercise', 'Best', 'Date'].map(h => (
                   <th key={h} className="text-left font-body font-semibold uppercase tracking-wide pb-2 pr-2 text-[10px] whitespace-nowrap"
                     style={{ color: 'var(--gf-text-secondary)' }}>{h}</th>
                 ))}
+                {/* The delete column had an empty header, so a screen reader
+                    announced its cells under no name. Each button is already
+                    named for its row; the header names the column. */}
+                <th className="pb-2"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>

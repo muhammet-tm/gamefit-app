@@ -17,7 +17,7 @@ export default function Splash() {
   }, [isAuthenticated, navigate]);
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center"
+    <main className="min-h-screen flex flex-col items-center justify-center"
       style={{ backgroundColor: '#141416' }}>
       <motion.div
         className="flex flex-col items-center"
@@ -85,6 +85,6 @@ export default function Splash() {
           </div>
         </motion.div>
       </motion.div>
-    </div>
+    </main>
   );
 }

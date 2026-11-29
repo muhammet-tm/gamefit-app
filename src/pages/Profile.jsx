@@ -112,7 +112,8 @@ export default function Profile() {
   ];
 
   return (
-    <div className="min-h-screen pb-48" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+    <>
+    <main className="min-h-screen pb-48" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       <ScreenTransition direction="forward">
       <ScreenHeader 
         title={`${user.first_name} ${user.last_name}`}
@@ -141,7 +142,10 @@ export default function Profile() {
               {theme === 'dark' ? 'Dark Mode' : 'Light Mode'}
             </span>
           </div>
-          <button onClick={toggleTheme}
+          {/* A switch, named and with its state, so a screen reader hears
+              "Dark mode, switch, on" instead of an unnamed button. */}
+          <button onClick={toggleTheme} type="button" role="switch"
+            aria-checked={theme === 'dark'} aria-label="Dark mode"
             className="relative w-12 h-6 rounded-full transition-all"
             style={{ backgroundColor: theme === 'dark' ? 'var(--gf-purple)' : 'var(--gf-green)' }}>
             <motion.div className="absolute top-1 w-4 h-4 rounded-full bg-white"
@@ -152,7 +156,7 @@ export default function Profile() {
         {/* Profile fields */}
         <div className="rounded-2xl overflow-hidden" style={{ border: '1px solid var(--gf-border)', backgroundColor: 'var(--gf-bg-surface)' }}>
           <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid var(--gf-border)' }}>
-            <h3 className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>Profile</h3>
+            <h2 className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>Profile</h2>
             <button onClick={() => editing ? handleSave() : setEditing(true)}
               className="px-4 py-1.5 rounded-xl font-body text-sm font-medium transition-all"
               style={{ backgroundColor: editing ? 'var(--gf-green)' : 'var(--gf-bg-elevated)', color: editing ? '#141416' : 'var(--gf-text-secondary)' }}>
@@ -162,17 +166,21 @@ export default function Profile() {
           <div className="p-4 space-y-3">
             {formError && editing && (
               <div className="px-4 py-3 rounded-xl text-sm font-body"
-                style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: '#E5614A', border: '1px solid rgba(239,68,68,0.3)' }}>
+                style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: 'var(--gf-error)', border: '1px solid rgba(239,68,68,0.3)' }}>
                 {formError}
               </div>
             )}
+            {/* Each caption is a real <label> tied to its input, so the field
+                has a name. They were paragraphs, which axe reported as five
+                unlabeled form fields. */}
             <div className="flex gap-3">
               {['first_name', 'last_name'].map(k => (
                 <div key={k} className="flex-1">
-                  <p className="font-body text-xs mb-1" style={{ color: 'var(--gf-text-secondary)' }}>
+                  <label htmlFor={`profile-${k}`} className="block font-body text-xs mb-1" style={{ color: 'var(--gf-text-secondary)' }}>
                     {k === 'first_name' ? 'First Name' : 'Last Name'}
-                  </p>
-                  <input className={inputCls} style={{ ...inputStyle, opacity: editing ? 1 : 0.7 }}
+                  </label>
+                  <input id={`profile-${k}`} className={inputCls} style={{ ...inputStyle, opacity: editing ? 1 : 0.7 }}
+                    autoComplete={k === 'first_name' ? 'given-name' : 'family-name'}
                     disabled={!editing} value={form[k]} onChange={e => setForm(f => ({ ...f, [k]: e.target.value }))} />
                 </div>
               ))}
@@ -191,8 +199,8 @@ export default function Profile() {
             <div className="grid grid-cols-3 gap-3">
               {[['age', 'Age'], ['height_cm', 'Height (cm)'], ['weight_kg', 'Weight (kg)']].map(([k, label]) => (
                 <div key={k}>
-                  <p className="font-body text-xs mb-1" style={{ color: 'var(--gf-text-secondary)' }}>{label}</p>
-                  <input type="number" className={inputCls} style={{ ...inputStyle, opacity: editing ? 1 : 0.7 }}
+                  <label htmlFor={`profile-${k}`} className="block font-body text-xs mb-1" style={{ color: 'var(--gf-text-secondary)' }}>{label}</label>
+                  <input id={`profile-${k}`} type="number" className={inputCls} style={{ ...inputStyle, opacity: editing ? 1 : 0.7 }}
                     disabled={!editing} value={form[k]}
                     onChange={e => setForm(f => ({ ...f, [k]: e.target.value }))} />
                 </div>
@@ -210,7 +218,7 @@ export default function Profile() {
         {/* Stats */}
         <div className="rounded-2xl overflow-hidden" style={{ border: '1px solid var(--gf-border)', backgroundColor: 'var(--gf-bg-surface)' }}>
           <div className="px-4 py-3" style={{ borderBottom: '1px solid var(--gf-border)' }}>
-            <h3 className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>My Stats</h3>
+            <h2 className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>My Stats</h2>
           </div>
           <div className="grid grid-cols-2">
             {stats.map((s, i) => (
@@ -232,7 +240,7 @@ export default function Profile() {
         {/* Account */}
         <div className="rounded-2xl overflow-hidden" style={{ border: '1px solid var(--gf-border)', backgroundColor: 'var(--gf-bg-surface)' }}>
           <div className="px-4 py-3" style={{ borderBottom: '1px solid var(--gf-border)' }}>
-            <h3 className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>Account</h3>
+            <h2 className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>Account</h2>
           </div>
 
           {!isPremium ? (
@@ -250,7 +258,9 @@ export default function Profile() {
               style={{ borderBottom: '1px solid var(--gf-border)' }}>
               <div className="flex items-center gap-3">
                 <Check size={18} strokeWidth={2.4} aria-hidden="true" />
-                <span className="font-body font-semibold text-sm" style={{ color: '#5FBF7C' }}>Premium Active</span>
+                {/* --gf-success, not the dark theme's literal #5FBF7C, which
+                    was 2.27:1 on the light theme's white. */}
+                <span className="font-body font-semibold text-sm" style={{ color: 'var(--gf-success)' }}>Premium Active</span>
               </div>
               <span className="text-sm font-body" style={{ color: 'var(--gf-gold-text)' }}>Manage →</span>
             </div>
@@ -285,16 +295,18 @@ export default function Profile() {
             <ChevronRight size={16} color="var(--gf-text-secondary)" />
           </button>
 
+          {/* --gf-error per theme. The dark theme's literal #E5614A was
+              3.41:1 on the light theme's white. */}
           <button onClick={() => setShowLogout(true)}
             className="w-full px-4 py-3.5 flex items-center gap-3"
             style={{ borderBottom: '1px solid var(--gf-border)' }}>
-            <LogOut size={16} color="#E5614A" />
-            <span className="font-body font-medium text-sm" style={{ color: '#E5614A' }}>Sign Out</span>
+            <LogOut size={16} color="var(--gf-error)" aria-hidden="true" />
+            <span className="font-body font-medium text-sm" style={{ color: 'var(--gf-error)' }}>Sign Out</span>
           </button>
 
           <button onClick={() => setShowDelete(true)} className="w-full px-4 py-3.5 flex items-center gap-3">
-            <Trash2 size={16} color="#E5614A" />
-            <span className="font-body text-sm" style={{ color: '#E5614A' }}>Delete Account</span>
+            <Trash2 size={16} color="var(--gf-error)" aria-hidden="true" />
+            <span className="font-body text-sm" style={{ color: 'var(--gf-error)' }}>Delete Account</span>
           </button>
         </div>
       </div>
@@ -308,13 +320,15 @@ export default function Profile() {
               backgroundColor: 'var(--gf-bg-surface)',
               paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom))'
             }}>
-            <h3 className="font-heading font-black text-xl mb-2" style={{ color: 'var(--gf-text-primary)' }}>Sign Out?</h3>
+            <h2 className="font-heading font-black text-xl mb-2" style={{ color: 'var(--gf-text-primary)' }}>Sign Out?</h2>
             <p className="font-body text-sm mb-5" style={{ color: 'var(--gf-text-secondary)' }}>You'll need to sign in again to continue.</p>
             <div className="flex gap-3">
               <button onClick={() => setShowLogout(false)} className="flex-1 py-3.5 rounded-xl font-heading font-black text-base"
                 style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-secondary)' }}>Cancel</button>
+              {/* White on the literal #E5614A was 3.42:1. --gf-on-error pairs
+                  with --gf-error per theme (6.3 light, 5.4 dark). */}
               <button onClick={handleLogout} className="flex-1 py-3.5 rounded-xl font-heading font-black text-base"
-                style={{ backgroundColor: '#E5614A', color: '#FFF' }}>Sign Out</button>
+                style={{ backgroundColor: 'var(--gf-error)', color: 'var(--gf-on-error)' }}>Sign Out</button>
             </div>
           </div>
         </div>
@@ -329,14 +343,14 @@ export default function Profile() {
               backgroundColor: 'var(--gf-bg-surface)',
               paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom))'
             }}>
-            <h3 className="font-heading font-black text-xl mb-2" style={{ color: '#E5614A' }}>Delete Account?</h3>
+            <h2 className="font-heading font-black text-xl mb-2" style={{ color: 'var(--gf-error)' }}>Delete Account?</h2>
             <p className="font-body text-sm mb-3" style={{ color: 'var(--gf-text-secondary)' }}>
               This permanently erases your account: profile, workouts, XP, coins, badges and
               purchased items. Any active Premium subscription is cancelled. This cannot be undone.
             </p>
             {deleteError && (
               <div className="mb-3 px-4 py-3 rounded-xl text-sm font-body"
-                style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: '#E5614A', border: '1px solid rgba(239,68,68,0.3)' }}>
+                style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: 'var(--gf-error)', border: '1px solid rgba(239,68,68,0.3)' }}>
                 {deleteError}
               </div>
             )}
@@ -346,7 +360,7 @@ export default function Profile() {
                 style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-secondary)' }}>Cancel</button>
               <button onClick={handleDeleteAccount} disabled={deleting}
                 className="flex-1 py-3.5 rounded-xl font-heading font-black text-base"
-                style={{ backgroundColor: '#E5614A', color: '#FFF', opacity: deleting ? 0.6 : 1 }}>
+                style={{ backgroundColor: 'var(--gf-error)', color: 'var(--gf-on-error)', opacity: deleting ? 0.6 : 1 }}>
                 {deleting ? 'Deleting…' : 'Delete Forever'}
               </button>
             </div>
@@ -354,7 +368,6 @@ export default function Profile() {
         </div>
       )}
 
-      <BottomNav />
       <ActionSheet
         isOpen={showGoalSheet}
         onClose={() => setShowGoalSheet(false)}
@@ -368,6 +381,11 @@ export default function Profile() {
 
       {showPremium && <PremiumModal onClose={() => setShowPremium(false)} />}
       </ScreenTransition>
-    </div>
+    </main>
+    {/* Outside <main> and outside the slide-in, as on every other tab: a
+        fixed element inside a transformed parent is positioned against that
+        parent, so the nav used to slide in with the page. */}
+    <BottomNav />
+    </>
   );
 }

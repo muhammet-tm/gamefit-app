@@ -132,10 +132,11 @@ export default function AvatarCoach() {
   const tier = level <= 2 ? 1 : level <= 4 ? 2 : level <= 6 ? 3 : level <= 9 ? 4 : 5;
 
   return (
-    <div className="min-h-screen flex flex-col pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+    <>
+    <main className="min-h-screen flex flex-col pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       <ScreenTransition direction="forward">
-        <ScreenHeader 
-          title="Avatar Coach" 
+        <ScreenHeader
+          title="Avatar Coach"
           subtitle="AI-powered RPG stat coaching"
           rightAction={<div className="w-10 h-10 overflow-hidden">
             <UserAvatar user={user} tier={tier} size={40} variant="face" />
@@ -226,8 +227,8 @@ export default function AvatarCoach() {
           </button>
         </div>
       </div>
-
-      <BottomNav />
-    </div>
+    </main>
+    <BottomNav />
+    </>
   );
 }

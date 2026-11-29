@@ -173,9 +173,9 @@ export default function Leaderboard() {
       ) : entries.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 px-5 text-center">
           <Flag size={46} strokeWidth={1.5} aria-hidden="true" className="mb-4" style={{ color: 'var(--gf-text-secondary)' }} />
-          <h3 className="font-heading font-black text-2xl mb-2" style={{ color: 'var(--gf-text-primary)' }}>
+          <h2 className="font-heading font-black text-2xl mb-2" style={{ color: 'var(--gf-text-primary)' }}>
             {scope === 'weekly' ? 'No workouts yet this week' : 'The board is empty'}
-          </h3>
+          </h2>
           <p className="font-body" style={{ color: 'var(--gf-text-secondary)' }}>
             Log a workout and claim the #1 spot
           </p>
@@ -237,7 +237,7 @@ export default function Leaderboard() {
                     <p className="font-body font-semibold text-sm truncate" style={{ color: 'var(--gf-text-primary)' }}>
                       {entry.display_name} {isMe && '(You)'}
                     </p>
-                    <p className="font-body text-xs uppercase" style={{ color: r.color, letterSpacing: '0.05em' }}>
+                    <p className="font-body text-xs uppercase" style={{ color: r.text, letterSpacing: '0.05em' }}>
                       {r.display}
                     </p>
                   </div>
@@ -274,7 +274,7 @@ export default function Leaderboard() {
 
   return (
     <PullToRefresh onRefresh={handlePullRefresh} disabled={refreshing}>
-      <div className="min-h-screen pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+      <main className="min-h-screen pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       <ScreenTransition direction="forward">
       <ScreenHeader
         title="Leaderboard"
@@ -331,9 +331,8 @@ export default function Leaderboard() {
           </FriendsPanel>
         ) : board}
       </div>
-
+      </main>
       <BottomNav />
-      </div>
     </PullToRefresh>
   );
 }
