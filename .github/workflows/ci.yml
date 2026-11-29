@@ -12,16 +12,29 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The workflow token can read the repository and nothing else. No job here
+# writes to GitHub: no comment, no release, no push. Third-party actions are
+# pinned to a full commit SHA (the version is in the comment beside it), so a
+# moved tag cannot change what runs. Node comes from .nvmrc, the same file a
+# contributor's version manager reads.
+permissions:
+  contents: read
+
 jobs:
   verify:
     name: Lint, guards and build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      # Full history: tests/unit/coach-prompt.test.ts re-records both coach
+      # fixtures from the commits they name, and skips when a shallow clone
+      # does not hold those commits.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          node-version: 22
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
           cache: npm
 
       - run: npm ci
@@ -35,8 +48,9 @@ jobs:
       - name: Avatar palette contrast
         run: npm run check:avatar
 
-      # 137 recorded inputs through the form schemas: pass or fail, parsed
-      # value and exact message. Catches a zod upgrade that changes behaviour.
+      # Recorded inputs through the form schemas (191 since 29 November 2026):
+      # pass or fail, parsed value and exact message. Catches a zod upgrade
+      # that changes behaviour.
       - name: Form validation behaviour
         run: npm run check:validation
 
@@ -47,6 +61,11 @@ jobs:
       # database.
       - name: Unit tests
         run: npm run test:unit
+
+      # Part of `npm run verify` but missing from CI until 29 November 2026:
+      # every Kit Bag purchase, refund and refusal, in PGlite.
+      - name: Kit Bag SQL
+        run: npm run check:kitbag-sql
 
       # The coach evaluation harness (eval/). No API call is made and no key is
       # needed: these check that the harness builds the same request bytes as
@@ -62,10 +81,10 @@ jobs:
     name: Dependency audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
 
@@ -84,11 +103,11 @@ jobs:
       matrix:
         project: [chromium, mobile-safari]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - run: npm ci
@@ -123,7 +142,7 @@ jobs:
       # Safe to publish because this job holds no account credentials.
       - name: Upload Playwright report
         if: ${{ !cancelled() && failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-report-${{ matrix.project }}
           path: playwright-report/
@@ -138,11 +157,11 @@ jobs:
     name: End-to-end (signed in)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - run: npm ci

@@ -5,6 +5,8 @@ import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip,
   PieChart, Pie, Cell, Legend,
 } from 'recharts';
+// Relative, not '@/': the Node unit tests render this file without Vite's aliases.
+import ErrorBoundary from '../ErrorBoundary.jsx';
 
 // Renders the coach's Markdown answers with the GameFit design system:
 // real bold/headings/lists, scrollable tables, and native charts for
@@ -44,12 +46,16 @@ function MiniChart({ raw }) {
     );
   }
 
+  // The spec is model output: a title that is an object or an array used to
+  // be handed to React as a child, which throws in render. Only text is shown.
+  const title = typeof spec.title === 'string' || typeof spec.title === 'number' ? String(spec.title).slice(0, 80) : '';
+
   return (
     <div className="rounded-xl p-3 my-2" style={{ backgroundColor: 'var(--gf-bg-surface)', border: '1px solid var(--gf-border)' }}>
-      {spec.title && (
+      {title && (
         <p className="font-body text-[11px] font-semibold uppercase tracking-wider mb-2"
           style={{ color: 'var(--gf-text-secondary)' }}>
-          {spec.title}
+          {title}
         </p>
       )}
       <ResponsiveContainer width="100%" height={180}>
@@ -185,12 +191,22 @@ const components = {
   ),
 };
 
+/**
+ * If anything in an answer still breaks the renderer, the answer is shown as
+ * plain text (React escapes it) instead of taking the screen down with it.
+ */
+export function PlainAnswer({ text }) {
+  return <p className="whitespace-pre-wrap" data-testid="coach-answer-plain">{text || ''}</p>;
+}
+
 export default function CoachMarkdown({ text }) {
   return (
     <div className="font-body text-sm leading-relaxed" style={{ color: 'var(--gf-text-primary)' }}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-        {text || ''}
-      </ReactMarkdown>
+      <ErrorBoundary resetKey={text} fallback={<PlainAnswer text={text} />}>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+          {text || ''}
+        </ReactMarkdown>
+      </ErrorBoundary>
     </div>
   );
 }

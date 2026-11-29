@@ -1,4 +1,6 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
+import { tabForPath } from './tabRoutes';
 
 const TabStackContext = createContext();
 
@@ -22,11 +24,23 @@ export function TabStackProvider({ children }) {
     profile: { location: '/profile', scrollPos: 0 },
   });
 
-  const [activeTab, setActiveTab] = useState('dashboard');
+  // The active tab follows the URL. It used to start at 'dashboard' and change
+  // only when a bottom-nav button was tapped, so opening /train, /coach or
+  // /avatar by link or reload, or arriving there from a button on Home, left
+  // Home highlighted. A path that is not one of the five tabs (the
+  // leaderboard, Premium, the monthly summary) keeps the tab you came from;
+  // opened directly, it falls back to Home.
+  const { pathname } = useLocation();
+  const routeTab = tabForPath(pathname);
+  const [lastTab, setLastTab] = useState(() => routeTab || 'dashboard');
+  useEffect(() => {
+    if (routeTab) setLastTab(routeTab);
+  }, [routeTab]);
+  const activeTab = routeTab || lastTab;
   const [scrollContainers, setScrollContainers] = useState({});
 
   const switchTab = useCallback((tab) => {
-    setActiveTab(tab);
+    setLastTab(tab);
   }, []);
 
   const navigateInTab = useCallback((tab, location) => {

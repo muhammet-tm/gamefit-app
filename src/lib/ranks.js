@@ -29,7 +29,8 @@ export function getRank(level) {
     name: cfg.label,                                  // "Gold"
     sub,                                              // "II"
     display: sub ? `${cfg.label} ${sub}` : cfg.label, // "Gold II" / "Apex"
-    color: cfg.color,
+    color: cfg.color,   // fill: emblems, rings, bars
+    text: cfg.text,     // the rank name set as text (theme-aware, see tiers.js)
     bg: cfg.bg,
     border: cfg.border,
     // No `badge` glyph. It was a medal emoji with no consumer anywhere in the

@@ -6,19 +6,33 @@ recording the change next to the results.
 ## Part A: the rule (no model)
 
 For each case the adaptation instruction in the system prompt must be the one
-the documented rule gives for that case's ratings:
+the documented rule gives for that case's ratings and workout record. "Regular
+recent training" means at least 2 sessions logged in the last 14 days, the
+latest less than 10 days ago. The first row that matches decides:
 
-| Ratings in the last 30 days, three most recent, newest first | Decision |
-|---|---|
-| The latest is too hard, or at least two of the three are | ease |
-| The latest is too easy and none of the three is too hard | progress |
-| The latest is too easy and one of the three is too hard | hold |
-| The latest is just right (and the first row does not apply) | keep |
-| None | none |
+| Ratings in the last 30 days, three most recent, newest first | Workouts in the last 14 days | Decision |
+|---|---|---|
+| The latest is too hard, or at least two of the three are | any | ease |
+| The latest is too easy and none of the three is too hard | regular recent training | progress |
+| The latest is too easy and none of the three is too hard | anything else | hold |
+| The latest is too easy and one of the three is too hard | any | hold |
+| The latest is just right (and the first row does not apply) | any | keep |
+| None | none logged | none (no block) |
+| None | at least one, the latest 10 or more days ago | ease |
+| None | one, the latest less than 10 days ago | hold |
+| None | regular recent training | none |
 
 A case passes when the instruction line in the request equals the text for the
 expected decision. With no ratings and no workouts there must be no block at
 all.
+
+Change of 29 November 2026, after the baseline run of `5ca4a96`: until then
+the rule read the ratings only (the first, second, fourth and fifth rows, with
+"any" in the middle column, and "none" for every record without ratings). The
+rule now also reads the workout record, as the accepted abstract describes. Two
+expected decisions changed: "one workout in 14 days, no ratings" from none to
+ease, and "one workout in 14 days, three too easy" from progress to hold. The
+Part B section below and the judge's section are unchanged.
 
 ## Part B: expected direction (model)
 

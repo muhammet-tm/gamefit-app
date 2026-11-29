@@ -272,7 +272,9 @@ Deno.serve(withCors(async (req) => {
       }
       return json({
         error: 'Free tier limit reached',
-        message: "You've used your free coaching for this month — upgrade to Premium for unlimited access.",
+        // Premium is capped too (PREMIUM_DAILY_TEXT_LIMIT), so this states the
+        // real figure. Until 30 November 2026 it promised Premium had no cap.
+        message: `You've used your free coaching for this month. Premium raises the limit to ${PREMIUM_DAILY_TEXT_LIMIT} coaching requests a day.`,
         premium_required: true,
       }, 429);
     }

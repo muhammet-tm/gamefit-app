@@ -15,7 +15,8 @@ A user logs a workout, the server computes what it was worth, and they get
 XP, coins, and a streak day back. Enough of that and they climb a five-tier
 rank ladder, their layered SVG avatar gains gear, and an AI coach ("Coach Gus", formerly "Coach G")
 gives advice shaped by their actual training history. A premium subscription
-unlocks unlimited AI coaching.
+raises the AI coaching limit from 10 requests a month to 100 a day and adds
+meal-photo analysis (up to 30 photos a day).
 
 - **Live app:** https://gamefit-app.vercel.app
 - **Future production domain:** gamefit.online (not yet cut over — see §9)

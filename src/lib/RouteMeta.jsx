@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { COACH_NAME } from './coach';
+import { PREMIUM_DAILY_PHOTO_LIMIT, PREMIUM_DAILY_TEXT_LIMIT } from './premiumLimits';
 
 const SUFFIX = 'GameFit';
 
@@ -31,7 +32,7 @@ const META = {
   '/avatar': ['Your avatar', 'Evolve your avatar through five classes and five tiers as you rank up.'],
   '/profile': ['Profile', 'Your account, stats, badges and settings.'],
   '/monthly-summary': ['Monthly summary', 'Your training month in numbers.'],
-  '/premium': ['Premium', 'Unlock unlimited AI coaching and meal photo analysis with GameFit Premium.'],
+  '/premium': ['Premium', `GameFit Premium: up to ${PREMIUM_DAILY_TEXT_LIMIT} AI coaching requests and ${PREMIUM_DAILY_PHOTO_LIMIT} meal-photo analyses a day.`],
   '/admin': ['Admin', 'GameFit administration.'],
   '/terms': ['Terms of Service', 'The terms that govern your use of GameFit.'],
   '/privacy': ['Privacy Policy', 'How GameFit collects, uses and protects your data.'],

@@ -5,12 +5,13 @@ import { ArrowLeft } from 'lucide-react';
 export default function LegalLayout({ title, updated, children }) {
   const navigate = useNavigate();
   return (
-    <div className="min-h-screen pb-16" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+    <main className="min-h-screen pb-16" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       <div className="px-5 pt-12 pb-4 flex items-center gap-3"
         style={{ backgroundColor: 'var(--gf-bg-surface)', borderBottom: '1px solid var(--gf-border)' }}>
-        <button onClick={() => navigate(-1)} className="w-9 h-9 rounded-xl flex items-center justify-center"
+        <button onClick={() => navigate(-1)} type="button" aria-label="Go back"
+          className="w-9 h-9 rounded-xl flex items-center justify-center"
           style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
-          <ArrowLeft size={16} color="var(--gf-text-secondary)" />
+          <ArrowLeft size={16} color="var(--gf-text-secondary)" aria-hidden="true" />
         </button>
         <div>
           <h1 className="font-heading font-black text-xl" style={{ color: 'var(--gf-text-primary)' }}>{title}</h1>
@@ -28,7 +29,7 @@ export default function LegalLayout({ title, updated, children }) {
           {children}
         </div>
       </div>
-    </div>
+    </main>
   );
 }
 

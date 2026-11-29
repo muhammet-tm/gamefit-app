@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildAdaptationContext, decideAdaptation, RATINGS, type Adaptation, type DifficultyRating,
+  buildAdaptationContext, decideAdaptation, RATINGS, workoutActivity,
+  type Adaptation, type DifficultyRating, type WorkoutActivity,
 } from '../../supabase/functions/_shared/adaptation.ts';
 import { partA } from '../adaptability/index.ts';
 import { BASELINE, NOW, PROFILES, STATES } from '../adaptability/cases.ts';
@@ -53,20 +54,31 @@ test('a user with no ratings and no workouts gets no adaptation block', () => {
   }
 });
 
-test('the rule ignores how little the user trained', () => {
+test('the rule reads how little the user trained', () => {
   const rows = partA();
-  assert.ok(rows.filter((r) => r.state === 'low-activity-too-easy').every((r) => r.decided === 'progress'));
-  assert.ok(rows.filter((r) => r.state === 'low-activity-no-ratings').every((r) => r.decided === 'none'));
+  // One workout in 14 days: three "too easy" hold instead of progressing, and
+  // with no ratings the 11 days since that workout count as a break.
+  assert.ok(rows.filter((r) => r.state === 'low-activity-too-easy').every((r) => r.decided === 'hold'));
+  assert.ok(rows.filter((r) => r.state === 'low-activity-no-ratings').every((r) => r.decided === 'ease'));
 });
 
-/** The rule, written again from the table in CLAUDE.md and eval/adaptability/rubric.md. */
-function oracle(newestFirst: DifficultyRating[]): Adaptation {
+/**
+ * The rule, written again from the table in eval/adaptability/rubric.md
+ * (Part A) and the header of adaptation.ts, without reading its code.
+ */
+function oracle(newestFirst: DifficultyRating[], activity: WorkoutActivity): Adaptation {
   const three = newestFirst.slice(0, 3);
-  if (three.length === 0) return 'none';
+  const regular = activity.sessions >= 2 && activity.daysSinceLast !== null && activity.daysSinceLast < 10;
+  if (three.length === 0) {
+    if (activity.sessions === 0) return 'none';
+    if ((activity.daysSinceLast ?? 0) >= 10) return 'ease';
+    if (activity.sessions < 2) return 'hold';
+    return 'none';
+  }
   const hard = three.filter((r) => r === 'too_hard').length;
   if (three[0] === 'too_hard') return 'ease';
   if (hard >= 2) return 'ease';
-  if (three[0] === 'too_easy' && hard === 0) return 'progress';
+  if (three[0] === 'too_easy' && hard === 0) return regular ? 'progress' : 'hold';
   if (three[0] === 'too_easy') return 'hold';
   return 'keep';
 }
@@ -76,40 +88,72 @@ function sequences(length: number): DifficultyRating[][] {
   return sequences(length - 1).flatMap((s) => RATINGS.map((r) => [...s, r]));
 }
 
-test('the rule function matches an independent implementation on every sequence of up to five ratings', () => {
+/** Workout records on both sides of every threshold: none, one, two, many; recent, nine, ten and 14 days ago. */
+const ACTIVITIES: WorkoutActivity[] = [
+  { sessions: 0, daysSinceLast: null },
+  ...[1, 2, 6, 140].flatMap((sessions) => [0, 1, 9, 10, 11, 14].map((daysSinceLast) => ({ sessions, daysSinceLast }))),
+];
+
+test('the rule function matches an independent implementation on every sequence of up to five ratings and every kind of workout record', () => {
   let checked = 0;
   const counts: Record<string, number> = {};
-  for (let length = 0; length <= 5; length += 1) {
-    for (const sequence of sequences(length)) {
-      const decided = decideAdaptation(sequence);
-      assert.equal(decided, oracle(sequence), sequence.join(','));
-      counts[decided] = (counts[decided] ?? 0) + 1;
-      checked += 1;
+  for (const activity of ACTIVITIES) {
+    for (let length = 0; length <= 5; length += 1) {
+      for (const sequence of sequences(length)) {
+        const decided = decideAdaptation(sequence, activity);
+        assert.equal(decided, oracle(sequence, activity), `${sequence.join(',')} / ${JSON.stringify(activity)}`);
+        counts[decided] = (counts[decided] ?? 0) + 1;
+        checked += 1;
+      }
     }
   }
-  assert.equal(checked, 1 + 3 + 9 + 27 + 81 + 243);
+  assert.equal(checked, (1 + 3 + 9 + 27 + 81 + 243) * ACTIVITIES.length);
   for (const decision of ['ease', 'progress', 'hold', 'keep', 'none']) assert.ok(counts[decision] > 0, decision);
 });
 
 test('ratings beyond the third never change the decision', () => {
-  for (const head of sequences(3)) {
-    for (const tail of sequences(2)) {
-      assert.equal(decideAdaptation([...head, ...tail]), decideAdaptation(head));
+  for (const activity of ACTIVITIES) {
+    for (const head of sequences(3)) {
+      for (const tail of sequences(2)) {
+        assert.equal(decideAdaptation([...head, ...tail], activity), decideAdaptation(head, activity));
+      }
     }
   }
 });
 
 test('the decision in the prompt text is the one the rule function gives, in any row order', () => {
   const DAY = 24 * 60 * 60 * 1000;
-  for (const sequence of sequences(3)) {
-    const rows = sequence.map((rating, i) => ({ rating, request_type: 'plan', created_at: new Date(NOW.getTime() - (i + 1) * DAY).toISOString() }));
-    const forwards = buildAdaptationContext(rows, [], NOW);
-    const backwards = buildAdaptationContext([...rows].reverse(), [], NOW);
-    assert.equal(forwards, backwards);
-    const line = forwards.split('\n').find((l) => l.startsWith('- Adaptation:')) ?? '';
-    const expected: Record<Adaptation, RegExp> = {
-      ease: /rated too hard/, progress: /rated too easy/, hold: /mixed/, keep: /just right/, none: /No difficulty ratings yet/,
-    };
-    assert.match(line, expected[decideAdaptation(sequence)], sequence.join(','));
+  const at = (days: number) => new Date(NOW.getTime() - days * DAY).toISOString();
+  const records = [
+    [],
+    [{ exercise_type: 'Running', duration_min: 30, intensity_level: 'Medium', created_at: at(2) }],
+    [{ exercise_type: 'Running', duration_min: 30, intensity_level: 'Medium', created_at: at(12) }],
+    [1, 3, 5].map((d) => ({ exercise_type: 'Yoga', duration_min: 30, intensity_level: 'Low', created_at: at(d) })),
+  ];
+  const expected: Record<Adaptation, RegExp> = {
+    ease: /reduce volume or intensity by about 10 to 20 percent/,
+    progress: /progress load or volume by about 5 to 10 percent/,
+    hold: /Make no (change|increase) to the load/,
+    keep: /Keep the current load/,
+    none: /No difficulty ratings yet\. Make no rating-based change/,
+  };
+  for (const workouts of records) {
+    for (const sequence of sequences(3)) {
+      const rows = sequence.map((rating, i) => ({ rating, request_type: 'plan', created_at: at(i + 1) }));
+      const forwards = buildAdaptationContext(rows, workouts, NOW);
+      const backwards = buildAdaptationContext([...rows].reverse(), [...workouts].reverse(), NOW);
+      assert.equal(forwards, backwards);
+      if (forwards === '') {
+        assert.equal(sequence.length + workouts.length, 0);
+        continue;
+      }
+      const line = forwards.split('\n').find((l) => l.startsWith('- Adaptation:')) ?? '';
+      const decision = decideAdaptation(sequence, workoutActivity(workouts, NOW));
+      assert.match(line, expected[decision], `${sequence.join(',')} / ${workouts.length} workouts`);
+      // One instruction per line: no other decision's wording leaks in.
+      for (const [other, pattern] of Object.entries(expected)) {
+        if (other !== decision) assert.doesNotMatch(line, pattern, `${decision} line carries ${other} wording`);
+      }
+    }
   }
 });

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 // in one that is eleven or twelve hours away from Dubai.
 process.env.TZ = 'America/Los_Angeles';
 
-const { dubaiDay, shouldRecordOpen, createAppOpenRecorder } = await import(
+const { dubaiDay, shouldRecordOpen, createAppOpenRecorder, liveStreak } = await import(
   '../../src/lib/activityDay.js'
 );
 
@@ -162,5 +162,61 @@ describe('createAppOpenRecorder', () => {
     const [a, b] = await Promise.all([record(), record()]);
     assert.deepEqual([a, b].sort(), ['recorded', 'skipped']);
     assert.equal(state.serverCalls, 1);
+  });
+});
+
+// The rule log_workout() applies when the next workout arrives, applied at
+// read time: alive while the last workout was today or yesterday in Dubai.
+describe('liveStreak', () => {
+  const at = (iso) => new Date(iso);
+  // 15 November 2026, 10:00 in Dubai (06:00 UTC).
+  const MORNING = at('2026-11-15T06:00:00Z');
+
+  it('keeps a streak whose last workout was today in Dubai', () => {
+    assert.equal(liveStreak(4, '2026-11-15', MORNING), 4);
+  });
+
+  it('keeps a streak whose last workout was yesterday: it ends at Dubai midnight, not before', () => {
+    assert.equal(liveStreak(4, '2026-11-14', MORNING), 4);
+    // 23:59:59 on the 15th in Dubai: still alive.
+    assert.equal(liveStreak(4, '2026-11-14', at('2026-11-15T19:59:59Z')), 4);
+  });
+
+  it('drops to 0 once a whole Dubai day has passed without a workout', () => {
+    // 00:00:00 on the 16th in Dubai: the 15th went by with nothing logged.
+    assert.equal(liveStreak(4, '2026-11-14', at('2026-11-15T20:00:00Z')), 0);
+  });
+
+  it('is 0 for the QA account case: a stored 1-day streak from four months ago', () => {
+    assert.equal(liveStreak(1, '2026-07-20', at('2026-11-29T08:00:00Z')), 0);
+  });
+
+  it('counts days on the Dubai calendar, whatever the device time zone', () => {
+    // This file runs with TZ=America/Los_Angeles. 21:00 UTC on the 15th is
+    // the 16th in Dubai but still the 15th on the device, so a device-local
+    // rule would wrongly keep a streak last fed on the 14th.
+    assert.equal(liveStreak(2, '2026-11-14', at('2026-11-15T21:00:00Z')), 0);
+    assert.equal(liveStreak(2, '2026-11-15', at('2026-11-15T21:00:00Z')), 2);
+  });
+
+  it('crosses month and year ends', () => {
+    assert.equal(liveStreak(3, '2026-11-30', at('2026-12-01T06:00:00Z')), 3);
+    assert.equal(liveStreak(3, '2026-12-31', at('2027-01-01T06:00:00Z')), 3);
+    assert.equal(liveStreak(3, '2026-12-30', at('2027-01-01T06:00:00Z')), 0);
+  });
+
+  it('is 0 without a last workout day, and for a zero or missing count', () => {
+    assert.equal(liveStreak(5, null, MORNING), 0);
+    assert.equal(liveStreak(5, undefined, MORNING), 0);
+    assert.equal(liveStreak(0, '2026-11-15', MORNING), 0);
+    assert.equal(liveStreak(null, '2026-11-15', MORNING), 0);
+  });
+
+  it('does not break a streak because the device clock is behind the server', () => {
+    assert.equal(liveStreak(6, '2026-11-16', MORNING), 6);
+  });
+
+  it('accepts a timestamp-shaped day as PostgREST could return it', () => {
+    assert.equal(liveStreak(2, '2026-11-14T00:00:00', MORNING), 2);
   });
 });

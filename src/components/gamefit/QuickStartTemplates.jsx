@@ -102,10 +102,10 @@ export default function QuickStartTemplates({ onLaunch }) {
           <motion.div key={t.id} layout
             className="flex-shrink-0 rounded-2xl p-4 flex flex-col justify-between relative"
             style={{ backgroundColor: 'var(--gf-bg-surface)', border: '1px solid var(--gf-border)', width: 148, minHeight: 130 }}>
-            <button onClick={() => deleteTemplate(t.id)}
-              className="absolute top-2.5 right-2.5 w-6 h-6 rounded-lg flex items-center justify-center opacity-40 hover:opacity-100 transition-opacity"
+            <button onClick={() => deleteTemplate(t.id)} type="button" aria-label={`Delete the ${t.name} template`}
+              className="absolute top-2.5 right-2.5 w-6 h-6 rounded-lg flex items-center justify-center opacity-40 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
               style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
-              <Trash2 size={11} color="var(--gf-text-secondary)" />
+              <Trash2 size={11} color="var(--gf-text-secondary)" aria-hidden="true" />
             </button>
             <div>
               <Icon name={disciplineIcon(t.exercise_type)} size={26} className="mb-1" style={{ color: 'var(--gf-gold-text)' }} />

@@ -49,7 +49,11 @@ function OptionRow({ label, sublabel, Icon, selected, onSelect }) {
 }
 
 // ── Scroll Picker ─────────────────────────────────────────────────────────────
-function ScrollPicker({ value, onChange, min, max, unit, step = 1 }) {
+// A spin button: the list scrolls under a finger, and with focus the arrow,
+// Page, Home and End keys set the value. Until 30 November 2026 it was a
+// scroll area nothing could focus, so a keyboard could not set an age,
+// weight or height at all (axe: scrollable-region-focusable).
+function ScrollPicker({ value, onChange, min, max, unit, label, step = 1 }) {
   const items = [];
   for (let i = min; i <= max; i += step) items.push(i);
   const listRef = useRef(null);
@@ -72,21 +76,43 @@ function ScrollPicker({ value, onChange, min, max, unit, step = 1 }) {
     if (items[clampedIdx] !== value) onChange(items[clampedIdx]);
   };
 
+  const handleKey = (e) => {
+    const idx = items.indexOf(value);
+    const page = Math.max(1, Math.round(10 / step));
+    const to = {
+      ArrowUp: idx - 1, ArrowDown: idx + 1, PageUp: idx - page, PageDown: idx + page,
+      Home: 0, End: items.length - 1,
+    }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = items[Math.max(0, Math.min(to, items.length - 1))];
+    // Jump, do not glide: a smooth scroll reports the old position first,
+    // and handleScroll would set the old value back.
+    scrollTo(next, false);
+    onChange(next);
+  };
+
   return (
     <div className="relative flex flex-col items-center" style={{ width: 240 }}>
       {/* Center highlight — sits behind the scroll list */}
       <div className="absolute pointer-events-none rounded-2xl z-10"
         style={{ top: ITEM_H, height: ITEM_H, left: 0, right: 0, border: '2px solid #F4B044', backgroundColor: 'rgba(244, 176, 68,0.08)' }} />
 
-      <div ref={listRef} onScroll={handleScroll}
-        className="overflow-y-scroll no-scrollbar relative z-0"
+      <div ref={listRef} onScroll={handleScroll} onKeyDown={handleKey}
+        tabIndex={0} role="spinbutton" aria-label={label}
+        aria-valuemin={min} aria-valuemax={max} aria-valuenow={value}
+        aria-valuetext={unit ? `${value} ${unit}` : String(value)}
+        className="overflow-y-scroll no-scrollbar relative z-0 rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B044]"
         style={{ height: ITEM_H * 3, width: '100%', scrollSnapType: 'y mandatory' }}>
-        {/* top padding */}
-        <div style={{ height: ITEM_H }} />
+        {/* Top padding. It is a snap point too: without one, scrollTop 0 (the
+            lowest value in the middle row) was not a valid resting place, so
+            mandatory snapping moved it on to the next value and the minimum
+            (16 yrs, 30 kg, 120 cm) could not be chosen. */}
+        <div style={{ height: ITEM_H, scrollSnapAlign: 'start' }} />
         {items.map(v => {
           const isSelected = v === value;
           return (
-            <div key={v} onClick={() => { onChange(v); scrollTo(v); }}
+            <div key={v} onClick={() => { onChange(v); scrollTo(v); }} aria-hidden="true"
               className="flex items-center justify-center cursor-pointer"
               style={{ height: ITEM_H, scrollSnapAlign: 'start' }}>
               {isSelected ? (
@@ -95,7 +121,8 @@ function ScrollPicker({ value, onChange, min, max, unit, step = 1 }) {
                   {unit && <span className="font-body font-semibold text-xl" style={{ color: '#A1A1AA' }}>{unit}</span>}
                 </div>
               ) : (
-                <span className="font-heading font-black text-2xl" style={{ color: '#52525B' }}>{v}</span>
+                // Neighbouring values: #52525B was 2.4:1 on the charcoal ground.
+                <span className="font-heading font-black text-2xl" style={{ color: '#8A8A93' }}>{v}</span>
               )}
             </div>
           );
@@ -323,7 +350,7 @@ export default function Onboarding() {
       pose: 'listen',
       content: (
         <div className="w-full flex flex-col items-center">
-          <ScrollPicker value={age} onChange={setAge} min={16} max={100} unit="yrs" />
+          <ScrollPicker value={age} onChange={setAge} min={16} max={100} unit="yrs" label="Age" />
         </div>
       ),
     },
@@ -333,11 +360,13 @@ export default function Onboarding() {
       pose: 'point',
       content: (
         <div className="w-full flex flex-col items-center">
-          <ScrollPicker value={weightKg} onChange={setWeightKg} min={30} max={200} unit="kg" />
+          <ScrollPicker value={weightKg} onChange={setWeightKg} min={30} max={200} unit="kg" label="Weight" />
           {bmi && (
             <div className="mt-4 px-5 py-3 rounded-2xl w-full" style={{ backgroundColor: '#1E1E21', border: '1px solid #2E2E33' }}>
               <p className="font-body text-sm text-center" style={{ color: '#A1A1AA' }}>
-                ⓘ Your BMI is <span className="text-white font-semibold">{bmi}</span> — <span style={{ color: 'var(--gf-gold-text)' }}>{bmiLabel}</span>
+                {/* The literal gold: this screen paints a charcoal ground in
+                    both themes, where --gf-gold-text (light: #8A5A06) is 2.8:1. */}
+                ⓘ Your BMI is <span className="text-white font-semibold">{bmi}</span> — <span style={{ color: '#F4B044' }}>{bmiLabel}</span>
               </p>
             </div>
           )}
@@ -350,7 +379,7 @@ export default function Onboarding() {
       pose: 'reach',
       content: (
         <div className="w-full flex flex-col items-center">
-          <ScrollPicker value={heightCm} onChange={setHeightCm} min={120} max={220} unit="cm" />
+          <ScrollPicker value={heightCm} onChange={setHeightCm} min={120} max={220} unit="cm" label="Height" />
         </div>
       ),
     },
@@ -453,12 +482,16 @@ export default function Onboarding() {
   const isLast = step === TOTAL_STEPS - 1;
 
   return (
-    <div className="min-h-screen flex flex-col px-5 pb-8 pt-12" style={{ backgroundColor: '#141416' }}>
+    <main className="min-h-screen flex flex-col px-5 pb-8 pt-12" style={{ backgroundColor: '#141416' }}>
+      {/* The page's one h1, for a screen reader: the visible question is the
+          coach's line, and the step titles below are h2. */}
+      <h1 className="sr-only">Set up your profile, step {step + 1} of {TOTAL_STEPS}</h1>
       {/* Header */}
       <div className="flex items-center gap-3 mb-4">
         {step > 0 ? (
-          <button onClick={back} className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#28282C' }}>
-            <ChevronLeft size={18} color="#A1A1AA" />
+          <button type="button" onClick={back} aria-label="Previous step"
+            className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#28282C' }}>
+            <ChevronLeft size={18} color="#A1A1AA" aria-hidden="true" />
           </button>
         ) : <div className="w-9" />}
         <div className="flex-1">
@@ -492,11 +525,11 @@ export default function Onboarding() {
         </button>
         {isLast && (
           <button onClick={() => navigate('/dashboard', { replace: true })}
-            className="w-full py-3 font-body text-sm" style={{ color: '#52525B' }}>
+            className="w-full py-3 font-body text-sm" style={{ color: '#A1A1AA' }}>
             Continue without connecting
           </button>
         )}
       </div>
-    </div>
+    </main>
   );
 }

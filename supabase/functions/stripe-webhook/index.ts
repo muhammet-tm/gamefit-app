@@ -2,9 +2,24 @@
 // Signature-verified; deployed with verify_jwt = false (Stripe cannot send a
 // Supabase JWT). Handles: checkout.session.completed, invoice.paid,
 // invoice.payment_failed, customer.subscription.deleted.
+//
+// Since 29 November 2026 the state change is one database call,
+// apply_stripe_event() (migration 20261130120002), which applies each event
+// once and in order:
+//
+//   - A duplicate delivery (same event id) is acknowledged and not applied
+//     again, so a replay no longer resets premium_since or re-sends an email.
+//   - An event older than the newest one already applied for the customer is
+//     acknowledged and ignored, so a late invoice.paid cannot re-grant Premium
+//     after the subscription was deleted.
+//   - If the call fails, the answer is 500 and Stripe retries. The event is
+//     recorded in the same transaction as its write, so a failed write leaves
+//     no record and the retry applies it. It used to answer 200 whatever the
+//     database said, and Stripe stopped retrying.
 import Stripe from 'npm:stripe@14.21.0';
 import { json, serviceClient } from '../_shared/helpers.ts';
 import { COACH_NAME } from '../_shared/coach.ts';
+import { stripeEventParams } from '../_shared/stripe-event.ts';
 
 async function sendEmail(to: string, subject: string, text: string) {
   const key = Deno.env.get('RESEND_API_KEY');
@@ -40,107 +55,63 @@ Deno.serve(async (req) => {
     return new Response(`Webhook Error: ${(err as Error).message}`, { status: 400 });
   }
 
-  const db = serviceClient();
   console.log(`Stripe event: ${event.type}`);
+  const params = stripeEventParams(event);
+  // A type this function does not act on: acknowledged, nothing to record.
+  if (!params) return json({ received: true });
 
+  let result: { outcome?: string; email?: string | null; full_name?: string | null } | null;
   try {
-    if (event.type === 'checkout.session.completed') {
-      const session = event.data.object as Stripe.Checkout.Session;
-      // Bind by the client_reference_id we set at checkout — never by the
-      // payer-entered billing email.
-      const userId = session.client_reference_id || session.metadata?.user_id;
-      if (!userId) {
-        console.warn('No client_reference_id — cannot bind checkout to a user');
-        return json({ received: true });
-      }
-
-      const { data: profile } = await db
-        .from('profiles').select('id, email, full_name').eq('id', userId).single();
-      if (!profile) {
-        console.warn(`No profile for id ${userId}`);
-        return json({ received: true });
-      }
-
-      await db.from('profiles').update({
-        account_type: 'premium',
-        premium_since: new Date().toISOString(),
-        stripe_customer_id: String(session.customer),
-        stripe_subscription_id: String(session.subscription),
-      }).eq('id', userId);
-
-      console.log(`Premium activated for ${userId}`);
-      await sendEmail(
-        profile.email,
-        '⚡ Welcome to GameFit Premium!',
-        `Hey ${profile.full_name || 'Champion'}! 🎉
-
-Your GameFit Premium subscription is now active!
-
-You now have access to:
-👑 Unlimited AI coaching with ${COACH_NAME}
-🥗 AI-powered nutrition tracking & meal snap
-📊 Advanced analytics
-
-Open the app and explore your new powers!
-
-— The GameFit Team`,
-      );
+    const { data, error } = await serviceClient().rpc('apply_stripe_event', params);
+    if (error) {
+      // The code only: the message can quote the parameters.
+      console.error('apply_stripe_event failed:', error.code || 'no code');
+      return json({ error: 'database write failed' }, 500);
     }
-
-    if (event.type === 'invoice.paid') {
-      // Renewal succeeded — make sure premium stays on (self-heals a missed
-      // checkout event too).
-      const invoice = event.data.object as Stripe.Invoice;
-      const customerId = String(invoice.customer);
-      const { data: profile } = await db
-        .from('profiles').select('id, account_type').eq('stripe_customer_id', customerId).single();
-      if (profile && profile.account_type !== 'premium') {
-        await db.from('profiles').update({
-          account_type: 'premium',
-          premium_since: new Date().toISOString(),
-        }).eq('id', profile.id);
-        console.log(`Premium re-activated on invoice.paid for ${profile.id}`);
-      }
-    }
-
-    if (event.type === 'customer.subscription.deleted') {
-      const subscription = event.data.object as Stripe.Subscription;
-      const customerId = String(subscription.customer);
-      const { data: profile } = await db
-        .from('profiles').select('id').eq('stripe_customer_id', customerId).single();
-      if (profile) {
-        await db.from('profiles').update({
-          account_type: 'regular',
-          stripe_subscription_id: null,
-        }).eq('id', profile.id);
-        console.log(`Premium cancelled for ${profile.id}`);
-      }
-    }
-
-    if (event.type === 'invoice.payment_failed') {
-      const invoice = event.data.object as Stripe.Invoice;
-      const customerId = String(invoice.customer);
-      const { data: profile } = await db
-        .from('profiles').select('email').eq('stripe_customer_id', customerId).single();
-      const to = profile?.email || invoice.customer_email;
-      if (to) {
-        await sendEmail(
-          to,
-          '⚠️ GameFit Premium — Payment Failed',
-          `Hey! Unfortunately your GameFit Premium payment failed.
-
-Please update your payment method to keep your premium access.
-
-Open the app to manage your subscription.
-
-— The GameFit Team`,
-        );
-      }
-    }
+    result = data;
   } catch (err) {
-    console.error('Webhook handler error:', (err as Error).message);
-    return json({ error: 'handler error' }, 500);
+    console.error('apply_stripe_event failed:', (err as Error)?.name ?? 'error');
+    return json({ error: 'database write failed' }, 500);
   }
 
-  return json({ received: true });
+  const outcome = result?.outcome ?? 'unknown';
+  console.log(`Stripe event ${event.type}: ${outcome}`);
+
+  // Emails go out once, for an event that was applied, never for a replay.
+  if (outcome === 'applied' && event.type === 'checkout.session.completed') {
+    await sendEmail(
+      result?.email ?? '',
+      'Welcome to GameFit Premium',
+      `Hi ${result?.full_name || 'there'},
+
+Your GameFit Premium subscription is now active.
+
+What it includes:
+- AI coaching with ${COACH_NAME}, up to a fair-use limit of 100 requests a day
+- AI meal-photo analysis, up to 30 photos a day
+
+Open the app to get started.
+
+The GameFit Team`,
+    );
+  }
+  if (event.type === 'invoice.payment_failed' && (outcome === 'applied' || outcome === 'ignored')) {
+    const invoice = event.data.object as Stripe.Invoice;
+    const to = (outcome === 'applied' ? result?.email : null) || invoice.customer_email;
+    if (to) {
+      await sendEmail(
+        to,
+        'GameFit Premium: payment failed',
+        `Hi,
+
+Your latest GameFit Premium payment did not go through.
+
+Please update your payment method to keep Premium.
+
+The GameFit Team`,
+      );
+    }
+  }
+
+  return json({ received: true, outcome });
 });

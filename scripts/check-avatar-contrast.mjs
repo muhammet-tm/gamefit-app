@@ -9,9 +9,12 @@
 //   1. A piece disappears into the card it sits on.       (ground contrast)
 //   2. Two classes look like the same player in a list.   (pairwise ΔE)
 //   3. A kit's primary and trim merge into one flat shape. (intra-class ΔE)
+//   4. A rank tier's name, set as text, fades into its card. (tier labels)
+import { readFileSync } from 'node:fs';
 import {
   CLASS_PALETTES, classColors, rigColors, itemColors, SKIN_TONES,
 } from '../src/components/avatar/palettes.js';
+import { TIER_CONFIG } from '../src/components/avatar/tiers.js';
 
 const VERBOSE = process.argv.includes('--verbose');
 
@@ -154,10 +157,98 @@ for (const theme of Object.keys(GROUNDS)) {
   }
 }
 
+// ---------------------------------------------------------------- tier labels
+// A tier's `color` is a fill and is one value in both themes. Its name, set as
+// text, uses `text`: a CSS variable that src/index.css defines once for the
+// light theme (:root) and once for the dark (.dark). The values are read from
+// that file, not copied here, so this gate tests what ships. The grounds are
+// read from the same blocks for the same reason.
+//
+// Before this split, the fills were used as text in both themes and measured
+// 1.77 (Novice) to 3.41:1 (Elite) on the light theme's white (axe-core 4.14.1,
+// 29 November 2026).
+//
+// Every label must clear 4.5:1, small-text AA, on each ground it is drawn on:
+//   page, surface, elevated   the three grounds of the theme
+//   chip                      the tier fill at 0x20 alpha over elevated: the
+//                             tier badge on the Avatar screen's hero card
+//   card tint                 the tier fill at 0x10 alpha over the page: an
+//                             unlocked step of the Avatar screen's rank path
+const LABEL_FLOOR = 4.5;
+const CSS = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+
+/** The custom properties declared directly inside the first `selector {` block. */
+function cssBlock(selector) {
+  const start = CSS.indexOf(`${selector} {`);
+  if (start < 0) return null;
+  let depth = 0;
+  let end = start;
+  for (let i = CSS.indexOf('{', start); i < CSS.length; i++) {
+    if (CSS[i] === '{') depth++;
+    if (CSS[i] === '}' && --depth === 0) { end = i; break; }
+  }
+  const vars = {};
+  for (const m of CSS.slice(start, end).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+    vars[m[1]] = m[2].trim();
+  }
+  return vars;
+}
+
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+const blend = (fg, alpha, bg) => {
+  const f = channels(fg);
+  const b = channels(bg);
+  return `#${f.map((v, i) => Math.round((v * alpha + b[i] * (1 - alpha)) * 255)
+    .toString(16).padStart(2, '0')).join('')}`;
+};
+const THEME_BLOCKS = { light: cssBlock(':root'), dark: cssBlock('.dark') };
+
+for (const [theme, vars] of Object.entries(THEME_BLOCKS)) {
+  console.log(`\n${theme} theme, tier labels`);
+  if (!vars) {
+    fail(`src/index.css has no ${theme === 'light' ? ':root' : '.dark'} block to read tier label colours from`);
+    continue;
+  }
+  const page = vars['--gf-bg-primary'];
+  const surface = vars['--gf-bg-surface'];
+  const elevated = vars['--gf-bg-elevated'];
+  if (![page, surface, elevated].every(v => HEX.test(v || ''))) {
+    fail(`${theme}: could not read --gf-bg-primary/surface/elevated as #RRGGBB from src/index.css`);
+    continue;
+  }
+  let lowest = { ratio: Infinity, where: '' };
+  for (const [tier, cfg] of Object.entries(TIER_CONFIG)) {
+    const ref = /^var\((--[\w-]+)\)$/.exec(cfg.text || '');
+    if (!ref) {
+      fail(`tier ${tier} (${cfg.label}) has no text colour of the form var(--token) in tiers.js`);
+      continue;
+    }
+    const hex = vars[ref[1]];
+    if (!HEX.test(hex || '')) {
+      fail(`${theme}: ${ref[1]} (tier ${tier}, ${cfg.label}) is not defined as #RRGGBB in src/index.css`);
+      continue;
+    }
+    const grounds = {
+      page, surface, elevated,
+      chip: blend(cfg.color, 0x20 / 255, elevated),
+      'card tint': blend(cfg.color, 0x10 / 255, page),
+    };
+    for (const [gName, ground] of Object.entries(grounds)) {
+      const ratio = contrast(hex, ground);
+      note(`${cfg.label} label ${hex} on ${gName} ${ground}: ${ratio.toFixed(2)}`);
+      if (ratio < lowest.ratio) lowest = { ratio, where: `${cfg.label} on ${gName}` };
+      if (ratio < LABEL_FLOOR) {
+        fail(`${theme} ${cfg.label} label (${hex}) is ${ratio.toFixed(2)} on ${gName} (${ground}), needs ${LABEL_FLOOR}`);
+      }
+    }
+  }
+  console.log(`  lowest tier label ratio: ${lowest.where} at ${lowest.ratio.toFixed(2)}`);
+}
+
 console.log('');
 if (failures.length) {
   console.error(`${failures.length} avatar palette violation(s):`);
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log('Avatar palette OK: every fill, label, and skin tone clears its floor on both themes.');
+console.log('Avatar palette OK: every fill, label, skin tone, and rank tier label clears its floor on both themes.');

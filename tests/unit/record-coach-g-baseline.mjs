@@ -37,8 +37,16 @@ const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtur
 export const BASELINE_COMMIT = '9f937828e78e878011204786fa4282a6cd1010c6';
 export const FIXTURE_PATH = path.join(FIXTURES, 'coach-g-baseline.json');
 
-/** The commit of this branch that holds the hardened coach-g and _shared code. */
-export const HARDENED_COMMIT = 'ceef2980c73c43a2748a4ec1902e1623d5fa2e22';
+/**
+ * The commit that holds the hardened coach-g and _shared code. It was
+ * ceef298 (the second hardening round) until the audit round of 29 November
+ * 2026, which changed the adaptation rule, the sanitizer, the chat window and
+ * the meal-name screen (tests/unit/coach-prompt.test.ts, difference 8). That
+ * was 84fd697 until the release candidate of 30 November 2026 (9688c62),
+ * which changed one sentence: the free-cap refusal now states Premium's real
+ * limit instead of "unlimited access" (difference 0 names the exception).
+ */
+export const HARDENED_COMMIT = '9688c62de085cc40e7a65e7f296a348e5eee0e43';
 export const HARDENED_FIXTURE_PATH = path.join(FIXTURES, 'coach-g-hardened.json');
 
 const git = (...args) => execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 });

@@ -28,17 +28,6 @@ const QUICK_PROMPTS = [
 
 const EQUIPMENT_OPTIONS = ['No Equipment', 'Dumbbells', 'Barbell', 'Machines', 'Full Gym'];
 
-const MOCK_AI_RESPONSES = {
-  plan: (days, duration, equipment) =>
-    `Here's your personalized ${days}-day workout plan (${duration} min sessions, ${equipment.join(', ')}):\n\nDay 1 — Push\nWarm-up: 5 min light cardio + dynamic stretches\n• Bench Press / Push-ups: 4×10\n• Shoulder Press: 3×12\n• Tricep Dips: 3×15\nCooldown: 5 min stretch\n\nDay 2 — Pull\nWarm-up: 5 min\n• Rows / Pull-ups: 4×10\n• Bicep Curls: 3×12\n• Face Pulls: 3×15\n\nDay 3 — Legs\nWarm-up: 5 min\n• Squats: 4×10\n• Lunges: 3×12 each\n• Calf Raises: 3×20\n\nRest on remaining days. Stay hydrated and prioritize sleep for recovery. This is general guidance only — not medical advice. Consult a healthcare professional before starting any new exercise program.`,
-  chat: [
-    "Great question! For optimal recovery, focus on protein intake within 30 minutes post-workout (0.3g/kg of bodyweight). Prioritize sleep and consider light active recovery like walking or yoga on rest days. This is general guidance only — not medical advice.",
-    "Based on your recent workouts, you're doing great! I recommend ensuring at least 1-2 rest days per week to avoid overtraining. Watch for signs like persistent fatigue, declining performance, or mood changes. This is general guidance only — not medical advice.",
-    "For pre-workout fuel, try a light meal 1-2 hours before: complex carbs + lean protein works well. Think oats with banana, or rice cakes with peanut butter. Post-workout, prioritize protein + carbs for glycogen replenishment. This is general guidance only — not medical advice.",
-    "A solid warm-up routine: 5 min light cardio, leg swings (10 each side), arm circles (10 each), hip circles (10 each), bodyweight squats (10), then 2 lighter sets of your first exercise. This primes your nervous system and reduces injury risk. This is general guidance only — not medical advice.",
-  ]
-};
-
 export default function Coach() {
   const { user, incrementAIRequests } = useGameFit();
   const [tab, setTab] = useState('plan');
@@ -173,7 +162,8 @@ export default function Coach() {
   const inputStyle = { backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: '1px solid var(--gf-border)' };
 
   return (
-    <div className="min-h-screen pb-20 flex flex-col" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+    <>
+    <main className="min-h-screen pb-20 flex flex-col" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       <ScreenTransition direction="forward">
         <ScreenHeader 
           title={COACH_NAME}
@@ -181,7 +171,7 @@ export default function Coach() {
           showBackButton={false}
           rightAction={!isPremium && (
             <div className="px-3 py-1.5 rounded-xl font-body text-xs font-medium"
-              style={{ backgroundColor: atLimit ? 'rgba(239,68,68,0.15)' : 'var(--gf-bg-elevated)', color: atLimit ? '#E5614A' : 'var(--gf-text-secondary)' }}>
+              style={{ backgroundColor: atLimit ? 'rgba(239,68,68,0.15)' : 'var(--gf-bg-elevated)', color: atLimit ? 'var(--gf-error)' : 'var(--gf-text-secondary)' }}>
               {user.ai_requests_this_month} / {AI_LIMIT}
             </div>
           )}
@@ -198,7 +188,7 @@ export default function Coach() {
         <div className="px-5 pt-2 pb-2">
           <div className="flex rounded-xl p-1" style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
             {[['plan', 'Plan', ClipboardList], ['nutrition', 'Nutrition', Salad], ['chat', 'Chat', MessageCircle]].map(([t, label, TabIcon]) => (
-              <button key={t} onClick={() => setTab(t)}
+              <button key={t} type="button" onClick={() => setTab(t)} aria-pressed={tab === t}
                 className="flex-1 py-2.5 rounded-lg font-body font-medium text-sm transition-all"
                 style={{ backgroundColor: tab === t ? 'var(--gf-text-primary)' : 'transparent', color: tab === t ? 'var(--gf-bg-primary)' : 'var(--gf-text-secondary)' }}>
                 <span className="flex items-center justify-center gap-1.5">
@@ -279,13 +269,16 @@ export default function Coach() {
           <div>
             <p className="font-body text-sm mb-2" style={{ color: 'var(--gf-text-secondary)' }}>Premium Plans</p>
             <div className="space-y-2">
+              {/* Locked, and shown as locked by the lock badge and a dashed
+                  edge. These cards used to be drawn at 60% opacity, which took
+                  both labels to 2.3 to 3.2:1. */}
               {['Marathon Training', 'Competition Prep', 'Advanced Powerlifting'].map(plan => (
-                <div key={plan} className="rounded-xl p-3 flex items-center justify-between opacity-60"
-                  style={{ backgroundColor: 'var(--gf-bg-elevated)', border: '1px solid var(--gf-border)' }}>
+                <div key={plan} className="rounded-xl p-3 flex items-center justify-between"
+                  style={{ backgroundColor: 'var(--gf-bg-elevated)', border: '1px dashed var(--gf-border)' }}>
                   <span className="font-body text-sm" style={{ color: 'var(--gf-text-secondary)' }}>{plan}</span>
                   <span className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium"
                     style={{ backgroundColor: 'rgba(244, 176, 68, 0.14)', color: 'var(--gf-gold-text)' }}>
-                    <Lock size={12} /> Premium
+                    <Lock size={12} aria-hidden="true" /> Premium
                   </span>
                 </div>
               ))}
@@ -426,9 +419,8 @@ export default function Coach() {
         </div>
       )}
 
-      <BottomNav />
       {showPremium && <PremiumModal onClose={() => setShowPremium(false)} />}
-      
+
       <ActionSheet
         isOpen={showDurationSheet}
         onClose={() => setShowDurationSheet(false)}
@@ -439,6 +431,8 @@ export default function Coach() {
           onSelect: () => setSessionDuration(d)
         }))}
       />
-    </div>
+    </main>
+    <BottomNav />
+    </>
   );
 }

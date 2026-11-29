@@ -11,7 +11,8 @@ A mobile-first fitness app that turns workouts into an RPG: log a workout →
 earn XP/coins → keep a streak → level up through ranks (Bronze → Silver →
 Gold → Platinum → Apex, each with Roman-numeral sub-ranks) → evolve a
 layered SVG avatar (5 classes × 5 tiers) → chat with an AI coach ("Coach G").
-Premium (Stripe, AED 29.99/mo or AED 214.99/yr) unlocks unlimited AI coaching.
+Premium (Stripe, AED 29.99/mo or AED 214.99/yr) raises AI coaching to a
+fair-use limit of 100 requests a day and adds meal-photo analysis (30 a day).
 
 Founder (the user) is a **non-expert coder** — explain things in plain
 English, avoid jargon dumps, keep them informed of tradeoffs rather than
@@ -771,6 +772,10 @@ What was added:
 | Latest is `too_easy` but one of the three is `too_hard` (mixed) | No change |
 | Latest is `just_right` | Keep the load, vary the exercises |
 | No ratings in 30 days | No rating-based change |
+
+**Superseded on 2026-11-29:** the rule now also reads the 14-day workout
+record. The current table is in the Phase 20 section below and in the header
+of `supabase/functions/_shared/adaptation.ts`.
 
 It is asymmetric on purpose. One "too hard" is enough to ease off, while
 progressing needs a clean recent record, because overshooting on the hard side
@@ -1553,6 +1558,50 @@ invited again, within the daily limit), no notification or email when an
 invite arrives, and no index on `lower(auth.users.email)`, so each invite is
 one scan of the users table. None of it has run against the hosted project.
 
+## Phase 19: accessibility fixes, stale streak, nav highlight (branch `fix/a11y-and-streak`, 2026-11-29; not merged)
+
+Fixes everything axe-core 4.14.1 reported on the release `520dea2` (14 views,
+both themes, 390x844; method and raw output in the chapter folder's
+`_build/chapter_inputs/raw/axe_520dea2/` and `axe_after_fix/`). No rule was
+disabled and nothing was hidden. Frontend only, no migration.
+
+Things to keep:
+
+1. **Tier colours are fills; tier names use `text`.** `TIER_CONFIG[t].text`
+   (and `getRank().text`) is `var(--gf-tier-N-text)`, defined per theme in
+   `src/index.css`. The fills as text were 1.77 to 3.41:1 on the light
+   theme's white. `npm run check:avatar` reads those variables and the grounds
+   from `index.css` and fails under 4.5:1 on page, surface, elevated, a tier
+   chip and a tier-tinted card. Exception: a screen that paints a literal
+   charcoal ground in both themes (workout complete) uses `color`.
+2. **`--gf-error` / `--gf-success` / `--gf-on-error`**, not the dark theme's
+   literals `#E5614A` / `#5FBF7C`, for text on themed grounds. The literals
+   left in screens this scan did not reach (Nutrition tab, Premium modal,
+   Avatar Coach, Admin) were replaced in Phase 21.
+3. **One `<main>` per screen, `BottomNav` outside it** (a fixed element inside
+   the transformed `ScreenTransition` is positioned against it). One `h1` per
+   screen; Home's is the greeting.
+4. **`XPRing`'s progressbar role is on the SVG**, not the wrapper: the wrapper
+   holds the tappable avatar, and a progressbar may not contain a button.
+5. **Do not fade text to show "locked".** The Coach Premium plans and the
+   Avatar rank path were drawn at 60% and 45% opacity (2.2 to 3.2:1); they now
+   use a dashed edge and a lock, and only the emblem fades.
+6. **The streak shown is `liveStreak()`** (`src/lib/activityDay.js`).
+   `profiles.current_streak` is only rewritten by the next `log_workout()`, so
+   a streak that lapsed months ago still read "1 day" and the coach said it
+   "ends at midnight". The display applies the server's own rule on the Dubai
+   calendar from `last_workout_day`: alive while the last workout was today or
+   yesterday in Dubai, else 0. Re-checked when the app returns to the
+   foreground. No database change was needed.
+7. **The active tab follows the URL** (`src/lib/tabRoutes.js`, read in
+   `TabStackNavigation.jsx`). Non-tab routes (leaderboard, Premium) keep the
+   tab you came from; opened directly, Home. The active button carries
+   `aria-current="page"`.
+
+The measurement scripts select the progress card by an `h3` reading
+"Last 14 Days" and the Avatar Shop control as a button named "Shop", so those
+stay as they are. The scan depends on them.
+
 ## Known limitations (disclosed, not hidden)
 
 - **The adaptive coach loop is deployed but not checked live.** Step 4 of
@@ -1679,6 +1728,222 @@ one scan of the users table. None of it has run against the hosted project.
   `CLAUDE.MD.md` (empty, 0 bytes) and `gamefit-app/` (looks like an Obsidian
   vault — `.obsidian/`, `Welcome.md`, `.base` files). Likely artifacts of
   opening this folder in Obsidian, unrelated to the codebase. Left untouched.
+
+## Phase 20: the audit round of 2026-11-29 (branch `fix/audit-round-2026-11-29`; not merged, migrations not applied)
+
+Four audits of the release `520dea2` (code, DevOps, overall, research; in the
+chapter folder's `_build/audit_2026-11-29/`) found where the app did not yet
+do what the accepted abstract says, and what a reviewer cloning the repository
+would trip over. This branch fixes 17 items. Built alongside
+`fix/a11y-and-streak` (Phase 19), which owns accessibility, the streak display
+and the nav highlight; the two touch a few of the same files in different
+places, and `package.json`'s `test:unit` line, which both extend (keep both
+lists when merging).
+
+**Release order (owner steps):**
+
+1. Apply `20261130120002_stripe_webhook_events.sql` **before** the merge. The
+   merge redeploys `stripe-webhook`, which now writes only through
+   `apply_stripe_event()`. If the function is missing, every Stripe event gets
+   a 500 and Stripe retries for up to three days, so nothing is lost, but
+   nothing is applied either.
+2. `20261130120001_keep_record_badges.sql` is order-independent (same result
+   shape before and after).
+3. Dry-run first (`npx supabase db push --dry-run` must list exactly these two
+   files), then push, then merge. The GitHub integration may apply merged
+   migrations itself (unconfirmed); applying by hand first keeps that harmless.
+4. After the merge the integration redeploys five functions, not four:
+   `delete-account` is now in `config.toml` (`verify_jwt = true`).
+5. Optional Vercel variables: `VITE_AUTH_OTP_LENGTH=8` (the hosted code
+   length; unset, the field takes 6 to 10 digits) and, at the DNS cutover,
+   `VITE_SITE_URL=https://gamefit.online`.
+6. Optional repository secrets for the keep-alive: `SUPABASE_URL` and
+   `SUPABASE_ANON_KEY`. Without them the workflow prints a notice and passes.
+
+**The adaptation rule now reads the workout record** (abstract: "adapts
+through the user's difficulty ratings and recent workouts"). First match wins;
+"regular" means at least 2 sessions in 14 days, the latest under 10 days ago:
+
+| Ratings (3 newest, 30 days) | Workouts (14 days) | Decision |
+|---|---|---|
+| latest too hard, or 2 of 3 | any | ease |
+| latest too easy, none too hard | regular | progress |
+| latest too easy, none too hard | not regular | hold, and the line says why |
+| latest too easy, one too hard | any | hold (mixed) |
+| latest just right | any | keep |
+| none | none | no block at all |
+| none | 1 or more, the latest 10+ days ago | ease (return after a break) |
+| none | 1, recent | hold |
+| none | regular | none |
+
+Thresholds and their reasons are constants in `adaptation.ts`
+(`MIN_SESSIONS_TO_PROGRESS`, `RETURN_GAP_DAYS`). The record never overrides a
+"too hard" and never progresses on its own. Known limit: 14 days of workouts
+cannot tell a new account from one idle for longer. Eval Part A changed in two
+states (`low-activity-no-ratings` none to ease; `low-activity-too-easy`
+progress to hold), recorded in `eval/adaptability/rubric.md`; the judge's
+rubric section is unchanged. Of the 60 original recorded scenarios, one
+request changed (`plan: ratings progress, no workouts`, now hold).
+
+**Other coach changes** (`_shared/`, recording re-made at `84fd697`):
+
+- `sanitize.ts` keeps letters, marks and digits of every script. Arabic and
+  Russian injuries, allergies and goals now reach the model; before, an
+  Arabic injury note arrived as "none stated". An injury note the sanitizer
+  empties (emoji only) still counts as an injury, and "no" in Russian, Arabic
+  and Turkmen is no injury (`injury.ts`). Region recognition is still English.
+  **Never write `\uXXXX` escapes through the editing tool**: in this session
+  it decoded them into literal characters (a U+2028 inside a regex broke a
+  test file). Use `\u{...}`, code points, or a script.
+- The chat window drops coach turns at both ends, so a request always opens
+  and closes with the user (from the 11th question it opened with the coach).
+- `meal_name` is screened like `notes` (reward claims, an intake under the
+  floor, links, markup), without the under-18 advice screens.
+- `helpers.ts` pins `npm:@supabase/supabase-js@2.110.0` (package-lock's
+  version); `tests/unit/edge-pins.test.mjs` fails if they drift.
+
+**Stripe webhook:** one call, `apply_stripe_event(event_id, type, created,
+customer, subscription, user_id)`, in one transaction under a per-customer
+advisory lock: `duplicate` (event id seen), `stale` (older than the newest
+applied Premium-changing event of the customer; same second is not stale),
+`ignored` (nobody to apply it to, or an old subscription ending), `applied`.
+A failed call answers 500 so Stripe retries. Emails go out only for
+`applied`, and the welcome email now states the real limits (100 requests a
+day, 30 photos) instead of "unlimited".
+
+**App changes:**
+
+- Nutrition tab: a "Plan a day of meals" card sends `type: 'nutrition'`
+  (preference, allergies in any language) and renders the answer with the
+  server's disclaimer. No rating on it, on purpose: ratings steer the
+  training load.
+- Meal photo: re-encoded on a canvas before upload (`src/lib/mealPhoto.js`):
+  no EXIF, GPS or camera name, at most 1,600 px, named `<epoch ms>.jpg`
+  (never the original file name). A photo that cannot be decoded is not
+  uploaded. The estimate sheet is now editable (name, type, calories,
+  macros, checked by `mealEntrySchema`), saving costs no second analysis, and
+  every failure shows a sentence (the server's own where there is one).
+- Error boundaries: around every coach answer (falls back to plain text) and
+  at the app root (a recovery message). The chart title that threw is fixed.
+- Invented figures: "Weight Lifted" (900 kg per strength workout) became
+  "Strength Sessions"; calories burned say "Est."; the admin page carries a
+  "Sample data" banner; the unused mock coach replies are gone.
+  `get_monthly_stats` still computes `totalWeightLifted` in SQL; nothing shows
+  it. Dropping it needs a migration applied after the frontend, because the
+  old frontend reads the key.
+- Sign-up code: one labelled numeric field (`src/lib/otp.js`), 6 to 10
+  digits, Arabic-Indic and full-width digits accepted.
+- Legal pages take the deletion address from `VITE_SITE_URL`
+  (`src/lib/site.js`, shared with `vite.config.js`); the store answers point
+  at the Vercel alias until the cutover. Contact emails still say
+  `support@gamefit.online` (owner decision).
+
+**Repository:** `.nvmrc` (22) and `engines` (22.x; Vercel reads it, so the
+production build now uses Node 22 like CI); CI has `permissions: contents:
+read`, SHA-pinned actions, `node-version-file`, full history on the verify job
+(the two fixture provenance tests now run in CI) and the Kit Bag SQL check;
+`.github/workflows/keep-alive.yml` (every three days, `permissions: {}`, one
+curl, no action); `scripts/measure/` holds the chapter's first-load,
+Lighthouse and axe scripts (credentials from the environment only);
+`README.md` documents the dummy-backend e2e run.
+
+**New tests:** `economy-sql.test.mjs` (log_workout arithmetic, streak and
+level bonuses, both daily caps, every protected profile column refused, own-row
+reads, the AI credit cap, badges, `pg_temp` on every SECURITY DEFINER),
+`stripe-webhook.test.ts`, `audit-round.test.ts`, `client-audit.test.ts`,
+`edge-pins.test.mjs`, `workflows.test.mjs`, and `tests/audit-round.spec.js`
+(signed-out in both browsers; stubbed signed-in journeys in Chromium).
+
+**Not done here, owner decisions:** a LICENSE (none exists; choosing one is
+the owner's call); real counts on the admin page need an admin-only SQL
+function. (The Premium copy that promised coaching with no limit was fixed in
+Phase 21.)
+
+## Phase 21: release candidate `release/2026-11-30` (#13 then #12, plus accessibility and copy; not merged)
+
+`release/2026-11-30` is `origin/main` (520dea2) with `fix/audit-round-2026-11-29`
+(PR #13) and then `fix/a11y-and-streak` (PR #12) merged `--no-ff`. The only
+conflict was `package.json`'s `test:unit` line, which both extend: both lists
+are kept. Release order is Phase 20's (apply
+`20261130120002_stripe_webhook_events.sql` and
+`20261130120001_keep_record_badges.sql` after a dry run, then merge).
+
+**Accessibility on the screens the first scan did not reach.**
+`scripts/measure/axe-scan.cjs` now scans the chapter's 14 views first and
+unchanged (`AXE_ONLY_CHAPTER_VIEWS=1` stops there), then 34 more screens per
+theme: Coach chat, the Nutrition tab (free and Premium, Add Meal sheet and
+its meal-type picker, one-day meal plan, editable meal estimate), the Premium page (free and
+Premium) and sheet, Avatar Coach, the Friends invite states, Monthly Summary,
+Marketplace, all ten onboarding steps, the five admin tabs and the New Reward
+form, plus Forgot password and Delete account signed out. Writes, coach-g,
+the meal-photo upload and other players are answered by page routes (see
+`scripts/measure/README.md`); the profile read is changed in memory to reach
+the Premium and admin variants. Before the fixes (28b9ca0): 197 nodes on 55 of
+the 100 views by theme (button-name 82, color-contrast 53,
+page-has-heading-one 20, select-name 16, heading-order 14, label 6,
+scrollable-region-focusable 6); the original 14 views were still at 0. After
+(be0603f): 0 on all 102 (the meal-type picker joined the scan with its fix).
+Raw results: the chapter folder's
+`_build/chapter_inputs/raw/axe_release_candidate/` (`before_fixes/` holds the
+first run, `run_notes.json` the method).
+
+Things to keep:
+
+1. **Series colours are the chart tokens.** Macros (protein, carbs, fat) and
+   the Avatar Coach stats use `--chart-5`, `--chart-2`, `--chart-1`,
+   `--chart-4`, which `src/index.css` sets per theme. The dark theme's
+   literals (`#E5614A`, `#7FBBD4`, `#F59E0B`, `#5FBF7C`) were 2.1 to 3.4:1 as
+   text on white. `--chart-5` in dark is 4.3:1 on `--gf-bg-elevated`: keep it
+   off that ground as text (the Add Meal inputs use ink and a coloured edge).
+2. **Gold fills take `--gf-on-accent`, error fills `--gf-on-error`.** White
+   on gold was 1.9:1 (Premium billing toggle, admin refresh button,
+   Marketplace badge). The `--gf-green` / `--gf-purple` aliases are gone from
+   the files touched here.
+3. **Onboarding paints charcoal in both themes**, so it keeps literal
+   colours (like the workout-complete screen): `#F4B044` for the BMI label,
+   `#A1A1AA` for "Continue without connecting". Its h1 is visually hidden;
+   the step titles are h2. The age, weight and height pickers are spin
+   buttons (`role="spinbutton"`, arrows, Page, Home, End); before, a keyboard
+   could not reach them at all. The padding above the first value is a snap
+   point: without it, mandatory snapping moved the minimum (16 yrs, 30 kg,
+   120 cm) on to the next value, so it could never be chosen.
+4. **Dialog titles are h2** (Add Meal, the meal estimate, the Premium sheet),
+   with `role="dialog"` and `aria-modal`. Section titles under a screen's
+   header are h2 (meal-plan card, Today's Log, Monthly Summary, Premium).
+5. **Avatar Coach's send button referenced `conversation`, which does not
+   exist**: typing one character threw a ReferenceError. Removed.
+6. **`ActionSheet` stops clicks from bubbling.** Opened inside Add Meal, its
+   option click reached Add Meal's backdrop through the React tree, so
+   picking a meal type closed Add Meal too (confirmed on the old file). Its
+   chosen option is `--gf-gold-text`, it is a named dialog, and a
+   `SelectTrigger` is named "label: value".
+
+`tests/release-candidate.spec.js` (Chromium, stubbed backend) covers 3, 5, 6
+and the Premium limits.
+
+**Copy: Premium has limits.** coach-g caps Premium at 100 text requests and
+30 meal photos a Dubai day; the Premium page, its sheet, `RouteMeta`, the
+Terms (now dated 29 November 2026), the generated `llms.txt` and the
+free-cap refusal said "unlimited". All now read from `src/lib/premiumLimits.js`,
+and `tests/unit/premium-limits.test.mjs` pins those figures to coach-g's
+constants and fails if a no-limit claim returns. The welcome email already
+had the limits (Phase 20). The free-cap refusal changed wording only, so the
+hardened coach recording was re-made (`HARDENED_COMMIT`), and difference 0
+in `coach-prompt.test.ts` names that one exception.
+
+Left as they are, on purpose: `docs/SECURITY_AUDIT_2026-08-25.md` (a record of
+the finding that led to the cap) and the support address
+`support@gamefit.online` (owner decision). Not this repository: the
+marketing site's `src/pages/llms.txt.ts` in `D:\gamefit-web` still says
+"Unlimited AI".
+
+Other Premium copy claims a reviewer may question, not changed here (owner's
+call on what Premium sells): the sheet marks "Advanced workout plans" and
+"Nutrition AI guidance" as Premium only, while free accounts can generate
+plans and one-day meal plans within their 10 a month; the Premium page lists
+"Global Leaderboard", "Advanced Analytics" and "Exclusive Avatar Items",
+which no code gates, and a PRO badge "on your profile and leaderboard" that
+only the profile shows.
 
 ## Sibling project: the marketing site (started 2026-08-08)
 

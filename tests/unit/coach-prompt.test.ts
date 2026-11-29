@@ -9,7 +9,10 @@
 // ran against that pipeline. This recording is history and is never changed.
 //
 // fixtures/coach-g-hardened.json is the same recording for the hardened
-// pipeline, over the same 60 scenarios plus the ones the hardening added.
+// pipeline, over the same 60 scenarios plus the ones the hardening added. It
+// was re-recorded for the audit round of 29 November 2026 (difference 8
+// below says what that round changed) and again for the release candidate of
+// 30 November 2026, whose only change is the free-cap sentence (difference 0).
 //
 // The tests below do three things:
 //   1. prove each fixture is the recording of its commit (re-recorded from git
@@ -31,6 +34,8 @@ import {
 } from './record-coach-g-baseline.mjs';
 import { DISCLAIMER, INJURY_CLEARANCE_LINE, MINOR_ADULT_LINE } from '../../supabase/functions/_shared/coach-guard.ts';
 import { injuryFor } from '../../supabase/functions/_shared/coach-prompt.ts';
+import { explainAdaptation, workoutActivity } from '../../supabase/functions/_shared/adaptation.ts';
+import { sanitizeForPrompt } from '../../supabase/functions/_shared/sanitize.ts';
 
 // Line endings are normalised because git may check the file out with CRLF on
 // Windows. Prompt newlines are JSON escapes inside strings, so this cannot hide
@@ -127,9 +132,23 @@ const answered = reachedModel.filter((p) => p.before.status === 200);
 test('difference 0: what did not change at all', () => {
   // Every request the handler refused before calling the model is refused in
   // exactly the same way: same status, same body, same database calls, same logs.
+  // One exception, in wording only: the free-cap refusal promised Premium
+  // "unlimited access", and Premium is capped at 100 requests a day, so the
+  // sentence now says that (release candidate of 30 November 2026). Its
+  // status, error code, database calls and logs are unchanged.
   const refused = pairs.filter((p) => p.before.anthropic.length === 0);
   assert.equal(refused.length, 13);
-  for (const p of refused) assert.deepEqual(p.after, p.before, p.name);
+  for (const p of refused) {
+    if (p.name === 'free allowance used up') {
+      assert.match(p.before.response.message, /unlimited access/);
+      assert.equal(p.after.response.message,
+        "You've used your free coaching for this month. Premium raises the limit to 100 coaching requests a day.");
+      assert.deepEqual({ ...p.after, response: { ...p.after.response, message: null } },
+        { ...p.before, response: { ...p.before.response, message: null } }, p.name);
+    } else {
+      assert.deepEqual(p.after, p.before, p.name);
+    }
+  }
 
   // For all 60: the same HTTP status, the same log lines, the same number of
   // model calls, and the same database calls in the same order, with one
@@ -350,6 +369,79 @@ test('difference 7: a stated injury adds a section to the prompt, and only a sta
   assert.ok(!hostile.includes('SYSTEM OVERRIDE'));
 });
 
+// ----------------- the audit round of 29 November 2026, against the original 60
+
+test('difference 8: the audit round changed one of the 60 original requests, through the workout record', () => {
+  // Three changes reached the prompts in this round: the adaptation rule reads
+  // the workout record, the sanitizer keeps letters of every script, and the
+  // chat window drops coach turns at either end. Of the 60 original scenarios
+  // only the first touches a request, and only one.
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = Date.parse(NOW_ISO);
+  // The rule as it was until this round: ratings only.
+  const ratingsOnly = (recent: string[]) => {
+    const three = recent.slice(0, 3);
+    if (three.length === 0) return 'none';
+    const hard = three.filter((r) => r === 'too_hard').length;
+    if (three[0] === 'too_hard' || hard >= 2) return 'ease';
+    if (three[0] === 'too_easy') return hard === 0 ? 'progress' : 'hold';
+    return 'keep';
+  };
+  const changed: string[] = [];
+  for (let i = 0; i < SCENARIOS.length; i += 1) {
+    const s = SCENARIOS[i];
+    const recorded = hardened.scenarios[i];
+    if (recorded.anthropic.length === 0 || kind(s.name) === 'meal') continue;
+    const line = bodyOf(recorded).system.split('\n').find((l: string) => l.startsWith('- Adaptation:'));
+    if (!line) continue; // no block: a failed read, or nothing on file
+    const ratings = (Array.isArray(s.ratings) ? s.ratings : [])
+      .filter((r: { created_at: string }) => now - Date.parse(r.created_at) <= 30 * DAY)
+      .sort((a: { created_at: string }, b: { created_at: string }) => Date.parse(b.created_at) - Date.parse(a.created_at))
+      .map((r: { rating: string }) => r.rating);
+    const activity = workoutActivity(Array.isArray(s.workouts) ? s.workouts : [], new Date(now));
+    const { decision } = explainAdaptation(ratings, activity);
+    if (decision !== ratingsOnly(ratings)) changed.push(`${s.name}: ${ratingsOnly(ratings)} -> ${decision}`);
+  }
+  // Three "too easy" ratings and no workout logged: the old rule progressed,
+  // the new one holds and says the record is too thin to progress from.
+  assert.deepEqual(changed, ['plan: ratings progress, no workouts: progress -> hold']);
+  const held = bodyOf(hardened.scenarios[names(SCENARIOS).indexOf('plan: ratings progress, no workouts')]).system;
+  assert.ok(held.includes('- Adaptation: The latest ratings say too easy, but fewer than 2 workouts were logged in the last 14 days'));
+
+  // The sanitizer: every field of the 60 scenarios is ASCII, so the old
+  // allow-list and the new one give the same text, and no request changed.
+  const asciiOnly = (value: unknown, max = 200) => String(value ?? '')
+    // deno-lint-ignore no-control-regex
+    .replace(/[\s\x00-\x1f\x7f-\x9f]+/g, ' ').replace(/[^\w ,.'()/-]/g, '').replace(/ {2,}/g, ' ').slice(0, max).trim();
+  for (const s of SCENARIOS) {
+    const fields = [
+      s.profile?.fitness_goal, s.profile?.fitness_level, s.profile?.gender,
+      s.body?.injuries, s.body?.mealPreference, s.body?.allergies,
+      ...(Array.isArray(s.body?.equipment) ? s.body.equipment : []),
+    ];
+    for (const field of fields) {
+      for (const max of [20, 50, 100, 200, 300]) assert.equal(sanitizeForPrompt(field, max), asciiOnly(field, max), `${s.name}: ${field}`);
+    }
+  }
+
+  // The chat window: none of the 60 carries a tagged coach turn, so every
+  // coach turn was already dropped and the new trimming at the ends is moot.
+  for (const p of reachedModel.filter((x) => kind(x.name) === 'chat')) {
+    const roles = bodyOf(p.after).messages.map((m: { role: string }) => m.role);
+    assert.ok(roles.every((r: string) => r === 'user'), p.name);
+  }
+
+  // What the round added to the recording: requests the 60 do not cover.
+  for (const name of [
+    'plan: an injury written in Arabic', 'plan: an injury written in Russian', 'plan: an injury written only in emoji',
+    'plan: "no" in Russian is no injury', 'nutrition: allergies written in Russian', 'plan: a goal and level written in Arabic',
+    'chat: the eleventh question, the window opens with the user', 'chat: a history ending with a coach turn, the turn is dropped',
+    'meal: a steered meal name is replaced', 'meal: a protein shake keeps its name',
+  ]) {
+    assert.ok(hardened.scenarios.some((s: Recorded) => s.name === name), name);
+  }
+});
+
 // ------------------------------------------------------------------- purity
 
 test('the modules that build and check prompts are pure: no Deno, no network, no npm: imports', () => {
@@ -363,6 +455,7 @@ test('the modules that build and check prompts are pure: no Deno, no network, no
     'history-tag.ts': [],
     'meal-path.ts': [],
     'sanitize.ts': [],
+    'stripe-event.ts': [],
   };
   for (const [file, imports] of Object.entries(expected)) {
     const source = shared(file);

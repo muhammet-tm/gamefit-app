@@ -9,8 +9,9 @@ GameFit is a mobile-first web app that turns workouts into an RPG: you log a
 workout, earn XP and coins, keep a daily streak, level up through ranks
 (Bronze → Silver → Gold → Platinum → Apex), evolve an avatar, chat with an AI
 coach ("Coach G"), and spend coins in an accessory shop. Premium
-(Stripe subscription, AED 29.99/mo or 214.99/yr) unlocks unlimited AI
-coaching, advanced plans, and nutrition extras.
+(Stripe subscription, AED 29.99/mo or 214.99/yr) raises the AI coaching
+limit to 100 requests a day, adds meal-photo analysis (30 photos a day), and
+nutrition extras.
 
 ## Stack (target)
 

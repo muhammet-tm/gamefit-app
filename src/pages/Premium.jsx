@@ -1,25 +1,33 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, BarChart2, Brain, Check, Crown, Shield, Trophy, Zap } from 'lucide-react';
+import { ArrowLeft, BarChart2, Brain, Check, Crown, Trophy, Zap } from 'lucide-react';
 import { useGameFit } from '@/lib/GameFitContext';
 import { COACH_NAME } from '@/lib/coach';
 import { invokeFunction } from '@/api/supabase';
 import { track } from '@/lib/analytics';
 import { hidePurchases } from '@/lib/platform';
+import { FREE_MONTHLY_LIMIT, PREMIUM_DAILY_PHOTO_LIMIT, PREMIUM_DAILY_TEXT_LIMIT } from '@/lib/premiumLimits';
 
 const PLANS = [
   { id: 'monthly', label: 'Monthly', price: 'AED 29.99', period: '/month', priceId: null, badge: null },
   { id: 'yearly',  label: 'Yearly',  price: 'AED 214.99', period: '/year', priceId: null, badge: 'BEST VALUE — Save 40%' },
 ];
 
+// Icon colours are the chart series tokens, set per theme (the dark theme's
+// literals were 1.8 to 3.4:1 on the light theme). Every entry is something the
+// code actually reserves for Premium; the limits come from src/lib/premiumLimits.js.
+// Until 30 November 2026 this list also claimed coaching with no cap, a
+// Premium-only global leaderboard, "advanced analytics", and exclusive avatar items, none of
+// which the app restricts to Premium.
 const FEATURES = [
-  { icon: Trophy,   color: 'var(--gf-ember-text)', title: 'Global Leaderboard',       desc: 'Compete with athletes worldwide and climb the ranks' },
-  { icon: Brain,    color: '#7FBBD4', title: 'Personalized Nutrition',    desc: 'AI-generated meal plans tailored to your exact fitness profile' },
-  { icon: Zap,      color: 'var(--gf-gold-text)', title: 'Unlimited AI Coaching',     desc: `Unlimited ${COACH_NAME} requests: workouts, advice and plans` },
-  { icon: BarChart2,color: '#4FC3F7', title: 'Advanced Analytics',        desc: 'Deep stats on progress, body composition trends & insights' },
-  { icon: Shield,   color: '#E5614A', title: 'Exclusive Avatar Items',    desc: 'Unlock premium skins, accessories & legendary tier gear' },
-  { icon: Crown,    color: 'var(--gf-ember-text)', title: 'Premium Badge',             desc: 'Show off the PRO badge on your profile and leaderboard' },
+  { icon: Zap,      color: 'var(--gf-gold-text)', title: `${PREMIUM_DAILY_TEXT_LIMIT} AI Coaching Requests a Day`,
+    desc: `Workout plans, one-day meal plans and chat with ${COACH_NAME}, instead of ${FREE_MONTHLY_LIMIT} requests a month on the free plan` },
+  { icon: Brain,    color: 'var(--chart-2)', title: 'Meal-Photo Analysis',
+    desc: `Up to ${PREMIUM_DAILY_PHOTO_LIMIT} photo analyses a day, with calories and macronutrients you can correct before saving` },
+  { icon: BarChart2,color: 'var(--chart-2)', title: 'Macronutrients in Your Meal Log', desc: 'Protein, carbohydrate and fat shown for each logged meal' },
+  { icon: Trophy,   color: 'var(--gf-ember-text)', title: 'Premium Marketplace Rewards', desc: 'Rewards in the Marketplace that are reserved for Premium members' },
+  { icon: Crown,    color: 'var(--gf-ember-text)', title: 'PRO Badge',                  desc: 'Shown on your profile' },
 ];
 
 export default function Premium() {
@@ -57,27 +65,28 @@ export default function Premium() {
 
   if (isPremium) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center"
+      <main className="min-h-screen flex flex-col items-center justify-center px-6 text-center"
         style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
         <Zap size={54} strokeWidth={1.8} aria-hidden="true" className="mx-auto mb-4" style={{ color: 'var(--gf-gold-text)' }} />
-        <h2 className="font-heading font-black text-3xl mb-2" style={{ color: 'var(--gf-text-primary)' }}>You're Premium!</h2>
+        <h1 className="font-heading font-black text-3xl mb-2" style={{ color: 'var(--gf-text-primary)' }}>You're Premium!</h1>
         <p className="font-body text-sm mb-6" style={{ color: 'var(--gf-text-secondary)' }}>All premium features are unlocked for you.</p>
         <button onClick={() => navigate(-1)}
           className="gf-cta px-8 py-3.5 rounded-2xl font-heading font-black text-lg">
           Back
         </button>
-      </div>
+      </main>
     );
   }
 
   return (
-    <div className="min-h-screen pb-10" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+    <main className="min-h-screen pb-10" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       {/* Header */}
       <div className="flex items-center gap-3 px-5 pt-12 pb-4"
         style={{ backgroundColor: 'var(--gf-bg-surface)', borderBottom: '1px solid var(--gf-border)' }}>
-        <button onClick={() => navigate(-1)} className="w-10 h-10 rounded-xl flex items-center justify-center"
+        <button onClick={() => navigate(-1)} type="button" aria-label="Go back"
+          className="w-10 h-10 rounded-xl flex items-center justify-center"
           style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
-          <ArrowLeft size={18} color="var(--gf-text-secondary)" />
+          <ArrowLeft size={18} color="var(--gf-text-secondary)" aria-hidden="true" />
         </button>
         <h1 className="font-heading font-black text-2xl" style={{ color: 'var(--gf-text-primary)' }}>Go Premium</h1>
       </div>
@@ -98,7 +107,7 @@ export default function Premium() {
 
       {/* Features */}
       <div className="px-5 mt-6 space-y-3">
-        <h3 className="font-heading font-black text-xl mb-4" style={{ color: 'var(--gf-text-primary)' }}>What You Get</h3>
+        <h2 className="font-heading font-black text-xl mb-4" style={{ color: 'var(--gf-text-primary)' }}>What You Get</h2>
         {FEATURES.map((f, i) => {
           const Icon = f.icon;
           return (
@@ -108,14 +117,14 @@ export default function Premium() {
               className="flex items-center gap-4 p-4 rounded-2xl"
               style={{ backgroundColor: 'var(--gf-bg-surface)', border: '1px solid var(--gf-border)' }}>
               <div className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0"
-                style={{ backgroundColor: `${f.color}18` }}>
-                <Icon size={20} color={f.color} />
+                style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
+                <Icon size={20} aria-hidden="true" style={{ color: f.color }} />
               </div>
               <div className="flex-1">
                 <p className="font-body font-semibold text-sm" style={{ color: 'var(--gf-text-primary)' }}>{f.title}</p>
                 <p className="font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>{f.desc}</p>
               </div>
-              <Check size={16} color="#5FBF7C" />
+              <Check size={16} aria-hidden="true" style={{ color: 'var(--gf-success)' }} />
             </motion.div>
           );
         })}
@@ -123,23 +132,27 @@ export default function Premium() {
 
       {/* Plan selector */}
       <div className="px-5 mt-7">
-        <h3 className="font-heading font-black text-xl mb-4" style={{ color: 'var(--gf-text-primary)' }}>Choose Your Plan</h3>
+        <h2 className="font-heading font-black text-xl mb-4" style={{ color: 'var(--gf-text-primary)' }}>Choose Your Plan</h2>
         <div className="grid grid-cols-2 gap-3 mb-5">
+          {/* The chosen plan shows by its gold edge and gold price, and says
+              so to a screen reader (aria-pressed). Both used the dark
+              theme's #7FBBD4, which as text was 1.8:1 on the light theme;
+              the badge's white on it was 2.1:1. */}
           {PLANS.map(plan => (
-            <button key={plan.id} onClick={() => setSelectedPlan(plan.id)}
+            <button key={plan.id} type="button" onClick={() => setSelectedPlan(plan.id)} aria-pressed={selectedPlan === plan.id}
               className="p-4 rounded-2xl text-left transition-all relative overflow-hidden"
               style={{
-                backgroundColor: selectedPlan === plan.id ? 'rgba(127, 187, 212,0.12)' : 'var(--gf-bg-surface)',
-                border: `2px solid ${selectedPlan === plan.id ? '#7FBBD4' : 'var(--gf-border)'}`,
+                backgroundColor: 'var(--gf-bg-surface)',
+                border: `2px solid ${selectedPlan === plan.id ? 'var(--gf-gold)' : 'var(--gf-border)'}`,
               }}>
               {plan.badge && (
                 <div className="absolute -top-0.5 -right-0.5 px-2 py-0.5 rounded-bl-xl rounded-tr-xl font-body text-[9px] font-black"
-                  style={{ backgroundColor: '#7FBBD4', color: 'white' }}>
+                  style={{ backgroundColor: 'var(--gf-gold)', color: 'var(--gf-on-accent)' }}>
                   {plan.badge}
                 </div>
               )}
               <p className="font-heading font-black text-base mb-0.5" style={{ color: 'var(--gf-text-primary)' }}>{plan.label}</p>
-              <p className="font-heading font-black text-2xl" style={{ color: selectedPlan === plan.id ? '#7FBBD4' : 'var(--gf-text-primary)' }}>
+              <p className="font-heading font-black text-2xl" style={{ color: selectedPlan === plan.id ? 'var(--gf-gold-text)' : 'var(--gf-text-primary)' }}>
                 {plan.price}
               </p>
               <p className="font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>{plan.period}</p>
@@ -150,7 +163,7 @@ export default function Premium() {
         {/* CTA */}
         {checkoutError && (
           <div className="mb-3 px-4 py-3 rounded-xl text-sm font-body"
-            style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: '#E5614A', border: '1px solid rgba(239,68,68,0.3)' }}>
+            style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: 'var(--gf-error)', border: '1px solid rgba(239,68,68,0.3)' }}>
             {checkoutError}
           </div>
         )}
@@ -181,6 +194,6 @@ export default function Premium() {
           </>
         )}
       </div>
-    </div>
+    </main>
   );
 }

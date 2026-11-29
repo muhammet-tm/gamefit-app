@@ -18,7 +18,7 @@ export default function NotFound() {
   const { pathname } = useLocation();
 
   return (
-    <div
+    <main
       className="min-h-screen flex items-center justify-center px-6"
       style={{ backgroundColor: 'var(--gf-bg-primary)' }}
     >
@@ -71,6 +71,6 @@ export default function NotFound() {
           </Link>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
