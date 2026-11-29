@@ -59,28 +59,36 @@ export default function Dashboard() {
 
   return (
     <PullToRefresh onRefresh={handlePullRefresh} disabled={refreshing}>
-      <div className="min-h-screen pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+      <main className="min-h-screen pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
         <ScreenTransition direction="forward">
-        {/* Header */}
+        {/* Header. The greeting is the screen's one h1, so Home has a
+            top-level heading like every other screen. It looks as it did. */}
       <div className="flex items-center justify-between px-5 pt-12 pb-4"
         style={{ backgroundColor: 'var(--gf-bg-surface)', borderBottom: '1px solid var(--gf-border)' }}>
-        <div>
-          <p className="font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>Welcome back</p>
-          <h2 className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>
+        <h1>
+          <span className="block font-body text-xs font-normal" style={{ color: 'var(--gf-text-secondary)' }}>Welcome back</span>
+          {' '}
+          <span className="block font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>
             {user.first_name}
-          </h2>
-        </div>
+          </span>
+        </h1>
         <div className="flex items-center gap-3">
-          <button onClick={toggleTheme} className="w-10 h-10 rounded-xl flex items-center justify-center transition-all active:scale-90"
+          <button onClick={toggleTheme} type="button"
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="w-10 h-10 rounded-xl flex items-center justify-center transition-all active:scale-90"
             style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
-            {theme === 'dark' ? <Sun size={18} color="var(--gf-ember-text)" /> : <Moon size={18} color="var(--gf-gold-text)" />}
+            {theme === 'dark'
+              ? <Sun size={18} color="var(--gf-ember-text)" aria-hidden="true" />
+              : <Moon size={18} color="var(--gf-gold-text)" aria-hidden="true" />}
           </button>
-          <button onClick={() => setShowNotifs(true)} className="relative w-10 h-10 rounded-xl flex items-center justify-center"
+          <button onClick={() => setShowNotifs(true)} type="button"
+            aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+            className="relative w-10 h-10 rounded-xl flex items-center justify-center"
             style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
-            <Bell size={18} color="var(--gf-text-secondary)" />
+            <Bell size={18} color="var(--gf-text-secondary)" aria-hidden="true" />
             {unreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white"
-                style={{ backgroundColor: '#E5614A' }}>{unreadCount}</span>
+              <span aria-hidden="true" className="absolute -top-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold"
+                style={{ backgroundColor: 'var(--gf-error)', color: 'var(--gf-on-error)' }}>{unreadCount}</span>
             )}
           </button>
         </div>
@@ -206,7 +214,7 @@ export default function Dashboard() {
 
         {/* Recent Activity */}
         <div>
-          <h3 className="font-heading font-black text-lg mb-3" style={{ color: 'var(--gf-text-primary)' }}>Recent Activity</h3>
+          <h2 className="font-heading font-black text-lg mb-3" style={{ color: 'var(--gf-text-primary)' }}>Recent Activity</h2>
           <div className="space-y-2">
             {recentWorkouts.length === 0 && (
               <button onClick={() => navigate('/train')}
@@ -246,10 +254,10 @@ export default function Dashboard() {
       </div>
         </ScreenTransition>
 
-        <BottomNav />
         <LevelUpOverlay />
         {showNotifs && <NotificationsPanel onClose={() => setShowNotifs(false)} />}
-      </div>
+      </main>
+      <BottomNav />
     </PullToRefresh>
   );
 }

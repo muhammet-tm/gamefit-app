@@ -29,17 +29,22 @@ export default function XPRing({
   const offset = c * (1 - pct);
   const startOffset = c * (1 - startPct);
 
+  // The progressbar role sits on the ring itself, not on the wrapper. The
+  // wrapper holds the children too, and on Home the child is the tappable
+  // avatar: a progressbar may not contain a button (axe nested-interactive),
+  // because a screen reader treats the bar as one atomic value and never
+  // reaches the control inside it.
   return (
     <div
       className="relative"
       style={{ width: size, height: size }}
-      role="progressbar"
-      aria-valuemin={0}
-      aria-valuemax={Math.round(max)}
-      aria-valuenow={Math.round(value)}
-      aria-label={label}
     >
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="absolute inset-0" aria-hidden="true">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="absolute inset-0"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(max)}
+        aria-valuenow={Math.round(value)}
+        aria-label={label}>
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor="#E53E3E" />

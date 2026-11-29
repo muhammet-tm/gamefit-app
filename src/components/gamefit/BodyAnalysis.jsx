@@ -100,7 +100,10 @@ export default function BodyAnalysis({ workouts }) {
                     style={{ backgroundColor: meta.color }} />
                   <span className="font-body text-sm font-medium" style={{ color: 'var(--gf-text-primary)' }}>{m.name}</span>
                 </div>
-                <span className="font-body text-xs font-semibold" style={{ color: meta.color }}>
+                {/* The swatch and the bar carry the region's colour; the count
+                    is text, so it takes a text token. In the region colour it
+                    measured 1.77 to 3.41:1 on the light theme's white. */}
+                <span className="font-body text-xs font-semibold" style={{ color: 'var(--gf-text-secondary)' }}>
                   {m.count} session{m.count > 1 ? 's' : ''}
                 </span>
               </div>
@@ -124,7 +127,7 @@ export default function BodyAnalysis({ workouts }) {
           style={{ backgroundColor: 'rgba(127, 187, 212,0.1)', border: '1px solid rgba(127, 187, 212,0.3)' }}>
           <span className="h-2.5 w-2.5 shrink-0 rounded-sm" aria-hidden="true"
             style={{ backgroundColor: MUSCLE_META[leastTrained.name]?.color }} />
-          <p className="font-body text-xs" style={{ color: '#7FBBD4' }}>
+          <p className="font-body text-xs" style={{ color: 'var(--gf-text-primary)' }}>
             You haven't trained <strong>{leastTrained.name}</strong> yet — try mixing it in!
           </p>
         </div>

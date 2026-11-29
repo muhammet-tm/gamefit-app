@@ -83,16 +83,20 @@ export default function StreakCalendar() {
             <Flame size={22} color="var(--gf-ember-text)" fill={streak > 0 ? '#FF6B00' : 'none'} />
           </div>
           <div>
-            <div className="flex items-baseline gap-1.5">
+            {/* The streak figure is this card's heading ("3 day streak"), so
+                the calendar is a section a screen reader can jump to, under
+                the screen's h1. Same look as before. */}
+            <h2 className="flex items-baseline gap-1.5">
               <motion.span key={streak} className="font-heading font-black text-3xl leading-none"
                 style={{ color: 'var(--gf-text-primary)' }}
                 initial={{ scale: 1.3, color: 'var(--gf-ember-text)' }} animate={{ scale: 1 }}>
                 {streak}
               </motion.span>
-              <span className="font-body text-sm" style={{ color: 'var(--gf-text-secondary)' }}>
+              {' '}
+              <span className="font-body text-sm font-normal" style={{ color: 'var(--gf-text-secondary)' }}>
                 day streak
               </span>
-            </div>
+            </h2>
             {user.best_streak > 0 && (
               <div className="flex items-center gap-1 mt-0.5">
                 <Trophy size={11} color="var(--gf-text-secondary)" />
@@ -105,18 +109,19 @@ export default function StreakCalendar() {
         </div>
         {/* month nav */}
         <div className="flex items-center gap-1">
-          <button onClick={() => nav(-1)} className="w-8 h-8 rounded-lg flex items-center justify-center"
+          <button onClick={() => nav(-1)} type="button" aria-label="Previous month"
+            className="w-8 h-8 rounded-lg flex items-center justify-center"
             style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
-            <ChevronLeft size={15} color="var(--gf-text-secondary)" />
+            <ChevronLeft size={15} color="var(--gf-text-secondary)" aria-hidden="true" />
           </button>
-          <span className="font-body text-xs font-medium w-24 text-center"
+          <span className="font-body text-xs font-medium w-24 text-center" aria-live="polite"
             style={{ color: 'var(--gf-text-secondary)' }}>
             {monthLabel}
           </span>
-          <button onClick={() => nav(1)} disabled={!canGoForward}
+          <button onClick={() => nav(1)} disabled={!canGoForward} type="button" aria-label="Next month"
             className="w-8 h-8 rounded-lg flex items-center justify-center"
             style={{ backgroundColor: 'var(--gf-bg-elevated)', opacity: canGoForward ? 1 : 0.35 }}>
-            <ChevronRight size={15} color="var(--gf-text-secondary)" />
+            <ChevronRight size={15} color="var(--gf-text-secondary)" aria-hidden="true" />
           </button>
         </div>
       </div>

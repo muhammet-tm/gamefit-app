@@ -54,6 +54,7 @@
     --gf-ember-text: #B13A09;  /* 5.5:1 on --gf-bg-primary */
     --gf-success: #1F7A45;
     --gf-error: #B3301C;
+    --gf-on-error: #FFFFFF;    /* label on an --gf-error fill (6.3:1) */
     /* The action gradient. White text measures 4.85:1 on the red end and
        4.81:1 on the orange end, so it passes AA across the whole button. It
        is the same in both themes, and never used for a destructive action. */
@@ -61,6 +62,18 @@
     --gf-cta-to: #C8470E;
     --gf-on-cta: #FFFFFF;
     --gf-on-accent: #141416;   /* ink on gold or ember fills */
+    /* Rank tier names as TEXT. The tier colours in
+       src/components/avatar/tiers.js are fills, tuned for charcoal, and as
+       text on this theme's white they measured 1.77 to 3.41:1 (axe, 29
+       November 2026). Same split as --gf-gold / --gf-gold-text: fills keep
+       the tier colour, labels use these. Each clears 4.5:1 on the page,
+       surface and elevated grounds and on a tier-tinted chip;
+       scripts/check-avatar-contrast.mjs reads them from this file. */
+    --gf-tier-1-text: #7A4E2E;  /* Beginner */
+    --gf-tier-2-text: #4E5A63;  /* Novice */
+    --gf-tier-3-text: #7A5005;  /* Intermediate */
+    --gf-tier-4-text: #1F5F7A;  /* Advanced */
+    --gf-tier-5-text: #A13408;  /* Elite */
     /* Back-compat aliases: files still reference the old names. Kept so the
        token swap is one commit, then removed as components are migrated. */
     --gf-green: var(--gf-gold);
@@ -133,10 +146,20 @@
     --gf-ember-text: #FF6B00;  /* 6.5:1 on --gf-bg-primary */
     --gf-success: #5FBF7C;
     --gf-error: #E5614A;
+    --gf-on-error: #141416;    /* white on this coral is 3.4:1; ink is 5.4 */
     --gf-cta-from: #D92B2B;
     --gf-cta-to: #C8470E;
     --gf-on-cta: #FFFFFF;
     --gf-on-accent: #141416;
+    /* Rank tier names as text, see the light block. Novice, Intermediate and
+       Advanced are their fills. Beginner (#C08657) and Elite (#E0680E) are
+       lifted: as fills they are 4.75 and 4.30:1 on --gf-bg-elevated and
+       lower on a tinted chip, where the Avatar screen sets its tier badge. */
+    --gf-tier-1-text: #D09A6C;
+    --gf-tier-2-text: #B9C4CC;
+    --gf-tier-3-text: #F4B044;
+    --gf-tier-4-text: #7FBBD4;
+    --gf-tier-5-text: #FF7F2A;
     /* Back-compat aliases, see the light block. */
     --gf-green: var(--gf-gold);
     --gf-amber: var(--gf-ember);

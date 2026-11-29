@@ -24,12 +24,27 @@ export const TIER_GLOW = {
 // Labels (November 2026): the metal names became training levels, Beginner
 // to Elite, to match the athlete cast. The colours, and the metal names in
 // the comments above, are unchanged.
+//
+// `color` is a FILL (emblems, rings, bars, chips) and is one value in both
+// themes. `text` is the colour for a tier name set as text, and it differs
+// per theme: as text on the light theme's white, the fills measured 1.77
+// (Novice) to 3.41:1 (Elite). It is a CSS variable defined in src/index.css
+// for both themes, the same split as --gf-gold and --gf-gold-text, so a label
+// follows the theme toggle without any component reading the theme.
+// scripts/check-avatar-contrast.mjs gates every `text` value on both themes.
+//
+// Use `color`, not `text`, on a screen that paints a literal charcoal ground
+// in both themes (the workout-complete screen): there the variable would
+// resolve to the light-theme value on a dark ground.
+//
+// The site mirrors only `color`: it has one dark theme, and its tier labels
+// sit on its page and surface grounds, where every fill clears 4.5:1.
 export const TIER_CONFIG = {
-  1: { label: 'Beginner',     color: '#C08657', bg: 'rgba(192,134,87,0.10)',  border: 'rgba(192,134,87,0.35)',  glow: null },
-  2: { label: 'Novice',       color: '#B9C4CC', bg: 'rgba(185,196,204,0.08)', border: 'rgba(185,196,204,0.35)', glow: '#B9C4CC' },
-  3: { label: 'Intermediate', color: '#F4B044', bg: 'rgba(244,176,68,0.08)',  border: 'rgba(244,176,68,0.4)',   glow: '#F4B044' },
-  4: { label: 'Advanced',     color: '#7FBBD4', bg: 'rgba(127,187,212,0.08)', border: 'rgba(127,187,212,0.4)',  glow: '#7FBBD4' },
-  5: { label: 'Elite',        color: '#E0680E', bg: 'rgba(224,104,14,0.10)',  border: 'rgba(224,104,14,0.5)',   glow: '#E0680E' },
+  1: { label: 'Beginner',     color: '#C08657', text: 'var(--gf-tier-1-text)', bg: 'rgba(192,134,87,0.10)',  border: 'rgba(192,134,87,0.35)',  glow: null },
+  2: { label: 'Novice',       color: '#B9C4CC', text: 'var(--gf-tier-2-text)', bg: 'rgba(185,196,204,0.08)', border: 'rgba(185,196,204,0.35)', glow: '#B9C4CC' },
+  3: { label: 'Intermediate', color: '#F4B044', text: 'var(--gf-tier-3-text)', bg: 'rgba(244,176,68,0.08)',  border: 'rgba(244,176,68,0.4)',   glow: '#F4B044' },
+  4: { label: 'Advanced',     color: '#7FBBD4', text: 'var(--gf-tier-4-text)', bg: 'rgba(127,187,212,0.08)', border: 'rgba(127,187,212,0.4)',  glow: '#7FBBD4' },
+  5: { label: 'Elite',        color: '#E0680E', text: 'var(--gf-tier-5-text)', bg: 'rgba(224,104,14,0.10)',  border: 'rgba(224,104,14,0.5)',   glow: '#E0680E' },
 };
 
 // TIER_BADGES (medal emoji per tier) was removed: at both render sites the

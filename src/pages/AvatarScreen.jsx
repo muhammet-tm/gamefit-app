@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   Smartphone, Footprints, Heart, Zap, Watch, VenetianMask, ShoppingBag,
-  Link2, BarChart3,
+  Link2, BarChart3, Lock,
 } from 'lucide-react';
 import { invokeFunction } from '@/api/supabase';
 import BodyAnalysis from '@/components/gamefit/BodyAnalysis';
@@ -98,17 +98,19 @@ export default function AvatarScreen() {
   };
 
   return (
-    <div className="min-h-screen pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+    <>
+    <main className="min-h-screen pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       {/* Header */}
       <div className="px-5 pt-12 pb-4"
         style={{ backgroundColor: 'var(--gf-bg-surface)', borderBottom: '1px solid var(--gf-border)' }}>
         <div className="flex items-center mb-3">
           <h1 className="font-heading font-black text-2xl" style={{ color: 'var(--gf-text-primary)' }}>My Avatar</h1>
         </div>
-        {/* Tabs */}
+        {/* Tabs. Toggle buttons with a pressed state, so the selected one is
+            announced and not only shown in colour. */}
         <div className="flex rounded-xl p-1" style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
           {[['avatar', 'Avatar', VenetianMask], ['shop', 'Shop', ShoppingBag], ['connect', 'Connect', Link2]].map(([t, label, TabIcon]) => (
-            <button key={t} onClick={() => setActiveTab(t)}
+            <button key={t} type="button" onClick={() => setActiveTab(t)} aria-pressed={activeTab === t}
               className="flex-1 py-2.5 rounded-lg font-body font-medium text-sm transition-all flex items-center justify-center gap-1.5"
               style={{ backgroundColor: activeTab === t ? 'var(--gf-green)' : 'transparent', color: activeTab === t ? '#141416' : 'var(--gf-text-secondary)' }}>
               <TabIcon size={15} strokeWidth={2.2} aria-hidden="true" />
@@ -251,9 +253,10 @@ export default function AvatarScreen() {
                 initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}>
                 <div className="absolute inset-0 opacity-10" style={{ background: `radial-gradient(circle at 50% 40%, ${tierCfg.color}, transparent 60%)` }} />
 
-                {/* Tier badge top right */}
+                {/* Tier badge top right. The chip keeps the tier fill; the
+                    name uses the tier's text colour for this theme. */}
                 <div className="absolute top-4 right-4 flex items-center gap-1.5 px-3 py-1 rounded-full font-body text-xs font-bold"
-                  style={{ backgroundColor: `${tierCfg.color}20`, color: tierCfg.color, border: `1px solid ${tierCfg.border}` }}>
+                  style={{ backgroundColor: `${tierCfg.color}20`, color: tierCfg.text, border: `1px solid ${tierCfg.border}` }}>
                   <span>{tierCfg.label}</span>
                 </div>
 
@@ -274,7 +277,7 @@ export default function AvatarScreen() {
                   <p className="font-body text-sm font-semibold" style={{ color: 'var(--gf-text-primary)' }}>
                     {athlete.name} <span style={{ color: 'var(--gf-text-secondary)' }}>· {disciplineOf(athlete)}</span>
                   </p>
-                  <p className="font-body text-xs mt-1" style={{ color: tierCfg.color }}>
+                  <p className="font-body text-xs mt-1" style={{ color: tierCfg.text }}>
                     {currentTier === 1 && 'Reach Level 3 to move up to Novice.'}
                     {currentTier === 2 && 'Intermediate unlocks at Level 5.'}
                     {currentTier === 3 && 'Advanced unlocks at Level 7.'}
@@ -300,7 +303,9 @@ export default function AvatarScreen() {
             <p className="font-body text-xs text-center" style={{ color: 'var(--gf-text-secondary)' }}>
               {xpToNext > 0 ? `${xpToNext.toLocaleString()} XP to next level` : 'Max level reached!'}
             </p>
-            <p className="font-body text-[10px] text-center mt-1" style={{ color: 'rgba(244, 176, 68,0.5)' }}>
+            {/* Gold as text takes --gf-gold-text. This was the gold fill at
+                50% alpha: 1.36:1 on the light card and 3.20:1 on the dark. */}
+            <p className="font-body text-[10px] text-center mt-1" style={{ color: 'var(--gf-gold-text)' }}>
               <Zap size={10} strokeWidth={2.6} className="inline-block align-[-1px] mr-0.5" aria-hidden="true" />
               XP synced from your real workout logs
             </p>
@@ -309,7 +314,7 @@ export default function AvatarScreen() {
           {/* Athlete picker. The ten preset people replaced the body, class,
               skin, and hair controls of the drawn rig. */}
           <div>
-            <h3 className="font-heading font-black text-xl mb-1" style={{ color: 'var(--gf-text-primary)' }}>Your athlete</h3>
+            <h2 className="font-heading font-black text-xl mb-1" style={{ color: 'var(--gf-text-primary)' }}>Your athlete</h2>
             <p className="font-body text-xs mb-3" style={{ color: 'var(--gf-text-secondary)' }}>
               Pick who you train as. Your level, rank, and coins stay the same.
             </p>
@@ -344,33 +349,43 @@ export default function AvatarScreen() {
 
           {/* Body Analysis */}
           <div>
-            <h3 className="font-heading font-black text-xl mb-3" style={{ color: 'var(--gf-text-primary)' }}>Body Analysis</h3>
+            <h2 className="font-heading font-black text-xl mb-3" style={{ color: 'var(--gf-text-primary)' }}>Body Analysis</h2>
             <BodyAnalysis workouts={workouts} />
           </div>
 
           {/* Rank path */}
           <div>
-            <h3 className="font-heading font-black text-xl mb-3" style={{ color: 'var(--gf-text-primary)' }}>Rank path</h3>
-            <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">
+            <h2 id="rank-path-heading" className="font-heading font-black text-xl mb-3" style={{ color: 'var(--gf-text-primary)' }}>Rank path</h2>
+            {/* The row scrolls sideways and holds nothing focusable, so it
+                takes focus itself: without tabIndex a keyboard user could
+                not reach the ranks past the screen edge. */}
+            <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar rounded-2xl"
+              tabIndex={0} role="region" aria-labelledby="rank-path-heading">
               {[1,2,3,4,5].map(tier => {
                 const unlocked = tier <= currentTier;
                 const tc = TIER_CONFIG[tier];
                 const firstLevel = AVATAR_TIER_LEVELS[tier][0];
+                // A locked rank used to fade the whole card to 45%, which
+                // took its text to about 2.2:1. Now only the emblem fades,
+                // the border goes dashed, and the text keeps full contrast.
                 return (
                   <div key={tier} className="flex-shrink-0 flex flex-col items-center gap-1.5 p-3 rounded-2xl transition-all"
                     style={{
                       backgroundColor: unlocked ? `${tc.color}10` : 'var(--gf-bg-surface)',
-                      border: `1.5px solid ${unlocked ? tc.border : 'var(--gf-border)'}`,
-                      opacity: unlocked ? 1 : 0.45,
+                      border: `1.5px ${unlocked ? 'solid' : 'dashed'} ${unlocked ? tc.border : 'var(--gf-border)'}`,
                       minWidth: 84,
                     }}>
-                    <RankEmblem level={firstLevel} size={32} />
+                    <span style={{ opacity: unlocked ? 1 : 0.45 }}>
+                      <RankEmblem level={firstLevel} size={32} />
+                    </span>
                     <span className="font-body text-[11px] font-semibold text-center leading-tight"
-                      style={{ color: unlocked ? tc.color : 'var(--gf-text-secondary)' }}>
+                      style={{ color: unlocked ? tc.text : 'var(--gf-text-secondary)' }}>
                       {tc.label}
                     </span>
-                    <span className="font-body text-[10px] leading-none" style={{ color: 'var(--gf-text-secondary)' }}>
+                    <span className="font-body text-[10px] leading-none flex items-center gap-1" style={{ color: 'var(--gf-text-secondary)' }}>
+                      {!unlocked && <Lock size={9} strokeWidth={2.6} aria-hidden="true" />}
                       Level {firstLevel}
+                      {!unlocked && <span className="sr-only">, locked</span>}
                     </span>
                   </div>
                 );
@@ -395,7 +410,8 @@ export default function AvatarScreen() {
         </div>
       )}
 
-      <BottomNav />
-    </div>
+    </main>
+    <BottomNav />
+    </>
   );
 }

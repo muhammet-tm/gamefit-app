@@ -100,7 +100,7 @@ export default function KitBagShop({ athlete, tier = 1, coins = 0, owned = [], e
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="font-heading font-black text-xl" style={{ color: 'var(--gf-text-primary)' }}>Kit Bag</h3>
+        <h2 className="font-heading font-black text-xl" style={{ color: 'var(--gf-text-primary)' }}>Kit Bag</h2>
         <div className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-body text-sm font-semibold"
           style={{ backgroundColor: 'rgba(255, 107, 0, 0.15)', color: 'var(--gf-ember-text)', border: '1px solid rgba(255, 107, 0, 0.3)' }}>
           <Coins size={14} aria-hidden="true" /> {coins.toLocaleString()} <span className="sr-only">coins</span>
@@ -186,7 +186,7 @@ export default function KitBagShop({ athlete, tier = 1, coins = 0, owned = [], e
             </p>
           )}
           {actionButton}
-          {error && <p role="alert" className="font-body text-xs" style={{ color: '#E5614A' }}>{error}</p>}
+          {error && <p role="alert" className="font-body text-xs" style={{ color: 'var(--gf-error)' }}>{error}</p>}
         </div>
       )}
     </div>

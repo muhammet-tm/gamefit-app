@@ -54,9 +54,10 @@ export default function MonthlySummary() {
   };
 
   return (
-    <div className="min-h-screen pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+    <>
+    <main className="min-h-screen pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       <ScreenTransition direction="forward">
-      <ScreenHeader 
+      <ScreenHeader
         title="Monthly Summary"
         subtitle={`${MONTHS[month - 1]} ${year}`}
       />
@@ -213,8 +214,8 @@ export default function MonthlySummary() {
         </div>
         )}
         </ScreenTransition>
-
+        </main>
         <BottomNav />
-        </div>
+        </>
         );
         }

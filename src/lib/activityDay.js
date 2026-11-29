@@ -36,6 +36,47 @@ export function dubaiMonth(date = new Date()) {
   return dubaiDay(date).slice(0, 7);
 }
 
+/** Whole days from one 'YYYY-MM-DD' to another (b minus a), or NaN. */
+function daysBetween(a, b) {
+  const parse = (s) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(typeof s === 'string' ? s : '');
+    return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : NaN;
+  };
+  return Math.round((parse(b) - parse(a)) / 86_400_000);
+}
+
+/**
+ * The workout streak as it stands right now.
+ *
+ * profiles.current_streak is written only by log_workout(), so it keeps the
+ * value from the last workout until the next one. A player who stops training
+ * still has "current_streak = 5" in the row a month later, and the app used to
+ * show that, along with "Your 5-day streak ends at midnight". The server only
+ * resets the count when the next workout arrives (supabase/migrations/
+ * 20260706120003_functions.sql, log_workout: a gap of more than one Dubai day
+ * starts again at 1).
+ *
+ * This applies the same rule at read time, on the same Dubai calendar, from
+ * columns the profile already has: the streak is alive while the last workout
+ * was today or yesterday in Dubai, and 0 once a whole Dubai day has passed
+ * without one. No database change is needed, and the next workout still gets
+ * the server's answer.
+ *
+ * @param {number} currentStreak   profiles.current_streak
+ * @param {string|null} lastWorkoutDay  profiles.last_workout_day ('YYYY-MM-DD', Dubai)
+ * @param {Date} now
+ * @returns {number}
+ */
+export function liveStreak(currentStreak, lastWorkoutDay, now = new Date()) {
+  const n = Number(currentStreak) || 0;
+  if (n <= 0) return 0;
+  const gap = daysBetween(lastWorkoutDay, dubaiDay(now));
+  // No last workout day means no workout, so no streak. A day in the future
+  // (a device clock behind the server's) is not evidence of a break.
+  if (Number.isNaN(gap)) return 0;
+  return gap <= 1 ? n : 0;
+}
+
 /**
  * Whether an app open still needs reporting.
  *

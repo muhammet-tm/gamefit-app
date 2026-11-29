@@ -57,27 +57,28 @@ export default function Premium() {
 
   if (isPremium) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center"
+      <main className="min-h-screen flex flex-col items-center justify-center px-6 text-center"
         style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
         <Zap size={54} strokeWidth={1.8} aria-hidden="true" className="mx-auto mb-4" style={{ color: 'var(--gf-gold-text)' }} />
-        <h2 className="font-heading font-black text-3xl mb-2" style={{ color: 'var(--gf-text-primary)' }}>You're Premium!</h2>
+        <h1 className="font-heading font-black text-3xl mb-2" style={{ color: 'var(--gf-text-primary)' }}>You're Premium!</h1>
         <p className="font-body text-sm mb-6" style={{ color: 'var(--gf-text-secondary)' }}>All premium features are unlocked for you.</p>
         <button onClick={() => navigate(-1)}
           className="gf-cta px-8 py-3.5 rounded-2xl font-heading font-black text-lg">
           Back
         </button>
-      </div>
+      </main>
     );
   }
 
   return (
-    <div className="min-h-screen pb-10" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+    <main className="min-h-screen pb-10" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       {/* Header */}
       <div className="flex items-center gap-3 px-5 pt-12 pb-4"
         style={{ backgroundColor: 'var(--gf-bg-surface)', borderBottom: '1px solid var(--gf-border)' }}>
-        <button onClick={() => navigate(-1)} className="w-10 h-10 rounded-xl flex items-center justify-center"
+        <button onClick={() => navigate(-1)} type="button" aria-label="Go back"
+          className="w-10 h-10 rounded-xl flex items-center justify-center"
           style={{ backgroundColor: 'var(--gf-bg-elevated)' }}>
-          <ArrowLeft size={18} color="var(--gf-text-secondary)" />
+          <ArrowLeft size={18} color="var(--gf-text-secondary)" aria-hidden="true" />
         </button>
         <h1 className="font-heading font-black text-2xl" style={{ color: 'var(--gf-text-primary)' }}>Go Premium</h1>
       </div>
@@ -150,7 +151,7 @@ export default function Premium() {
         {/* CTA */}
         {checkoutError && (
           <div className="mb-3 px-4 py-3 rounded-xl text-sm font-body"
-            style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: '#E5614A', border: '1px solid rgba(239,68,68,0.3)' }}>
+            style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: 'var(--gf-error)', border: '1px solid rgba(239,68,68,0.3)' }}>
             {checkoutError}
           </div>
         )}
@@ -181,6 +182,6 @@ export default function Premium() {
           </>
         )}
       </div>
-    </div>
+    </main>
   );
 }

@@ -42,9 +42,10 @@ export default function Marketplace() {
   };
 
   return (
-    <div className="min-h-screen pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+    <>
+    <main className="min-h-screen pb-20" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       <ScreenTransition direction="forward">
-      <ScreenHeader 
+      <ScreenHeader
         title="Marketplace"
         subtitle="Spend your coins wisely"
         showBackButton={false}
@@ -222,8 +223,8 @@ export default function Marketplace() {
           </motion.div>
         )}
       </AnimatePresence>
-
-      <BottomNav />
-    </div>
+    </main>
+    <BottomNav />
+    </>
   );
 }

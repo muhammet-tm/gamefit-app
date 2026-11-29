@@ -118,12 +118,12 @@ export default function Train() {
 
   if (phase === 'timer') {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-6"
+      <main className="min-h-screen flex flex-col items-center justify-center px-6"
         style={{ backgroundColor: '#141416' }}>
-        <p className="font-heading font-black text-xl mb-2" style={{ color: '#A1A1AA' }}>
+        <h1 className="font-heading font-black text-xl mb-2" style={{ color: '#A1A1AA' }}>
           <Icon name={disciplineIcon(exerciseType)} size={18} className="inline-block align-[-3px] mr-1.5" />
           {exerciseType}
-        </p>
+        </h1>
         <p className="font-body text-sm mb-8" style={{ color: '#A1A1AA' }}>{intensity} intensity</p>
 
         {/* Circular timer */}
@@ -158,7 +158,7 @@ export default function Train() {
             <Square size={20} /> Cancel
           </button>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -182,7 +182,8 @@ export default function Train() {
   }
 
   return (
-    <div className="min-h-screen pb-24" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
+    <>
+    <main className="min-h-screen pb-24" style={{ backgroundColor: 'var(--gf-bg-primary)' }}>
       <ScreenTransition direction="forward">
       <ScreenHeader 
         title="Log Workout"
@@ -295,7 +296,7 @@ export default function Train() {
         {/* Start Button */}
         {durationError && (
           <div className="mb-3 px-4 py-3 rounded-xl text-sm font-body"
-            style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: '#E5614A', border: '1px solid rgba(239,68,68,0.3)' }}>
+            style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: 'var(--gf-error)', border: '1px solid rgba(239,68,68,0.3)' }}>
             {durationError}
           </div>
         )}
@@ -307,9 +308,9 @@ export default function Train() {
         </button>
       </div>
       </ScreenTransition>
-
-      <BottomNav />
-    </div>
+    </main>
+    <BottomNav />
+    </>
   );
 }
 
@@ -346,14 +347,14 @@ function CompletionScreen({ xp, coins, streak, newBadges, saveError, duration, e
   }, [saveError]);
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-6 py-10"
+    <main className="min-h-screen flex flex-col items-center justify-center px-6 py-10"
       style={{ backgroundColor: '#141416', color: '#F5F5F4' }}>
       <motion.div className="w-full max-w-sm" initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}>
 
-        <h2 className="text-center font-heading text-base font-semibold" style={{ color: '#A1A1AA' }}>
+        <h1 className="text-center font-heading text-base font-semibold" style={{ color: '#A1A1AA' }}>
           {saveError ? 'Not Saved' : 'Workout Complete!'}
-        </h2>
+        </h1>
         <div className="mt-3 flex flex-wrap justify-center gap-2">
           <span className="flex items-center gap-1.5 rounded-full px-3 py-1.5 font-body text-sm font-medium"
             style={{ backgroundColor: '#1E1E21', border: '1px solid #2E2E33' }}>
@@ -393,6 +394,10 @@ function CompletionScreen({ xp, coins, streak, newBadges, saveError, duration, e
             {/* Rank bar: what you had stays dim, what you just earned grows in
                 gold. The gain is the only part that moves. */}
             <div className="mt-8">
+              {/* rank.color, not rank.text: this screen paints a literal
+                  charcoal ground in both themes, and the fills clear 5.3:1 on
+                  #141416. rank.text would resolve to the light theme's dark
+                  label colour here. */}
               <div className="flex items-center justify-between font-body text-[13px]">
                 <span className="font-semibold" style={{ color: rank.color }}>{rank.display}</span>
                 <span style={{ color: '#A1A1AA' }}>
@@ -446,6 +451,6 @@ function CompletionScreen({ xp, coins, streak, newBadges, saveError, duration, e
           Back to Dashboard
         </button>
       </motion.div>
-    </div>
+    </main>
   );
 }
