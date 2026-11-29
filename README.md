@@ -95,10 +95,16 @@ goal, avatar config and so on. XP, coins, streaks, badges, premium status and
 role aren't among them. Strava tokens live in a separate table with no policies
 and no grants at all, so PostgREST cannot reach them with any user key.
 
-That gets verified at the API level rather than in unit tests: a suite calls the
-live REST and RPC endpoints with a real user token, asserting the exact XP and
-coin arithmetic on the happy path and a 401, 403 or 42501 on every attempt to
-write a protected column directly.
+That is tested in the repository, against the real migration files, in an
+in-process Postgres (PGlite): `tests/unit/economy-sql.test.mjs` runs every
+migration, then asserts the exact XP and coin arithmetic, the streak bonuses,
+the level-up bonus, the two daily caps, a "permission denied" on every
+protected profile column for a signed-in user, own-row reads on every user
+table, and the AI credit cap. It is part of `npm run test:unit`, so a
+migration that re-grants a column or changes the arithmetic fails CI. In
+August 2026 the same properties were also checked once by hand against
+production with a test account; that check is recorded in
+`docs/SECURITY_AUDIT_2026-08-25.md` and has no script.
 
 ## Architecture
 
@@ -172,6 +178,44 @@ scripts/                 build-time and art-review tooling
 docs/                    store submission guide, setup notes, images
 android/  ios/           Capacitor native shells
 ```
+
+## Reproducing the checks
+
+Everything below runs from a fresh clone with no account, no key and no
+network call to GameFit's Supabase project or to Anthropic. Node 22 is the
+version CI uses (`.nvmrc`, and `engines` in `package.json`).
+
+```bash
+npm ci
+npm run lint
+npm run check:emoji && npm run check:avatar && npm run check:validation
+npm run test:unit        # Node test runner; the SQL tests run every migration in PGlite
+npm run check:kitbag-sql
+npm run test:eval        # the coach evaluation harness, no model calls
+npm run build
+npm audit
+```
+
+The end-to-end suite needs two build-time values only because
+`src/api/supabase.js` creates the client when it loads. Any unreachable
+address works, and nothing is sent anywhere:
+
+```bash
+VITE_SUPABASE_URL=http://127.0.0.1:9 VITE_SUPABASE_ANON_KEY=dummy npx playwright test
+```
+
+What to expect with that dummy backend: the signed-out tests pass in both
+browsers, the signed-in tests that run against a stubbed Supabase pass in
+Chromium and are skipped in WebKit (which does not apply the stubs to
+cross-origin calls), and `tests/authed.spec.js` skips because it needs a real
+QA account (`E2E_EMAIL`, `E2E_PASSWORD`). On PowerShell, set the two values
+with `$env:VITE_SUPABASE_URL = 'http://127.0.0.1:9'` first. `npx playwright
+install chromium webkit` fetches the browsers the pinned Playwright expects.
+
+The measurements behind the book chapter's performance and accessibility rows
+(first-load size, Lighthouse, axe-core) are scripts in `scripts/measure/`; its
+README says how to run each one. The paid coach evaluations are described in
+`eval/README.md`.
 
 ## Status
 

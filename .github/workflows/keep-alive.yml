@@ -1,0 +1,73 @@
+name: Database keep-alive
+
+# Supabase pauses a Free-plan project after about a week without traffic, and
+# GameFit's project has paused twice (DevOps audit of 29 November 2026, M4).
+# This makes one cheap, read-only request every three days, which counts as
+# activity: a select of one id from `profiles` with the public anon key.
+#
+# What the database answers: the anon role holds no privilege on `profiles`
+# (20260706120002_security.sql revokes everything from anon), so Postgres
+# refuses the select with "permission denied" (SQLSTATE 42501) and PostgREST
+# returns that as HTTP 401. Nothing is read and nothing is written, but the
+# query was planned and refused by Postgres itself, so the database was
+# reached. That answer, or a 2xx if a later migration ever lets anon read an
+# empty result, counts as alive. A paused project answers 5xx or times out; a
+# wrong key is refused by the API gateway with no SQLSTATE, and fails the job.
+#
+# Repository secrets it reads (Settings, Secrets and variables, Actions):
+#   SUPABASE_URL       https://<project ref>.supabase.co
+#   SUPABASE_ANON_KEY  the public anon key, the same value the app ships
+# Without them the job prints a notice and succeeds, so forks stay green.
+#
+# No third-party action runs here: one curl call on the runner. The workflow
+# token gets no permissions at all.
+
+on:
+  schedule:
+    # 06:17 UTC every third day of the month. Off the hour, because scheduled
+    # runs at :00 queue behind everyone else's.
+    - cron: '17 6 */3 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    name: Read-only ping
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: One anonymous read
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::notice title=Keep-alive skipped::Set the repository secrets SUPABASE_URL and SUPABASE_ANON_KEY to enable it."
+            exit 0
+          fi
+          body="$(mktemp)"
+          # Only the HTTP status and the database error code are printed. The
+          # URL and the key never reach the log (GitHub masks secrets anyway).
+          status=$(curl --silent --show-error --output "$body" --write-out '%{http_code}' \
+            --max-time 30 --retry 2 --retry-delay 10 \
+            --header "apikey: $SUPABASE_ANON_KEY" \
+            --header "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            "${SUPABASE_URL%/}/rest/v1/profiles?select=id&limit=1") || status=000
+          # PostgREST's error body is {"code":"42501",...}. Plain sed, no jq.
+          code=$(sed -n 's/.*"code"[[:space:]]*:[[:space:]]*"\([0-9A-Z]\{5\}\)".*/\1/p' "$body" | head -n 1)
+          rm -f "$body"
+          echo "REST answered HTTP $status${code:+, database code $code}"
+          case "$status" in
+            2??) exit 0 ;;
+          esac
+          if [ "$code" = "42501" ]; then
+            echo "Postgres refused the anonymous read, as it should: the database is awake."
+            exit 0
+          fi
+          echo "::error title=Keep-alive failed::HTTP $status${code:+ (code $code)}. A paused project answers 5xx or times out; restore it in the Supabase dashboard. A 401 without a database code means the anon key secret is wrong."
+          exit 1
