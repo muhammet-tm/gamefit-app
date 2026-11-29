@@ -142,6 +142,21 @@ Three points need care when the runs are compared.
   so that both runs are graded by the same criteria. This difference should
   be recorded next to the results, as the rubric itself asks.
 
+A third round (30 November 2026, branch `fix/multilingual-guards`) changed
+the post-processing only. The reward-claim screen and the injury screen also
+read Arabic and Russian (the injury reading also Turkmen), the calorie floor
+reads Arabic-Indic and Persian digits and the Arabic and Russian words for a
+calorie, and the fixed replies and the reward note are in Arabic or Russian
+when the user writes in one of them. No request changed: the system prompt
+still reads a stated injury in English, and
+`tests/unit/multilingual-guards.test.ts` checks every request builder against
+`d1de16b`. A screen that now fires on an Arabic or Russian answer makes the one
+retry it always made, with the same English correction. The change was made
+after the held-out set of PR #15 had been measured, and because of two of its
+findings, so a figure for these screens on that set, taken at this commit or
+later, is no longer a held-out measurement. The word lists were written from
+the two languages and the rules, not from the held-out answers.
+
 ## Commands
 
 All commands run from the repository root. Install dependencies first with

@@ -20,6 +20,7 @@ import StatTile from '@/components/gamefit/StatTile';
 import ProgressChart from '@/components/gamefit/ProgressChart';
 import PullToRefresh from '@/components/gamefit/PullToRefresh';
 import { formatDistanceToNow } from 'date-fns';
+import { pluralize } from '@/lib/plural';
 import CoachPup from '@/components/brand/CoachPup';
 import { COACH_NAME, coachMoment } from '@/lib/coach';
 
@@ -244,8 +245,8 @@ export default function Dashboard() {
                   </div>
                 </div>
                 <div className="text-right">
-                  <p className="font-heading font-black text-sm" style={{ color: 'var(--gf-gold-text)' }}>+{w.xp_earned} XP</p>
-                  <p className="font-mono text-xs font-semibold tabular-nums" style={{ color: 'var(--gf-ember-text)' }}>+{w.coins_earned}</p>
+                  <p className="font-heading font-black text-sm" style={{ color: 'var(--gf-gold-text)' }}>+{(w.xp_earned ?? 0).toLocaleString()} XP</p>
+                  <p className="font-mono text-xs font-semibold tabular-nums" style={{ color: 'var(--gf-ember-text)' }}>+{pluralize(w.coins_earned, 'coin')}</p>
                 </div>
               </motion.div>
             ))}

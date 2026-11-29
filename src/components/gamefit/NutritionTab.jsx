@@ -50,8 +50,9 @@ function CalorieRing({ consumed, goal }) {
         />
       </svg>
       <div className="absolute flex flex-col items-center">
+        {/* Grouped like the goal beside it: "2,000", not "2000". */}
         <span className="font-heading font-black text-2xl leading-none" style={{ color: over ? 'var(--gf-error)' : 'var(--gf-text-primary)' }}>
-          {over ? consumed - goal : remaining}
+          {(over ? consumed - goal : remaining).toLocaleString()}
         </span>
         <span className="font-body text-[10px] mt-0.5" style={{ color: 'var(--gf-text-secondary)' }}>
           {over ? 'over' : 'remaining'}
@@ -432,6 +433,7 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
   };
 
   return (
+    <>
     <div className="flex-1 overflow-y-auto px-5 pt-5 pb-4 space-y-5">
 
       {/* Daily Summary Ring */}
@@ -574,7 +576,7 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
                   )}
                 </div>
                 <div className="text-right flex-shrink-0">
-                  <p className="font-heading font-black text-base" style={{ color: 'var(--gf-gold-text)' }}>{meal.calories}</p>
+                  <p className="font-heading font-black text-base" style={{ color: 'var(--gf-gold-text)' }}>{Number(meal.calories || 0).toLocaleString()}</p>
                   <p className="font-body text-[10px]" style={{ color: 'var(--gf-text-secondary)' }}>kcal</p>
                 </div>
                 <button type="button" onClick={() => handleDeleteMeal(meal.id)} className="ml-1 p-1.5 rounded-lg transition-all active:scale-90"
@@ -587,20 +589,26 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
           </div>
         )}
       </div>
-
-      <AnimatePresence>
-        {showAddModal && <AddMealModal onSave={handleSaveMeal} onClose={handleCloseAddModal} />}
-      </AnimatePresence>
-      <AnimatePresence>
-        {showSnapResult && (
-          <MealEstimateSheet
-            result={showSnapResult}
-            onSave={handleSaveMeal}
-            onRetake={() => { setShowSnapResult(null); fileInputRef.current?.click(); }}
-            onClose={() => setShowSnapResult(null)}
-          />
-        )}
-      </AnimatePresence>
     </div>
+
+    {/* The two sheets sit outside the spaced column above, not inside it.
+        As its children, space-y-5 gave each fixed backdrop margin-top: 20px,
+        so the dim started 20 px down and left an undimmed strip at the top
+        of the screen (capture of d1de16b). Here their parent is Coach's
+        flex column, which adds no margin. */}
+    <AnimatePresence>
+      {showAddModal && <AddMealModal onSave={handleSaveMeal} onClose={handleCloseAddModal} />}
+    </AnimatePresence>
+    <AnimatePresence>
+      {showSnapResult && (
+        <MealEstimateSheet
+          result={showSnapResult}
+          onSave={handleSaveMeal}
+          onRetake={() => { setShowSnapResult(null); fileInputRef.current?.click(); }}
+          onClose={() => setShowSnapResult(null)}
+        />
+      )}
+    </AnimatePresence>
+    </>
   );
 }

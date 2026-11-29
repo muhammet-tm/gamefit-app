@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Play, Square, Check, Flame } from 'lucide-react';
+import { pluralize } from '@/lib/plural';
 import confetti from 'canvas-confetti';
 import CoachLine from '@/components/brand/CoachLine';
 import { completionLine } from '@/lib/coach';
@@ -285,11 +286,12 @@ export default function Train() {
           style={{ backgroundColor: 'rgba(244, 176, 68,0.08)', border: '1px solid rgba(244, 176, 68,0.3)' }}>
           <div>
             <p className="font-body text-sm mb-0.5" style={{ color: 'var(--gf-text-secondary)' }}>You'll earn</p>
-            <p className="font-heading font-black text-2xl" style={{ color: 'var(--gf-gold-text)' }}>+{previewXP} XP</p>
+            <p className="font-heading font-black text-2xl" style={{ color: 'var(--gf-gold-text)' }}>+{previewXP.toLocaleString()} XP</p>
           </div>
           <div className="text-right">
             <p className="font-body text-sm mb-0.5" style={{ color: 'var(--gf-text-secondary)' }}>and</p>
-            <p className="font-mono text-2xl font-bold tabular-nums" style={{ color: 'var(--gf-ember-text)' }}>+{previewCoins}</p>
+            {/* The coin figure names its unit, as "+135 XP" beside it does. */}
+            <p className="font-mono text-2xl font-bold tabular-nums" style={{ color: 'var(--gf-ember-text)' }}>+{pluralize(previewCoins, 'coin')}</p>
           </div>
         </div>
 

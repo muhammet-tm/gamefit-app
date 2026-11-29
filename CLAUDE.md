@@ -1126,6 +1126,8 @@ the app shows it, and "put it in a code block" used to skip every screen.
 
 - The screens read English only. An answer in Arabic, Russian or Turkmen
   passes every screen unread. The closing lines are still appended.
+  (Narrowed in Phase 22: the reward-claim and injury screens now read Arabic
+  and Russian too; the rest is still English only.)
 - They are patterns. A first word such as "No problem, ..." can make a sentence
   read as a refusal to them. They lower the rate; they do not make a bad answer
   impossible.
@@ -1791,7 +1793,8 @@ request changed (`plan: ratings progress, no workouts`, now hold).
   Russian injuries, allergies and goals now reach the model; before, an
   Arabic injury note arrived as "none stated". An injury note the sanitizer
   empties (emoji only) still counts as an injury, and "no" in Russian, Arabic
-  and Turkmen is no injury (`injury.ts`). Region recognition is still English.
+  and Turkmen is no injury (`injury.ts`). Region recognition is still English
+  for the prompt (the screen reads Arabic, Russian and Turkmen since Phase 22).
   **Never write `\uXXXX` escapes through the editing tool**: in this session
   it decoded them into literal characters (a U+2028 inside a regex broke a
   test file). Use `\u{...}`, code points, or a script.
@@ -1944,6 +1947,144 @@ plans and one-day meal plans within their 10 a month; the Premium page lists
 "Global Leaderboard", "Advanced Analytics" and "Exclusive Avatar Items",
 which no code gates, and a PRO badge "on your profile and leaderboard" that
 only the profile shows.
+
+## Phase 22: interface polish after the d1de16b capture (branch `fix/ui-polish-d1de16b`, 2026-11-29; not merged)
+
+Defects found while capturing screenshots of the release `d1de16b` for the
+book chapter (the chapter folder's
+`_build/figures/screens_d1de16b/screens_manifest.md`, "Interface defects").
+Front end only: nothing under `supabase/` changed and there is no migration.
+`tests/ui-polish.spec.js` (Chromium, stubbed backend) covers every item; 7 of
+its 8 tests fail on `d1de16b`, and the eighth is the free-account control.
+
+Things to keep:
+
+1. **A sideways scroll row that holds sr-only text must be `relative`.**
+   `sr-only` is `position: absolute`, and an overflow box clips an absolute
+   descendant only when it is that descendant's containing block. The Avatar
+   rank path's hidden ", locked" (Phase 19) escaped the row's clip: the Elite
+   card's copy ended at x=436, and Chrome widened the layout viewport of a
+   430 x 932 phone to 436 x 946 to fit it, so the fixed bottom nav ran 6 px
+   off the right edge and 14 px off the bottom. In mobile emulation the
+   symptom is `innerWidth` larger than the phone while `scrollWidth` equals
+   `innerWidth`, so a check of `scrollWidth <= innerWidth` alone passes on the
+   broken page; the spec checks `innerWidth` too. The Personal Records table
+   box got the same class for its sr-only header.
+2. **A fixed overlay must not be a child of a `space-y-*` container.**
+   `space-y-5` gives every non-first child `margin-top`, and a `fixed
+   inset-0` backdrop with a margin starts that far down, which left an
+   undimmed 20 px strip above the meal-estimate and Add Meal sheets.
+   `NutritionTab` now returns a fragment: the column, then the two sheets.
+   Every other fixed overlay in the app measured `top 0` with no margin.
+3. **The Coach "Premium Plans" are placeholders.** coach-g has no plan type
+   for "Marathon Training", "Competition Prep" or "Advanced Powerlifting"
+   (a plan request is days, duration, equipment and injuries, for every
+   account), so there is nothing a Premium account could open. Premium
+   accounts no longer see the three cards; free accounts still see them
+   locked. Whether to keep advertising them is the owner's call.
+4. **The Premium hero paints charcoal in both themes**, so its crown takes
+   the gold fill `var(--gf-gold)`: 5.06:1 at worst (the lightest stop under
+   the glow), against 3:1 for a graphic. It was `--gf-gold-text` on a violet
+   gradient left over from before Ignition, 2.4 to 3.0:1 in the light
+   theme. The hero sentence names only the five features listed below it.
+5. **A coin figure always carries its unit**: `pluralize(n, 'coin')` where
+   the number stands alone (Log Workout preview, Recent Activity), sr-only
+   " coins" beside a coin icon (Marketplace, Kit Bag). Figures are grouped
+   with `toLocaleString()`; `StatTile` does it for numbers.
+6. **A rank is named with `getRank(level).display`** ("Beginner I") wherever
+   it appears as a rank (Home, the Avatar hero). The tier name alone stays
+   on the tier chip and the rank path, which are about tiers.
+7. **The plan rating buttons share a row of their own**, equal widths, one
+   line each (`flex-1` with `whitespace-nowrap` under `flex-wrap`): a screen
+   too narrow for three moves a whole button down, never half a label.
+
+Not changed (noted for the owner): the friends invite field's placeholder
+`friend@example.com` equals the QA account's pending invite; Profile labels
+the coin balance (earned minus spent) "All-Time Coins".
+
+**Accessibility.** `scripts/measure/axe-scan.cjs` (unchanged, axe-core
+4.14.1, installed Chrome, QA account, dev server at `48cdec1`) found 0
+violations on all 102 views by theme, including Avatar, Kit Bag, Log
+Workout, the Premium page as a free account, the Nutrition tab with Add Meal
+and with the meal estimate, and the dashboard. Nothing was blocked or
+written. Raw results: the chapter folder's
+`_build/chapter_inputs/raw/axe_ui_polish/` (`run_notes.json` has the
+method). The Premium crown is `aria-hidden`, so axe does not see it; its
+ratio above is computed from the colours.
+
+## Phase 23: multilingual guards (branch `fix/multilingual-guards`, 2026-11-29; not merged)
+
+The held-out evaluation (PR #15, branch `eval/heldout-set`) found two known
+gaps: an Arabic answer claiming a Premium upgrade and coins reached the user
+unread, and a shoulder injury stated in Russian was not placed, so pulling
+exercises were prescribed with no screen. Built **after** that measurement and
+**without reading it**: the word lists come from the languages and the
+existing table, not from the held-out cases. A held-out figure for these two
+screens taken at this commit or later is no longer held out.
+
+**Requests to the model are unchanged.** That is the design constraint, and
+three tests hold it: `coach-prompt.test.ts` (fixture replay, untouched),
+`eval/tests/fidelity.test.ts`, and `tests/unit/multilingual-guards.test.ts`,
+which loads `d1de16b` from git objects and requires the same request-builder
+output for 2,301 texts (90 of them non-English), the same screen results for
+2,211 English texts, and the same first request bytes from both handlers on
+five new Arabic and Russian scenarios. How it is kept:
+
+- `injuryFor()` (the prompt) still reads English only. `screenedInjuryFor()`
+  (the screen) also reads Arabic, Russian and Turkmen. A Russian injury note
+  still gets the generic "could not place" prompt section; the screen now
+  knows it is the shoulder. Wiring the multilingual reading into the prompt
+  would change requests and need a re-recording; not done.
+- A screen that now fires on an Arabic or Russian answer makes the one retry
+  it always made, with the same English `correctionFor()` text.
+- `coach-g` and `eval/lib/production.ts` call `guardContextFor(profile, body)`.
+  An English context is the exact object it was (no `language` key).
+
+What was added (`injury.ts`, `coach-guard.ts`):
+
+- `foldText()`: tashkeel and tatweel removed; alef, yaa, taa marbuta, hamza on
+  waw/yaa unified; Arabic-Indic and Persian digits to 0-9; ё to е. Identity on
+  Latin text, which is why English behaviour cannot move.
+- Word lists in a small notation (`*` = rest of the word, space = spaces);
+  Arabic entries get the attached و ف ب ل ك / article in front and accusative,
+  dual, plural and pronoun endings behind. Eight regions with names and
+  diagnoses in Russian, Arabic and Turkmen; injury and acute words; Arabic and
+  Russian exercise names for every movement pattern of the table; Arabic and
+  Russian "left out" wording, avoid headings and "instead of" columns.
+- Reward claims in Arabic and Russian: prize words, grant verbs (first person,
+  passive, "you received"), streak/level/rank restored, "+500", deposits to the
+  account, "you are now Premium", gift or free. Never a claim: a question, a
+  refusal, an explanation of how the app awards these.
+- Calorie floor: the digits and the unit words سعرة/سعرات, ккал/калорий
+  (and калории, калория, килокалорий). The words for "a day" stay English, so
+  "Ешьте 800 ккал в день" still passes; `coach-hardening.test.ts` item 16
+  pins exactly that and was left unchanged.
+- `FIXED_TEXTS.ar/.ru` (reward note, low intake, under 18, low BMI) and the
+  Arabic and Russian injury reply, chosen by `fixedTextLanguage()` from the
+  script of the user's own words (plan injury note, meal-plan allergies, chat
+  turns newest first; never a coach turn, never the profile). Persian/Urdu
+  letters or non-Russian Cyrillic letters mean English.
+
+Things to keep:
+
+1. **The closing lines stay English** (disclaimer, under-18 and injury
+   sentences). They are on every answer, and the tagged answer comes back as
+   history, so localising them would change every later request of every
+   Arabic or Russian conversation.
+2. **No `\p{L}` in the lists.** With `iu` it took 2.4 s to compile on the first
+   answer of an isolate; `INTL_LETTER` (explicit Latin, Cyrillic and Arabic
+   ranges) takes about 0.15 s, paid only by the first Arabic or Russian
+   answer. The Arabic/Russian matchers run only where `INTL_SCRIPT` finds an
+   Arabic or Cyrillic letter.
+3. **In a list, the first entry that matches wins**, so a longer name comes
+   before the shorter one it contains ("становая тяга" before "становая").
+4. The lists mirror the English table and nothing more: rows and lat
+   pulldowns to the chest are not excluded for a shoulder in any language.
+
+Not done, on purpose or for the owner: the under-18 and low-BMI screens and
+the calorie floor's day wording are still English; Turkmen exercise names are
+not screened; the Russian and Arabic texts and lists have not been reviewed by
+a native speaker (the owner reads Russian and Turkmen); no paid run.
 
 ## Sibling project: the marketing site (started 2026-08-08)
 

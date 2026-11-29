@@ -52,7 +52,11 @@ export default function Marketplace() {
         rightAction={<div className="flex items-center gap-2 px-3 py-1.5 rounded-xl"
           style={{ backgroundColor: 'rgba(255, 107, 0, 0.1)', border: '1px solid rgba(255, 107, 0, 0.3)' }}>
           <Coins size={16} strokeWidth={2.3} style={{ color: 'var(--gf-ember-text)' }} aria-hidden="true" />
-          <span className="font-heading font-black text-lg" style={{ color: 'var(--gf-ember-text)' }}>{user.coins}</span>
+          {/* The coin icon is hidden from screen readers, so the unit is
+              spoken from sr-only text, as on the Kit Bag balance. */}
+          <span className="font-heading font-black text-lg" style={{ color: 'var(--gf-ember-text)' }}>
+            {Number(user.coins || 0).toLocaleString()}<span className="sr-only"> coins</span>
+          </span>
         </div>}
       />
         {/* Filter tabs */}
@@ -119,7 +123,7 @@ export default function Marketplace() {
 
                   <div className="flex items-center justify-between">
                     <span className="font-heading font-black text-sm flex items-center gap-1" style={{ color: 'var(--gf-ember-text)' }}>
-                      <Coins size={13} strokeWidth={2.4} aria-hidden="true" />{reward.cost_coins}
+                      <Coins size={13} strokeWidth={2.4} aria-hidden="true" />{Number(reward.cost_coins || 0).toLocaleString()}<span className="sr-only"> coins</span>
                     </span>
                   </div>
 
