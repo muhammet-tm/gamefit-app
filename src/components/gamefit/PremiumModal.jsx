@@ -6,15 +6,17 @@ import { hidePurchases } from '@/lib/platform';
 import { FREE_MONTHLY_LIMIT, PREMIUM_DAILY_PHOTO_LIMIT, PREMIUM_DAILY_TEXT_LIMIT } from '@/lib/premiumLimits';
 
 // The limits are the server's (src/lib/premiumLimits.js). Until 30 November
-// 2026 the Premium column claimed no cap, against a real one of 100 a day.
+// 2026 the Premium column claimed no cap, against a real one of 100 a day, and
+// marked plans, nutrition guidance and avatar customization as Premium-only,
+// which the app does not restrict.
 const FEATURES = [
   { label: 'Workout logging & XP', free: true, premium: true },
   { label: 'Global leaderboard', free: true, premium: true },
   { label: 'AI coaching requests', free: `${FREE_MONTHLY_LIMIT}/month`, premium: `${PREMIUM_DAILY_TEXT_LIMIT}/day` },
   { label: 'Meal photo analysis', free: false, premium: `${PREMIUM_DAILY_PHOTO_LIMIT}/day` },
-  { label: 'Advanced workout plans', free: false, premium: true },
-  { label: 'Nutrition AI guidance', free: false, premium: true },
-  { label: 'Full avatar customization', free: false, premium: true },
+  { label: 'Friends leaderboard', free: true, premium: true },
+  { label: 'Workout and meal plans from the coach', free: true, premium: true },
+  { label: 'Macronutrients in the meal log', free: false, premium: true },
   { label: 'Premium marketplace rewards', free: false, premium: true },
 ];
 

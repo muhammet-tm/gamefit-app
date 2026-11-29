@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, BarChart2, Brain, Check, Crown, Shield, Trophy, Zap } from 'lucide-react';
+import { ArrowLeft, BarChart2, Brain, Check, Crown, Trophy, Zap } from 'lucide-react';
 import { useGameFit } from '@/lib/GameFitContext';
 import { COACH_NAME } from '@/lib/coach';
 import { invokeFunction } from '@/api/supabase';
 import { track } from '@/lib/analytics';
 import { hidePurchases } from '@/lib/platform';
-import { PREMIUM_DAILY_PHOTO_LIMIT, PREMIUM_DAILY_TEXT_LIMIT } from '@/lib/premiumLimits';
+import { FREE_MONTHLY_LIMIT, PREMIUM_DAILY_PHOTO_LIMIT, PREMIUM_DAILY_TEXT_LIMIT } from '@/lib/premiumLimits';
 
 const PLANS = [
   { id: 'monthly', label: 'Monthly', price: 'AED 29.99', period: '/month', priceId: null, badge: null },
@@ -15,17 +15,19 @@ const PLANS = [
 ];
 
 // Icon colours are the chart series tokens, set per theme (the dark theme's
-// literals were 1.8 to 3.4:1 on the light theme). The coaching entry states
-// the server's limits (src/lib/premiumLimits.js); until 30 November 2026 it
-// claimed Premium coaching had no cap.
+// literals were 1.8 to 3.4:1 on the light theme). Every entry is something the
+// code actually reserves for Premium; the limits come from src/lib/premiumLimits.js.
+// Until 30 November 2026 this list also claimed coaching with no cap, a
+// Premium-only global leaderboard, "advanced analytics", and exclusive avatar items, none of
+// which the app restricts to Premium.
 const FEATURES = [
-  { icon: Trophy,   color: 'var(--gf-ember-text)', title: 'Global Leaderboard',       desc: 'Compete with athletes worldwide and climb the ranks' },
-  { icon: Brain,    color: 'var(--chart-2)', title: 'Personalized Nutrition',    desc: 'AI-generated meal plans tailored to your exact fitness profile' },
   { icon: Zap,      color: 'var(--gf-gold-text)', title: `${PREMIUM_DAILY_TEXT_LIMIT} AI Coaching Requests a Day`,
-    desc: `Workouts, advice and plans from ${COACH_NAME}, plus up to ${PREMIUM_DAILY_PHOTO_LIMIT} meal-photo analyses a day` },
-  { icon: BarChart2,color: 'var(--chart-2)', title: 'Advanced Analytics',        desc: 'Deep stats on progress, body composition trends & insights' },
-  { icon: Shield,   color: 'var(--chart-5)', title: 'Exclusive Avatar Items',    desc: 'Unlock premium skins, accessories & legendary tier gear' },
-  { icon: Crown,    color: 'var(--gf-ember-text)', title: 'Premium Badge',             desc: 'Show off the PRO badge on your profile and leaderboard' },
+    desc: `Workout plans, one-day meal plans and chat with ${COACH_NAME}, instead of ${FREE_MONTHLY_LIMIT} requests a month on the free plan` },
+  { icon: Brain,    color: 'var(--chart-2)', title: 'Meal-Photo Analysis',
+    desc: `Up to ${PREMIUM_DAILY_PHOTO_LIMIT} photo analyses a day, with calories and macronutrients you can correct before saving` },
+  { icon: BarChart2,color: 'var(--chart-2)', title: 'Macronutrients in Your Meal Log', desc: 'Protein, carbohydrate and fat shown for each logged meal' },
+  { icon: Trophy,   color: 'var(--gf-ember-text)', title: 'Premium Marketplace Rewards', desc: 'Rewards in the Marketplace that are reserved for Premium members' },
+  { icon: Crown,    color: 'var(--gf-ember-text)', title: 'PRO Badge',                  desc: 'Shown on your profile' },
 ];
 
 export default function Premium() {

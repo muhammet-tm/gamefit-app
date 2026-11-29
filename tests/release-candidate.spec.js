@@ -140,7 +140,8 @@ test.describe('release candidate, signed in against a stubbed backend', () => {
 
     await page.goto('/premium');
     await expect(page.getByText('100 AI Coaching Requests a Day')).toBeVisible();
-    await expect(page.getByText(/up to 30 meal-photo analyses a day/)).toBeVisible();
+    await expect(page.getByText(/Up to 30 photo analyses a day/)).toBeVisible();
+    await expect(page.locator('main')).not.toContainText(/Advanced Analytics|Exclusive Avatar Items/);
     await expect(page.locator('main')).not.toContainText(/unlimited/i);
 
     await page.goto('/coach');
