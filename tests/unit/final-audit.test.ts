@@ -378,6 +378,20 @@ test('n19: no Avatar Coach prompt or label asks about the stats, and the request
 });
 
 // ===================================================================
+// n15. Premium's marketplace rewards are marked "coming soon"
+// ===================================================================
+
+test('n15: the Premium page and sheet say the marketplace rewards are coming soon, as the Marketplace does', () => {
+  const read = (file: string) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+  assert.match(read('src/pages/Premium.jsx'), /title: 'Premium Marketplace Rewards \(coming soon\)'/);
+  assert.match(read('src/components/gamefit/PremiumModal.jsx'), /label: 'Premium marketplace rewards \(coming soon\)'/);
+  for (const file of ['src/pages/Premium.jsx', 'src/components/gamefit/PremiumModal.jsx']) {
+    assert.doesNotMatch(read(file), /['`]Premium [Mm]arketplace [Rr]ewards['`]/, `${file} offers the rewards as available`);
+  }
+  assert.match(read('src/pages/Marketplace.jsx'), /Partner rewards are coming soon\./);
+});
+
+// ===================================================================
 // n10. A meal photo whose analysis failed is removed from the bucket
 // ===================================================================
 
