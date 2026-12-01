@@ -136,7 +136,8 @@ export default function Register() {
             inputMode="numeric"
             autoComplete="one-time-code"
             autoFocus
-            maxLength={OTP_LENGTH ?? OTP_MAX_LENGTH}
+            // No maxLength: it cut a pasted "1234 5678" to "1234 567" before
+            // normalizeOtpInput saw it. That function keeps digits only and caps them.
             placeholder={OTP_LENGTH ? "0".repeat(OTP_LENGTH) : "Code from the email"}
             aria-describedby="otp-code-hint"
             value={otpCode}

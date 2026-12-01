@@ -302,6 +302,23 @@ test('n11: a meal\'s calories of spaces alone are missing, and Arabic-Indic calo
 });
 
 // ===================================================================
+// n12. The sign-up code field has no maxLength
+// ===================================================================
+
+test('n12: a pasted "1234 5678" reaches the normalizer whole, so all 8 digits are kept', async () => {
+  const { normalizeOtpInput } = await import('../../src/lib/otp.js');
+  const source = readFileSync(new URL('../../src/pages/Register.jsx', import.meta.url), 'utf8');
+  const field = source.slice(source.indexOf('id="otp-code"'), source.indexOf('/>', source.indexOf('id="otp-code"')));
+  assert.ok(field.includes('onChange={(e) => setOtpCode(normalizeOtpInput('), 'the field normalizes what is typed or pasted');
+  assert.doesNotMatch(field, /maxLength=/, 'an HTML maxLength would cut "1234 5678" to "1234 567" first');
+  // What the browser hands over is the whole paste; the normalizer keeps the digits, capped at the configured length.
+  assert.equal(normalizeOtpInput('1234 5678', 8), '12345678');
+  assert.equal(normalizeOtpInput('1234 567', 8), '1234567', 'what the old maxLength of 8 left');
+  assert.equal(normalizeOtpInput('1234-5678-90', 10), '1234567890');
+  assert.equal(normalizeOtpInput('123456789012', 8), '12345678');
+});
+
+// ===================================================================
 // n10. A meal photo whose analysis failed is removed from the bucket
 // ===================================================================
 
