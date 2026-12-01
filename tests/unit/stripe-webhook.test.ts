@@ -27,6 +27,13 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const AISHA = { id: id(1), email: 'aisha@gamefit.invalid', name: 'Aisha Khan' };
 const BILAL = { id: id(2), email: 'bilal@gamefit.invalid', name: 'Bilal Rahman' };
 const GONE = { id: id(3), email: 'gone@gamefit.invalid', name: 'Gone User' };
+// The n13 checks (migration 20261201120001), one account per story.
+const CHIDI = { id: id(4), email: 'chidi@gamefit.invalid', name: 'Chidi Okafor' };
+const DANA = { id: id(5), email: 'dana@gamefit.invalid', name: 'Dana Haddad' };
+const EMRE = { id: id(6), email: 'emre@gamefit.invalid', name: 'Emre Yilmaz' };
+const FARAH = { id: id(7), email: 'farah@gamefit.invalid', name: 'Farah Saleh' };
+const GIA = { id: id(8), email: 'gia@gamefit.invalid', name: 'Gia Tran' };
+const HANA = { id: id(9), email: 'hana@gamefit.invalid', name: 'Hana Mori' };
 const T0 = Date.parse('2026-11-20T10:00:00Z') / 1000;
 
 // deno-lint-ignore no-explicit-any
@@ -34,7 +41,7 @@ let db: any;
 
 before(async () => {
   db = await createDatabase();
-  for (const u of [AISHA, BILAL, GONE]) {
+  for (const u of [AISHA, BILAL, GONE, CHIDI, DANA, EMRE, FARAH, GIA, HANA]) {
     await db.query('insert into auth.users (id, email) values ($1, $2)', [u.id, u.email]);
     await db.query('update public.profiles set email = $2, full_name = $3 where id = $1', [u.id, u.email, u.name]);
   }
@@ -49,18 +56,27 @@ type Params = NonNullable<ReturnType<typeof stripeEventParams>>;
 async function apply(params: Params, role = 'service_role') {
   return asRole(db, role, null, async () => (await rows(
     db,
-    'select public.apply_stripe_event($1, $2, $3::timestamptz, $4, $5, $6::uuid) as r',
-    [params.p_event_id, params.p_event_type, params.p_created, params.p_customer_id, params.p_subscription_id, params.p_user_id],
+    'select public.apply_stripe_event($1, $2, $3::timestamptz, $4, $5, $6::uuid, $7) as r',
+    [params.p_event_id, params.p_event_type, params.p_created, params.p_customer_id, params.p_subscription_id, params.p_user_id, params.p_payment_status ?? null],
   ))[0].r);
 }
 
 const profile = async (user: { id: string }) =>
   (await rows(db, 'select account_type, premium_since, stripe_customer_id, stripe_subscription_id from public.profiles where id = $1', [user.id]))[0];
 
-/** Stripe-shaped events. `at` is seconds after T0. */
-const checkout = (eventId: string, user: { id: string } | null, customer: string, sub: string, at: number) => ({
+/** The recorded row of an event. */
+const recorded = async (eventId: string) =>
+  (await rows(db, 'select outcome, user_id, stripe_customer_id, stripe_subscription_id from public.stripe_webhook_events where event_id = $1', [eventId]))[0];
+
+/** Stripe-shaped events. `at` is seconds after T0. A checkout without `paymentStatus` has none in its payload. */
+const checkout = (eventId: string, user: { id: string } | null, customer: string, sub: string, at: number, paymentStatus?: string) => ({
   id: eventId, type: 'checkout.session.completed', created: T0 + at,
-  data: { object: { client_reference_id: user?.id ?? null, customer, subscription: sub } },
+  data: {
+    object: {
+      client_reference_id: user?.id ?? null, customer, subscription: sub,
+      ...(paymentStatus === undefined ? {} : { payment_status: paymentStatus }),
+    },
+  },
 });
 const invoicePaid = (eventId: string, customer: string, sub: string, at: number) => ({
   id: eventId, type: 'invoice.paid', created: T0 + at, data: { object: { customer, subscription: sub } },
@@ -82,7 +98,7 @@ const params = (event: unknown) => {
 test('stripeEventParams: the four handled types map to the database call; others are dropped', () => {
   assert.deepEqual(params(checkout('evt_1', AISHA, 'cus_A', 'sub_1', 0)), {
     p_event_id: 'evt_1', p_event_type: 'checkout.session.completed', p_created: '2026-11-20T10:00:00.000Z',
-    p_customer_id: 'cus_A', p_subscription_id: 'sub_1', p_user_id: AISHA.id,
+    p_customer_id: 'cus_A', p_subscription_id: 'sub_1', p_user_id: AISHA.id, p_payment_status: null,
   });
   assert.equal(params(subscriptionDeleted('evt_2', 'cus_A', 'sub_1', 5)).p_subscription_id, 'sub_1');
   assert.equal(params(invoicePaid('evt_3', 'cus_A', 'sub_1', 5)).p_subscription_id, 'sub_1');
@@ -109,6 +125,27 @@ test('stripeEventParams: expanded objects, metadata, and values that are not wha
   assert.equal(stripeEventParams({ id: 'evt_t', type: 'invoice.paid', created: 'yesterday', data: { object: {} } }), null);
   // A missing object reads as empty fields.
   assert.deepEqual(params({ id: 'evt_n', type: 'invoice.paid', created: T0 }).p_customer_id, null);
+});
+
+test('stripeEventParams: a checkout passes its payment_status; an invoice names its subscription in either API shape', () => {
+  for (const status of ['paid', 'unpaid', 'no_payment_required']) {
+    assert.equal(params(checkout('evt_ps', AISHA, 'cus_A', 'sub_1', 0, status)).p_payment_status, status);
+  }
+  assert.equal(params(checkout('evt_ps', AISHA, 'cus_A', 'sub_1', 0, '  ')).p_payment_status, null);
+  // Only a checkout has a payment status; an invoice's own `status` is not one.
+  const invoice = params({ id: 'evt_ip', type: 'invoice.paid', created: T0, data: { object: { customer: 'cus_A', subscription: 'sub_1', status: 'paid', payment_status: 'paid' } } });
+  assert.equal(invoice.p_payment_status, null);
+  assert.equal(params(subscriptionDeleted('evt_ds', 'cus_A', 'sub_1', 0)).p_payment_status, null);
+  // API version 2025-03-31 and later: the subscription sits under parent.subscription_details.
+  const nested = (type: string) => params({
+    id: 'evt_nested', type, created: T0,
+    data: { object: { customer: 'cus_A', parent: { type: 'subscription_details', subscription_details: { subscription: 'sub_N' } } } },
+  });
+  assert.equal(nested('invoice.paid').p_subscription_id, 'sub_N');
+  assert.equal(nested('invoice.payment_failed').p_subscription_id, 'sub_N');
+  // The top-level field wins when both are present; an invoice with neither names no subscription.
+  assert.equal(params({ id: 'evt_both', type: 'invoice.paid', created: T0, data: { object: { subscription: 'sub_T', parent: { subscription_details: { subscription: 'sub_N' } } } } }).p_subscription_id, 'sub_T');
+  assert.equal(params({ id: 'evt_none', type: 'invoice.paid', created: T0, data: { object: { customer: 'cus_A', parent: null } } }).p_subscription_id, null);
 });
 
 // ============================================================ 2. the SQL
@@ -192,6 +229,121 @@ test('deleting the account deletes its event records', async () => {
   assert.equal((await rows(db, `select count(*)::int as n from public.stripe_webhook_events where user_id = $1`, [GONE.id]))[0].n, 1);
   await db.query('delete from auth.users where id = $1', [GONE.id]);
   assert.equal((await rows(db, `select count(*)::int as n from public.stripe_webhook_events where event_id = 'evt_gone' or stripe_customer_id = 'cus_G'`))[0].n, 0);
+});
+
+// ====================================== 2b. the n13 checks (20261201120001)
+
+test('n13: an unpaid checkout binds the customer and subscription and grants nothing; its invoice.paid then grants', async () => {
+  const unpaid = checkout('evt_n13_c1', CHIDI, 'cus_C', 'sub_C1', 0, 'unpaid');
+  const result = await apply(params(unpaid));
+  assert.equal(result.outcome, 'pending');
+  assert.equal(result.user_id, CHIDI.id);
+  assert.deepEqual(await profile(CHIDI), { account_type: 'regular', premium_since: null, stripe_customer_id: 'cus_C', stripe_subscription_id: 'sub_C1' });
+  assert.deepEqual(await recorded('evt_n13_c1'), { outcome: 'pending', user_id: CHIDI.id, stripe_customer_id: 'cus_C', stripe_subscription_id: 'sub_C1' });
+  // A replay of the pending checkout is applied once.
+  assert.equal((await apply(params(unpaid))).outcome, 'duplicate');
+  assert.equal((await rows(db, `select count(*)::int as n from public.stripe_webhook_events where event_id = 'evt_n13_c1'`))[0].n, 1);
+
+  // Meanwhile, a payment for another subscription of the same customer does not grant.
+  assert.equal((await apply(params(invoicePaid('evt_n13_c_other', 'cus_C', 'sub_C_other', 86400)))).outcome, 'ignored');
+  assert.equal((await profile(CHIDI)).account_type, 'regular');
+
+  // The payment of the checkout's own subscription arrives three days later.
+  const paid = invoicePaid('evt_n13_c_paid', 'cus_C', 'sub_C1', 3 * 86400);
+  assert.equal((await apply(params(paid))).outcome, 'applied');
+  const granted = await profile(CHIDI);
+  assert.equal(granted.account_type, 'premium');
+  assert.equal(new Date(granted.premium_since).toISOString(), new Date((T0 + 3 * 86400) * 1000).toISOString());
+  assert.equal(granted.stripe_customer_id, 'cus_C');
+  assert.equal(granted.stripe_subscription_id, 'sub_C1');
+  // Its replay changes nothing, not even premium_since.
+  assert.equal((await apply(params(paid))).outcome, 'duplicate');
+  assert.deepEqual(await profile(CHIDI), granted);
+});
+
+test('n13: paid and no_payment_required grant, like a checkout that passes no status', async () => {
+  const cases = [
+    { user: DANA, customer: 'cus_D', sub: 'sub_D1', status: 'paid' },
+    { user: EMRE, customer: 'cus_E', sub: 'sub_E1', status: 'no_payment_required' },
+  ];
+  for (const { user, customer, sub, status } of cases) {
+    const eventId = `evt_n13_${status}`;
+    assert.equal((await apply(params(checkout(eventId, user, customer, sub, 10, status)))).outcome, 'applied', status);
+    assert.deepEqual(await profile(user), {
+      account_type: 'premium', premium_since: new Date((T0 + 10) * 1000), stripe_customer_id: customer, stripe_subscription_id: sub,
+    }, status);
+    assert.deepEqual(await recorded(eventId), { outcome: 'applied', user_id: user.id, stripe_customer_id: customer, stripe_subscription_id: sub }, status);
+  }
+});
+
+test('n13: an invoice.paid for a subscription that is not the profile\'s is ignored, recorded, and does not move the order', async () => {
+  const before = await profile(DANA);
+  const other = invoicePaid('evt_n13_d_other', 'cus_D', 'sub_D_other', 20);
+  assert.equal((await apply(params(other))).outcome, 'ignored');
+  assert.deepEqual(await profile(DANA), before);
+  assert.deepEqual(await recorded('evt_n13_d_other'), { outcome: 'ignored', user_id: DANA.id, stripe_customer_id: 'cus_D', stripe_subscription_id: 'sub_D_other' });
+  // Recorded as handled: Stripe's retry is a duplicate, not a second attempt.
+  assert.equal((await apply(params(other))).outcome, 'duplicate');
+  // An ignored event is not the newest applied one, so the profile's own
+  // renewal from an earlier second is still applied, not stale.
+  assert.equal((await apply(params(invoicePaid('evt_n13_d_own', 'cus_D', 'sub_D1', 15)))).outcome, 'applied');
+  assert.deepEqual(await profile(DANA), before);
+});
+
+test('n13: a deletion and an older renewal of the same subscription in the same second end Premium in either arrival order', async () => {
+  assert.equal((await apply(params(checkout('evt_n13_f_c', FARAH, 'cus_F', 'sub_F1', 0, 'paid')))).outcome, 'applied');
+  assert.equal((await apply(params(subscriptionDeleted('evt_n13_f_d', 'cus_F', 'sub_F1', 500)))).outcome, 'applied');
+  assert.equal((await profile(FARAH)).account_type, 'regular');
+  // The renewal from the same second arrives after the deletion: stale, not a re-grant.
+  assert.equal((await apply(params(invoicePaid('evt_n13_f_i', 'cus_F', 'sub_F1', 500)))).outcome, 'stale');
+  assert.equal((await profile(FARAH)).account_type, 'regular');
+  assert.deepEqual(await recorded('evt_n13_f_i'), { outcome: 'stale', user_id: FARAH.id, stripe_customer_id: 'cus_F', stripe_subscription_id: 'sub_F1' });
+
+  // The rule is per subscription: another subscription's payment in that same second applies,
+  // and the renewal that heals the profile binds its subscription.
+  assert.equal((await apply(params(invoicePaid('evt_n13_f_i2', 'cus_F', 'sub_F2', 500)))).outcome, 'applied');
+  assert.equal((await profile(FARAH)).account_type, 'premium');
+  assert.equal((await profile(FARAH)).stripe_subscription_id, 'sub_F2');
+
+  // The other arrival order: the renewal first, then the deletion of the same second.
+  assert.equal((await apply(params(invoicePaid('evt_n13_f_i3', 'cus_F', 'sub_F2', 900)))).outcome, 'applied');
+  assert.equal((await apply(params(subscriptionDeleted('evt_n13_f_d2', 'cus_F', 'sub_F2', 900)))).outcome, 'applied');
+  assert.equal((await profile(FARAH)).account_type, 'regular');
+});
+
+test('n13: one apply_stripe_event, service role only, and the deployed webhook\'s six named parameters still resolve', async () => {
+  const fns = await rows(db, `
+    select pg_get_function_identity_arguments(p.oid) as args, p.prosecdef, p.proconfig,
+           has_function_privilege('anon', p.oid, 'execute') as anon,
+           has_function_privilege('authenticated', p.oid, 'execute') as authenticated,
+           has_function_privilege('service_role', p.oid, 'execute') as service_role,
+           exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0) as public
+      from pg_proc p
+     where p.pronamespace = 'public'::regnamespace and p.proname = 'apply_stripe_event'`);
+  assert.deepEqual(fns, [{
+    args: 'p_event_id text, p_event_type text, p_created timestamp with time zone, p_customer_id text, p_subscription_id text, p_user_id uuid, p_payment_status text',
+    prosecdef: true, proconfig: ['search_path=public, pg_temp'],
+    anon: false, authenticated: false, service_role: true, public: false,
+  }]);
+
+  // PostgREST calls by name. The webhook deployed before this migration sends
+  // six parameters and no payment status, and its checkout grants as before.
+  const byName = async (p: Params) => asRole(db, 'service_role', null, async () => (await rows(
+    db,
+    `select public.apply_stripe_event(p_event_id => $1, p_event_type => $2, p_created => $3::timestamptz,
+                                      p_customer_id => $4, p_subscription_id => $5, p_user_id => $6::uuid) as r`,
+    [p.p_event_id, p.p_event_type, p.p_created, p.p_customer_id, p.p_subscription_id, p.p_user_id],
+  ))[0].r);
+  assert.equal((await byName(params(checkout('evt_n13_old_c', GIA, 'cus_GIA', 'sub_GIA1', 0)))).outcome, 'applied');
+  assert.equal((await profile(GIA)).account_type, 'premium');
+  assert.equal((await byName(params(invoicePaid('evt_n13_old_i', 'cus_GIA', 'sub_GIA1', 60)))).outcome, 'applied');
+  assert.equal((await byName(params(subscriptionDeleted('evt_n13_old_d', 'cus_GIA', 'sub_GIA1', 120)))).outcome, 'applied');
+  assert.equal((await profile(GIA)).account_type, 'regular');
+  // Still service role only when called by name.
+  for (const role of ['anon', 'authenticated']) {
+    await assert.rejects(asRole(db, role, GIA.id, () => rows(db,
+      `select public.apply_stripe_event(p_event_id => 'evt_n13_role', p_event_type => 'invoice.paid', p_created => now(), p_customer_id => 'cus_GIA')`)), /permission denied/, role);
+  }
 });
 
 // ============================================================ 3. the handler
@@ -321,4 +473,24 @@ test('handler: a payment failure emails once, and the billing address when no pr
   assert.equal(state.emails.length, 2);
   assert.deepEqual(state.emails[1].to, ['billing@gamefit.invalid']);
   for (const email of state.emails) assert.doesNotMatch(email.subject + email.text, /[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u, 'no emoji');
+});
+
+test('handler: an unpaid checkout is pending with no welcome email; another subscription\'s payment is acknowledged and ignored; its own grants', async () => {
+  state.emails = [];
+  const pending = await deliver(checkout('evt_h_n13_c', HANA, 'cus_H', 'sub_H1', 3000, 'unpaid'));
+  assert.equal(pending.status, 200);
+  assert.equal(pending.body.outcome, 'pending');
+  assert.equal(state.emails.length, 0, 'no welcome email before the payment');
+  assert.equal((await profile(HANA)).account_type, 'regular');
+  assert.equal((await profile(HANA)).stripe_customer_id, 'cus_H');
+
+  const other = await deliver(invoicePaid('evt_h_n13_i_other', 'cus_H', 'sub_H_other', 3100));
+  assert.equal(other.status, 200, 'an ignored event is acknowledged, so Stripe stops sending it');
+  assert.equal(other.body.outcome, 'ignored');
+  assert.equal((await profile(HANA)).account_type, 'regular');
+
+  const paid = await deliver(invoicePaid('evt_h_n13_i', 'cus_H', 'sub_H1', 3200));
+  assert.equal(paid.status, 200);
+  assert.equal(paid.body.outcome, 'applied');
+  assert.equal((await profile(HANA)).account_type, 'premium');
 });

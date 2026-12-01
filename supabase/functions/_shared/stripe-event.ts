@@ -2,8 +2,9 @@
 //
 // No Deno, no network, no Stripe SDK: the webhook verifies the signature and
 // hands the parsed event here, and tests/unit/stripe-webhook.test.ts runs this
-// under Node. The database function (migration 20261130120002) decides what
-// happens: duplicate, stale, ignored or applied.
+// under Node. The database function (migrations 20261130120002 and
+// 20261201120001) decides what happens: duplicate, stale, ignored, pending or
+// applied.
 
 /** The event types the webhook acts on. Everything else is acknowledged and dropped. */
 export const HANDLED_EVENTS = [
@@ -22,6 +23,8 @@ export interface StripeEventParams {
   p_customer_id: string | null;
   p_subscription_id: string | null;
   p_user_id: string | null;
+  /** The checkout session's payment_status; null for every other event. */
+  p_payment_status: string | null;
 }
 
 /** The fields of a Stripe event this module reads. */
@@ -50,6 +53,10 @@ function idOf(value: unknown): string | null {
  * app sets to the account id; anything that is not a UUID is dropped, so a
  * malformed value is "no user" rather than a database error Stripe would
  * retry for three days.
+ *
+ * A checkout also passes its payment_status. The database grants Premium for
+ * 'paid' and 'no_payment_required' only; 'unpaid' (a delayed payment method)
+ * binds the customer and subscription and waits for invoice.paid.
  */
 export function stripeEventParams(event: StripeEventLike): StripeEventParams | null {
   const type = event?.type;
@@ -61,6 +68,7 @@ export function stripeEventParams(event: StripeEventLike): StripeEventParams | n
 
   let subscription: string | null = null;
   let user: string | null = null;
+  let paymentStatus: string | null = null;
   if (type === 'checkout.session.completed') {
     subscription = idOf(object.subscription);
     const metadata = (object.metadata ?? {}) as Record<string, unknown>;
@@ -68,10 +76,16 @@ export function stripeEventParams(event: StripeEventLike): StripeEventParams | n
       ? object.client_reference_id
       : metadata.user_id;
     user = typeof candidate === 'string' && UUID.test(candidate.trim()) ? candidate.trim().toLowerCase() : null;
+    paymentStatus = typeof object.payment_status === 'string' ? object.payment_status.trim() || null : null;
   } else if (type === 'customer.subscription.deleted') {
     subscription = idOf(object.id);
   } else {
-    subscription = idOf(object.subscription);
+    // An invoice. From Stripe API version 2025-03-31 an invoice names its
+    // subscription under parent.subscription_details instead of at the top;
+    // the payload follows the webhook endpoint's version, so read both.
+    const parent = (object.parent ?? {}) as Record<string, unknown>;
+    const details = (parent.subscription_details ?? {}) as Record<string, unknown>;
+    subscription = idOf(object.subscription) ?? idOf(details.subscription);
   }
 
   return {
@@ -81,5 +95,6 @@ export function stripeEventParams(event: StripeEventLike): StripeEventParams | n
     p_customer_id: idOf(object.customer),
     p_subscription_id: subscription,
     p_user_id: user,
+    p_payment_status: paymentStatus,
   };
 }
