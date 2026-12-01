@@ -682,6 +682,30 @@ test('the functions that build what the model is sent give d1de16b\'s result for
   }
 });
 
+// The one intended change to what the model is sent since d1de16b (final audit
+// of 1 December 2026, F1): a plan note that says "no injuries" in a natural way
+// counted as an injury the server could not place, so the prompt carried the
+// cautious section. Now it carries none. Only these notes changed: the test
+// above still holds for every recorded text.
+test('the plan form\'s "no injuries" phrasings are the one intended difference from d1de16b\'s request', { skip: SKIP }, async () => {
+  const old = await referenceModule('coach-prompt.ts');
+  const profile = { age: 30, gender: 'female', weight_kg: 60, height_cm: 165, bmi: 22, fitness_goal: 'Build Muscle', fitness_level: 'Beginner' };
+  for (const note of ['I have no injuries', 'No injuries or pain', 'нет травм', 'травм нет', 'لا توجد إصابات', 'ما عندي إصابات', 'şikes ýok']) {
+    const body = { type: 'plan', days: 3, sessionDuration: 45, equipment: ['Dumbbells'], injuries: note };
+    assert.deepEqual(old.injuryFor(body), { regions: [], acute: false, unrecognised: true }, note);
+    assert.deepEqual(injuryFor(body), NO_INJURY, note);
+    assert.ok(old.buildSystemPrompt(profile, '', old.injuryFor(body)).includes('could not place on the body'), note);
+    assert.equal(buildSystemPrompt(profile, '', injuryFor(body)), old.buildSystemPrompt(profile, '', NO_INJURY), note);
+    // The user message, which repeats the note, is unchanged.
+    assert.deepEqual(buildPlanMessages(body), old.buildPlanMessages(body), note);
+  }
+  // Notes the old reading already took as none are read the same way.
+  for (const note of ['none', 'no injuries', 'нет', 'لا يوجد', 'ýok']) {
+    const body = { type: 'plan', injuries: note };
+    assert.deepEqual(injuryFor(body), old.injuryFor(body), note);
+  }
+});
+
 // The handler, d1de16b's and this one, on requests in Arabic and Russian. The
 // first request each sends the model must be the same bytes. Where this
 // handler now asks again, the retry is the first request with the server's
