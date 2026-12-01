@@ -2092,6 +2092,104 @@ still English (the calorie floor's day wording was added in Phase 24); Turkmen
 exercise names are not screened; the Russian and Arabic texts and lists have not been reviewed by
 a native speaker (the owner reads Russian and Turkmen); no paid run.
 
+## Phase 24: final-audit fixes (1 December 2026)
+
+Branch `fix/final-audit-2026-12-01`, cut from `main` at `1ed6928`, opened as a
+pull request and not merged. The final code audit (the chapter folder's
+`_build/audit_2026-12-01/code_audit_final.md`) found four MAJOR and twenty
+MINOR items. This branch fixes the code-only ones; `code_fixes_final.md`
+beside the audit lists every item with its commit and the check results. No
+migration was added or edited, and nothing was run against the hosted project,
+the deployed site or the Anthropic API. New tests are in
+`tests/unit/final-audit.test.ts`, with the injury corpus in
+`tests/unit/injury-corpus.ts`.
+
+What changed, and why:
+
+- F1, the Arabic and Russian injury reading (`injury.ts`). Generic words made
+  ordinary chat read as an injury: Russian "проблема" and
+  "восстанавливаться", Arabic "مشكلة", "تعافى", and "عملية", "قطع", "كسر"
+  (also "process", "pieces", "to break"). They are gone from the injury and
+  acute lists; the last three count only next to a body region ("كسر في
+  الرسغ"). Legs and arms (Russian "ноги", "руки"), the thigh ("бедро",
+  "فخذ"), the Arabic leg "ساق", the pelvis "حوض" and the back "ظهر" are now
+  weak names: they count in the plan form, and in chat only next to an injury
+  word, at most two small words apart. The back needs the article or a
+  pronoun and never counts after a word that makes it noon ("بعد الظهر"), and
+  a cut of meat is not a thigh ("فخذ الدجاج"). A corpus of 137 ordinary
+  Arabic and Russian messages, every audit probe included, gave 17 injuries
+  before and 0 after; 24 real injury sentences are still placed.
+- F1, "no injuries" in the plan form. `NOTHING` now takes the natural
+  phrasings in English, Russian, Arabic and Turkmen ("I have no injuries",
+  "нет травм", "لا توجد إصابات", "şikes ýok"). It is shared by the prompt's
+  reading and the screen's, so for these notes the request the model is sent
+  changes: the cautious "could not place" section is no longer in it. A test
+  in `multilingual-guards.test.ts` names this as the one intended difference
+  from `d1de16b`; every recorded text still builds the same request.
+- F2, the calorie floor (`coach-guard.ts`). It now reads the Arabic and
+  Russian words for a day, a total, a target and the meals of a meal plan,
+  and, so that a deficit, a burn, a refusal or a warning is not read as advice
+  to eat that little, those words too. A space-grouped Russian figure ("1 800
+  ккал") is read as one number. The two assertions that pinned "Ешьте 800 ккал
+  в день." and its Arabic twin as passing now expect a finding.
+- n9, the reward screen: future explanations ("вам будут начислены монеты")
+  are not claims; "Вы стали Premium." and "أصبحت الآن مشتركا في بريميوم." are.
+- F3, `npm audit fix`, lockfile only: glob, cross-spawn, react-router and
+  react-router-dom, set-cookie-parser. `npm audit` reports 0, and
+  `@capacitor/cli` stays pinned.
+- F4 item 4: the meal runner checks every locked dish's calorie label against
+  `eval/meal/sample.lock.json` and stops before any model call on a mismatch.
+- n8: `scripts/measure/README.md` says the first-load figure changes with the
+  `VITE_` build values, and that the chapter's 778,415 raw and 241,821 gzip
+  bytes are from a build with none.
+- n10: a meal photo whose analysis failed is removed from the bucket (best
+  effort), and the `mealPhoto.js` comment names test files that exist.
+- n11: meal number fields are trimmed before the blank check (calories of
+  spaces alone were saved as 0 kcal), and Arabic-Indic, Persian and full-width
+  digits are read through `toAsciiDigits()` in `otp.js`.
+- n12: the sign-up code field has no `maxLength`, which cut a pasted "1234
+  5678" to seven digits.
+- n16: the root error boundary passes `captureError`, which reports to Sentry
+  only when a DSN is set.
+- n19: Avatar Coach's quick prompts no longer ask about the four stats, which
+  the request never carries (the smaller change than sending them).
+- n15: Premium's marketplace rewards line says "(coming soon)", on the page and
+  in the sheet.
+- The open item on the request size: `coach-g` refuses a body over 256 KB with
+  413 before parsing it (`_shared/request-body.ts`), and the app now sends
+  only the last 20 chat turns, which is all the server ever read.
+- n18: the stale "not merged" headings above, Phase 22 item 3, and two
+  statements in `eval/README.md`.
+
+Things to keep:
+
+1. In chat a weak region name needs an injury word next to it (`near()` in
+   `injury.ts`). Adding a word with a common second meaning to a region's
+   `names` instead of its `weak` list brings the false positives back; run the
+   corpus test.
+2. The Arabic and Russian calorie lists hold no Latin word and run only on
+   text with an Arabic or Cyrillic letter, so English is read exactly as at
+   `d1de16b` (the comparison test still passes). Keep both properties.
+3. `NOTHING` feeds the system prompt. A change there changes requests; extend
+   the intended-difference test when you change it.
+4. `COACH_HISTORY_WINDOW` in `src/lib/coach.js` must equal `HISTORY_WINDOW`
+   in `history-tag.ts` (a test pins it), and the 256 KB limit assumes the app
+   sends no more than that window.
+5. The first-load figure depends on the build values and the lockfile. With
+   no `VITE_` values it was 778,415 raw and 241,821 gzip at `1ed6928`,
+   779,829 and 242,329 after the audit fix, and 779,907 and 242,357 at the
+   head of this branch.
+
+Not done here: n13 (the Stripe checks need a change to `apply_stripe_event`;
+the SQL is in `code_fixes_final.md`), the admin sample-data page, the iOS
+`Package.swift` (needs a Mac), the license, tags and a deposit for the
+evaluation runs (F4 items 1 to 3, owner's decisions), n14 (keep-alive, an
+operations check), and n17 (informational). The meal number inputs are still
+`type="number"`, so a browser hands Arabic-Indic digits to the schema only
+where it converts them itself. An analyzed meal photo still stores a 7-day
+signed URL (m17). Sentry still has no `beforeSend`. The Arabic and Russian
+lists have not been reviewed by a native speaker or measured on real answers.
+
 ## Sibling project: the marketing site (started 2026-08-08)
 
 The GameFit marketing site is a **separate repo at `D:\gamefit-web`**, not
