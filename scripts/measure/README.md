@@ -27,8 +27,17 @@ it. The number depends on the compressor: for `520dea2`, Node's zlib gave
 report about 241.2 kB. Quote the compressor with the number.
 
 The build needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` only to start
-in a browser; for this measurement any value works, and the output does not
-change with them.
+in a browser, not to be measured. Their values are inlined into the bundle,
+so the output does change with them, by a few dozen bytes. The chapter's
+figure, 778,415 bytes raw and 241,821 gzip in 4 files (Node 24 zlib, level
+9, release `e29820c` and `main` at `1ed6928`), is from a build with no `VITE_`
+values set at all. Real values change it slightly: the final audit of 1
+December 2026 measured 778,325 raw and 241,791 gzip with dummy values, and the
+deployed bundle carries the real ones. To reproduce the chapter's figure, build
+in a shell and checkout without any `VITE_` variable or `.env` file. Later
+commits change the figure too, so quote the commit with the number: the
+`npm audit fix` of 1 December 2026 (a react-router patch release, `ebdded8`)
+moved it to 779,829 raw and 242,329 gzip.
 
 Moved from `measure_firstload.mjs`; it now defaults to `dist` and says which
 compressor it used.
