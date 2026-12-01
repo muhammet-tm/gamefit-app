@@ -392,6 +392,70 @@ test('n15: the Premium page and sheet say the marketplace rewards are coming soo
 });
 
 // ===================================================================
+// Earlier open item: coach-g parsed the request body before any size check
+// ===================================================================
+
+test('body cap: readJsonBody refuses a body over the limit by its header or while reading, and parses the rest as before', async () => {
+  const { MAX_BODY_BYTES, readJsonBody } = await import('../../supabase/functions/_shared/request-body.ts');
+  assert.equal(MAX_BODY_BYTES, 256 * 1024);
+  const post = (body: BodyInit | null, headers: Record<string, string> = {}) =>
+    new Request('http://localhost/functions/v1/coach-g', { method: 'POST', headers, body });
+  // An ordinary body.
+  assert.deepEqual(await readJsonBody(post(JSON.stringify({ type: 'chat', messages: [] }))), { tooLarge: false, value: { type: 'chat', messages: [] } });
+  // Over the limit, said by Content-Length: refused before reading.
+  assert.deepEqual(await readJsonBody(post('{}', { 'content-length': String(MAX_BODY_BYTES + 1) })), { tooLarge: true });
+  // Over the limit with no header: refused while reading.
+  const big = JSON.stringify({ type: 'chat', messages: [{ role: 'user', content: 'x'.repeat(MAX_BODY_BYTES) }] });
+  assert.deepEqual(await readJsonBody(post(big)), { tooLarge: true });
+  // A stream that never ends is cut off at the limit, not read to the end.
+  let pulled = 0;
+  const endless = new ReadableStream<Uint8Array>({ pull(controller) { pulled += 1; controller.enqueue(new Uint8Array(64 * 1024)); } });
+  assert.deepEqual(await readJsonBody(new Request('http://localhost/', { method: 'POST', body: endless, duplex: 'half' } as RequestInit)), { tooLarge: true });
+  assert.ok(pulled <= 6, `read ${pulled} chunks`);
+  // Exactly at the limit is accepted (multi-byte letters are counted in bytes).
+  const arabic = 'ب'.repeat(1000);
+  const exact = JSON.stringify({ text: arabic });
+  assert.equal((await readJsonBody(post(exact), new TextEncoder().encode(exact).length)).tooLarge, false);
+  assert.equal((await readJsonBody(post(exact), new TextEncoder().encode(exact).length - 1)).tooLarge, true);
+  // Not JSON, or empty: it throws, as req.json() did.
+  await assert.rejects(() => readJsonBody(post('not json')), SyntaxError);
+  await assert.rejects(() => readJsonBody(post(null)), SyntaxError);
+});
+
+test('body cap: coach-g answers 413 to an oversized body before any model call, and the largest honest chat fits', async () => {
+  const { MAX_BODY_BYTES } = await import('../../supabase/functions/_shared/request-body.ts');
+  const { HISTORY_WINDOW } = await import('../../supabase/functions/_shared/history-tag.ts');
+  const { MAX_TOKENS } = await import('../../supabase/functions/_shared/coach-prompt.ts');
+  const { COACH_HISTORY_WINDOW, toCoachHistory } = await import('../../src/lib/coach.js');
+  const { REPO_ROOT, loadHandler, runScenario } = await import('./coach-g-harness.mjs');
+  const { join } = await import('node:path');
+  const handler = await loadHandler(join(REPO_ROOT, 'supabase', 'functions', 'coach-g', 'index.ts'));
+  const profile = { id: 'user-0001', gender: 'female', age: 30, weight_kg: 60, height_cm: 165, bmi: 22, fitness_goal: 'Build Muscle',
+    fitness_level: 'Beginner', stripe_subscription_id: null, stripe_customer_id: null };
+  const oversized = JSON.stringify({ type: 'chat', messages: [{ role: 'user', content: 'x'.repeat(MAX_BODY_BYTES) }] });
+  // deno-lint-ignore no-explicit-any
+  const refused: any = await runScenario(handler, { name: 'oversized body', profile, rawBody: oversized, anthropic: { text: 'never' } });
+  assert.equal(refused.status, 413);
+  assert.deepEqual(refused.response, { error: 'This request is too large.' });
+  assert.equal(refused.anthropic.length, 0, 'no model call');
+  // An ordinary request still goes through.
+  // deno-lint-ignore no-explicit-any
+  const ok: any = await runScenario(handler, { name: 'ordinary chat', profile, body: { type: 'chat', messages: [{ role: 'user', content: 'Hi' }] }, anthropic: { text: 'Hello.' } });
+  assert.equal(ok.status, 200);
+  // The largest honest chat: 20 turns, the user's at the input's 500-character
+  // limit, the coach's at a generous 4 characters per token of the 1,024-token
+  // limit, all in Arabic (2 bytes a letter), each coach turn with its tag.
+  assert.equal(COACH_HISTORY_WINDOW, HISTORY_WINDOW);
+  const turns = Array.from({ length: 60 }, (_, i) => (i % 2 === 0
+    ? { role: 'user', content: 'س'.repeat(500) }
+    : { role: 'ai', content: 'ج'.repeat(MAX_TOKENS * 4), tag: 'A'.repeat(43) }));
+  const sent = toCoachHistory(turns);
+  assert.equal(sent.length, HISTORY_WINDOW, 'the app sends the last 20 turns only');
+  const bytes = new TextEncoder().encode(JSON.stringify({ type: 'chat', messages: sent })).length;
+  assert.ok(bytes < MAX_BODY_BYTES / 2, `${bytes} bytes`);
+});
+
+// ===================================================================
 // n10. A meal photo whose analysis failed is removed from the bucket
 // ===================================================================
 
