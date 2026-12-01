@@ -183,6 +183,18 @@ Deno.serve(withCors(async (req) => {
     if (!['plan', 'nutrition', 'chat', 'meal_analysis'].includes(type)) {
       return json({ error: 'Invalid request type' }, 400);
     }
+    // A free-text field that is an array is refused here, before a credit is
+    // reserved. The app sends strings; String() of a deeply nested array
+    // recurses through every level, so further down, some of it after the
+    // paid model call, it would overflow the stack and be refunded by the
+    // outer catch (security audit run 3, 1 December 2026). Other non-strings
+    // (a number, a flat object) are converted as before; their String() does
+    // not recurse, and the recorded behaviour for them is unchanged.
+    const turns: unknown[] = Array.isArray(body.messages) ? body.messages : [];
+    if (Array.isArray(body.injuries) || Array.isArray(body.allergies)
+      || turns.some((turn) => turn !== null && typeof turn === 'object' && Array.isArray((turn as { content?: unknown }).content))) {
+      return json({ error: 'Invalid request' }, 400);
+    }
 
     const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '');
     const isPremium = await verifyPremium(profile, stripe);
@@ -336,7 +348,21 @@ Deno.serve(withCors(async (req) => {
         console.error('meal analysis: structured output rejected, retrying without the schema');
         answer = await callModel(buildAnthropicRequest(system, messages));
       }
-      if (!answer.ok) return await upstreamFailed(answer.status);
+      if (!answer.ok) {
+        // A 400 or 413 after the retry means the provider refused this
+        // request's content, which for a meal is the caller's own photo
+        // (bytes that are not the image they claim to be, or too large once
+        // encoded). Its refund counts toward the same daily bound as an
+        // unusable answer; otherwise one account could send such photos as
+        // often as it liked, two provider requests each (security audit run 3).
+        // A failure on the provider's side (429, 5xx) is refunded as before.
+        const contentRefused = answer.status === 400 || answer.status === 413;
+        if (contentRefused && !(await mealRefundAllowed(user.id))) {
+          console.error('Anthropic API error, status:', answer.status);
+          return json({ error: 'AI request failed' }, 502);
+        }
+        return await upstreamFailed(answer.status);
+      }
       try {
         const parsed = normalizeMealAnalysis(parseMealAnalysis(replyText(answer.data)));
         return json({ analysis: parsed, meta: { version: 1 } });

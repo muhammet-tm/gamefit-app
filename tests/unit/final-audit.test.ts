@@ -333,6 +333,9 @@ test('n16: the root boundary passes captureError, which reports to Sentry only w
   const { pathToFileURL } = await import('node:url');
   const source = readFileSync(new URL('../../src/lib/analytics.js', import.meta.url), 'utf8');
   const dir = mkdtempSync(join(tmpdir(), 'gamefit-analytics-'));
+  // analytics.js imports its URL filters from a sibling module (security audit run 3).
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
+  writeFileSync(join(dir, 'scrub-url.js'), readFileSync(new URL('../../src/lib/scrub-url.js', import.meta.url), 'utf8'));
   try {
     const load = async (dsn: string | undefined, name: string) => {
       const file = join(dir, `${name}.mjs`);

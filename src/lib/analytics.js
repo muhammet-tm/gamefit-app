@@ -2,6 +2,7 @@
 // Both are opt-in via env: without keys everything is a silent no-op, so
 // local dev and preview builds send nothing.
 import * as Sentry from '@sentry/react';
+import { scrubPosthogEvent, scrubSentryBreadcrumb, scrubSentryEvent } from './scrub-url.js';
 
 const POSTHOG_KEY = import.meta.env.VITE_POSTHOG_KEY;
 const POSTHOG_HOST = import.meta.env.VITE_POSTHOG_HOST || 'https://eu.i.posthog.com';
@@ -15,6 +16,11 @@ export async function initAnalytics() {
       dsn: SENTRY_DSN,
       environment: import.meta.env.MODE,
       tracesSampleRate: 0.1,
+      // No query string or fragment leaves the device: after a sign-in the
+      // fragment holds session tokens (see scrub-url.js).
+      beforeSend: scrubSentryEvent,
+      beforeSendTransaction: scrubSentryEvent,
+      beforeBreadcrumb: scrubSentryBreadcrumb,
     });
   }
   if (POSTHOG_KEY) {
@@ -25,6 +31,7 @@ export async function initAnalytics() {
       capture_pageview: true,
       persistence: 'localStorage',
       autocapture: false, // explicit events only — keeps data clean
+      before_send: scrubPosthogEvent, // URLs without query or fragment (scrub-url.js)
     });
   }
 }

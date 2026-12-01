@@ -7,6 +7,7 @@
 // Stripe subscription is cancelled first so nobody keeps getting charged.
 import Stripe from 'npm:stripe@14.21.0';
 import { withCors, json, getUser, getProfile, serviceClient } from '../_shared/helpers.ts';
+import { endSubscription } from '../_shared/stripe-cancel.ts';
 
 Deno.serve(withCors(async (req) => {
 
@@ -21,15 +22,18 @@ Deno.serve(withCors(async (req) => {
 
     const profile = await getProfile(user.id);
 
-    // cancel any active subscription so billing stops immediately
+    // End the subscription first, so billing stops. If that cannot be
+    // established, nothing is deleted: the profile holds the only copy of the
+    // subscription id, and deleting it would leave the user billed with no way
+    // to cancel (security audit run 3, 1 December 2026). See stripe-cancel.ts.
     if (profile?.stripe_subscription_id) {
-      try {
-        const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '');
-        await stripe.subscriptions.cancel(profile.stripe_subscription_id);
-        console.log(`Cancelled subscription for ${user.id}`);
-      } catch (e) {
-        // already cancelled / test data — deletion proceeds regardless
-        console.warn('Subscription cancel failed:', (e as Error).message);
+      const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '');
+      const ended = await endSubscription(stripe, profile.stripe_subscription_id);
+      if (!ended) {
+        console.error('delete-account: subscription not ended, account kept');
+        return json({
+          error: 'Your subscription could not be cancelled right now, so nothing was deleted. Please try again in a few minutes.',
+        }, 502);
       }
     }
 

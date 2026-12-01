@@ -3,7 +3,8 @@
 // so rotating prices in the dashboard never requires a code change.
 // The redirect origin is safelisted.
 import Stripe from 'npm:stripe@14.21.0';
-import { withCors, json, getUser, resolveAllowedOrigin } from '../_shared/helpers.ts';
+import { withCors, json, getUser, resolveAllowedOrigin, serviceClient, verifyPremium } from '../_shared/helpers.ts';
+import { MAX_SMALL_BODY_BYTES, readJsonBody } from '../_shared/request-body.ts';
 
 const PLAN_INTERVAL: Record<string, 'month' | 'year'> = {
   monthly: 'month',
@@ -37,12 +38,28 @@ Deno.serve(withCors(async (req) => {
     const user = await getUser(req);
     if (!user) return json({ error: 'Unauthorized' }, 401);
 
-    const { plan } = await req.json();
-    const interval = PLAN_INTERVAL[plan];
+    const read = await readJsonBody(req, MAX_SMALL_BODY_BYTES);
+    if (read.tooLarge) return json({ error: 'This request is too large.' }, 413);
+    const { plan } = (read.value ?? {}) as { plan?: string };
+    const interval = plan ? PLAN_INTERVAL[plan] : undefined;
     if (!interval) return json({ error: 'Invalid plan' }, 400);
 
     const origin = resolveAllowedOrigin(req);
     const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '');
+
+    // One live subscription per account. A second checkout would rebind the
+    // profile to the new subscription while the first one kept billing, and
+    // account deletion cancels only the bound one (security audit run 3,
+    // 1 December 2026). Premium is decided by Stripe's live status, as in
+    // coach-g. If the profile cannot be read, checkout proceeds as before.
+    const { data: profile } = await serviceClient()
+      .from('profiles')
+      .select('stripe_customer_id, stripe_subscription_id')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (profile && await verifyPremium(profile, stripe)) {
+      return json({ error: 'You already have an active Premium subscription.' }, 409);
+    }
 
     const priceId = await resolvePriceId(stripe, interval);
     if (!priceId) {

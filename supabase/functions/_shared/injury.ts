@@ -662,8 +662,16 @@ const ACUTE = /\b(surgery|surgical|operat\w+|post[- ]?op\w*|reconstruct\w*|repla
  * it was. It is matched against the text and its folded form (foldText), so
  * hamza and taa marbuta may be written either way.
  */
-const NOTHING_ITEM_EN = String.raw`(?:injur\w+|limitations?|issues?|problems?|pain|conditions?)`;
-const NOTHING_ITEMS_EN = String.raw`(?:current |known |previous |past |major |real )?${NOTHING_ITEM_EN}(?:\s*(?:,|\/|&|or|and)\s*(?:no |any )?${NOTHING_ITEM_EN})*`;
+// The items are whole words and "or" and "and" need spaces around them. The
+// first version (1 December 2026) had `injur\w+` and a separator that could be
+// glued to it, so "injuryorinjury..." split in exponentially many ways and a
+// 300-character plan note kept the function busy until the platform stopped it
+// (security audit run 3, gamefit/plan-injury-note-nothing-regex-exponential-
+// backtracking). Every item and separator now starts with a different letter
+// from the one before it can end, so each position has one reading.
+const NOTHING_ITEM_EN = String.raw`(?:injur(?:y|ies)|limitations?|issues?|problems?|pain|conditions?)`;
+const NOTHING_SEPARATOR_EN = String.raw`(?:\s*[,/&]\s*|\s+(?:or|and)\s+)`;
+const NOTHING_ITEMS_EN = String.raw`(?:current |known |previous |past |major |real )?${NOTHING_ITEM_EN}(?:${NOTHING_SEPARATOR_EN}(?:no |any )?${NOTHING_ITEM_EN})*`;
 const NOTHING_ITEM_RU = '(?:травм[ыу]?|ограничени[йя]|проблем[ы]?|бол(?:ей|и)|жалоб|повреждени[йя])';
 const NOTHING_ITEMS_RU = String.raw`${NOTHING_ITEM_RU}(?:\s*(?:,|и|или)\s*${NOTHING_ITEM_RU})*`;
 const NOTHING_ITEM_AR = '(?:اي )?(?:اصابات|اصابه|مشاكل|مشكله|الام|الم|قيود)';
