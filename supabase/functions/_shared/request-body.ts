@@ -17,17 +17,28 @@
 //
 // Pure: no Deno, no network. A body that is not JSON throws, as req.json()
 // did, so the caller's error handling for that case is unchanged.
+//
+// Since the security audit of 1 December 2026 (run 3), the two functions that
+// run without a Supabase JWT read their bodies through here as well, because
+// any internet caller reaches them: stripe-webhook reads its raw text before
+// the signature check (readTextBody, MAX_WEBHOOK_BYTES), and strava-auth reads
+// its JSON before the session check (readJsonBody, MAX_SMALL_BODY_BYTES).
 
 export const MAX_BODY_BYTES = 256 * 1024;
+/** A Stripe event for one subscription line is a few kilobytes; 1 MB leaves room for expanded objects. */
+export const MAX_WEBHOOK_BYTES = 1024 * 1024;
+/** strava-auth bodies carry an action, a code, and a state. */
+export const MAX_SMALL_BODY_BYTES = 16 * 1024;
 
 export type BodyRead = { tooLarge: true } | { tooLarge: false; value: unknown };
+export type TextRead = { tooLarge: true } | { tooLarge: false; text: string };
 
-/** The request's JSON body, or `{ tooLarge: true }` when it is over `maxBytes` bytes. */
-export async function readJsonBody(req: Request, maxBytes = MAX_BODY_BYTES): Promise<BodyRead> {
+/** The body's bytes, or null once it is over `maxBytes` (the rest is not read). */
+async function readCapped(req: Request, maxBytes: number): Promise<Uint8Array | null> {
   const declared = req.headers.get('content-length');
   if (declared !== null && /^\d+$/.test(declared.trim()) && Number(declared) > maxBytes) {
     await req.body?.cancel().catch(() => {});
-    return { tooLarge: true };
+    return null;
   }
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -39,7 +50,7 @@ export async function readJsonBody(req: Request, maxBytes = MAX_BODY_BYTES): Pro
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel().catch(() => {});
-        return { tooLarge: true };
+        return null;
       }
       chunks.push(value);
     }
@@ -50,5 +61,23 @@ export async function readJsonBody(req: Request, maxBytes = MAX_BODY_BYTES): Pro
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  return bytes;
+}
+
+/** The request's JSON body, or `{ tooLarge: true }` when it is over `maxBytes` bytes. */
+export async function readJsonBody(req: Request, maxBytes = MAX_BODY_BYTES): Promise<BodyRead> {
+  const bytes = await readCapped(req, maxBytes);
+  if (bytes === null) return { tooLarge: true };
   return { tooLarge: false, value: JSON.parse(new TextDecoder().decode(bytes)) };
+}
+
+/**
+ * The request's body as text, decoded as UTF-8 exactly as req.text() decodes
+ * it (so a Stripe signature computed over the raw body still matches), or
+ * `{ tooLarge: true }` when it is over `maxBytes` bytes.
+ */
+export async function readTextBody(req: Request, maxBytes = MAX_BODY_BYTES): Promise<TextRead> {
+  const bytes = await readCapped(req, maxBytes);
+  if (bytes === null) return { tooLarge: true };
+  return { tooLarge: false, text: new TextDecoder().decode(bytes) };
 }

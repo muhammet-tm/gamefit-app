@@ -68,12 +68,16 @@ const profile = async (user: { id: string }) =>
 const recorded = async (eventId: string) =>
   (await rows(db, 'select outcome, user_id, stripe_customer_id, stripe_subscription_id from public.stripe_webhook_events where event_id = $1', [eventId]))[0];
 
-/** Stripe-shaped events. `at` is seconds after T0. A checkout without `paymentStatus` has none in its payload. */
+/**
+ * Stripe-shaped events. `at` is seconds after T0. A checkout without `paymentStatus` has none in its payload.
+ * A checkout carries the account id twice, as create-checkout sets it: client_reference_id and metadata.user_id.
+ */
 const checkout = (eventId: string, user: { id: string } | null, customer: string, sub: string, at: number, paymentStatus?: string) => ({
   id: eventId, type: 'checkout.session.completed', created: T0 + at,
   data: {
     object: {
       client_reference_id: user?.id ?? null, customer, subscription: sub,
+      metadata: user ? { plan: 'monthly', user_id: user.id } : {},
       ...(paymentStatus === undefined ? {} : { payment_status: paymentStatus }),
     },
   },

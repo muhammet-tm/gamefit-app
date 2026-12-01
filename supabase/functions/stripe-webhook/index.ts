@@ -32,6 +32,7 @@ import Stripe from 'npm:stripe@14.21.0';
 import { json, serviceClient } from '../_shared/helpers.ts';
 import { COACH_NAME } from '../_shared/coach.ts';
 import { stripeEventParams } from '../_shared/stripe-event.ts';
+import { MAX_WEBHOOK_BYTES, readTextBody } from '../_shared/request-body.ts';
 
 async function sendEmail(to: string, subject: string, text: string) {
   const key = Deno.env.get('RESEND_API_KEY');
@@ -53,10 +54,22 @@ async function sendEmail(to: string, subject: string, text: string) {
 }
 
 Deno.serve(async (req) => {
+  // Without the signing secret no event can be verified, so refuse with 500
+  // (Stripe retries for three days) instead of handing the library an empty
+  // secret and relying on how it treats one (security audit run 3, 1 December
+  // 2026).
+  const webhookSecret = Deno.env.get('STRIPE_WEBHOOK_SECRET');
+  if (!webhookSecret) {
+    console.error('STRIPE_WEBHOOK_SECRET is not set');
+    return new Response('Webhook not configured', { status: 500 });
+  }
   const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '');
-  const webhookSecret = Deno.env.get('STRIPE_WEBHOOK_SECRET') ?? '';
 
-  const body = await req.text();
+  // Anyone on the internet reaches this URL, so the body is read with a cap
+  // before the signature is checked.
+  const read = await readTextBody(req, MAX_WEBHOOK_BYTES);
+  if (read.tooLarge) return new Response('Payload too large', { status: 413 });
+  const body = read.text;
   const signature = req.headers.get('stripe-signature') ?? '';
 
   let event: Stripe.Event;

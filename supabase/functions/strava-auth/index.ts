@@ -5,6 +5,7 @@
 import {
   withCors, json, getUser, serviceClient, resolveAllowedOrigin,
 } from '../_shared/helpers.ts';
+import { MAX_SMALL_BODY_BYTES, readJsonBody } from '../_shared/request-body.ts';
 
 const CLIENT_ID = Deno.env.get('STRAVA_CLIENT_ID') ?? '';
 const CLIENT_SECRET = Deno.env.get('STRAVA_CLIENT_SECRET') ?? '';
@@ -42,7 +43,12 @@ async function refreshIfNeeded(userId: string, conn: {
 Deno.serve(withCors(async (req) => {
 
   try {
-    const body = await req.json();
+    // verify_jwt is off for this function, so the body is read with a cap
+    // before the session is checked (security audit run 3, 1 December 2026).
+    const read = await readJsonBody(req, MAX_SMALL_BODY_BYTES);
+    if (read.tooLarge) return json({ error: 'This request is too large.' }, 413);
+    // deno-lint-ignore no-explicit-any
+    const body = read.value as any;
     const { action } = body;
 
     // ---- authorize: build the Strava consent URL for our origin

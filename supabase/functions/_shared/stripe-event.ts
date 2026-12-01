@@ -37,6 +37,11 @@ export interface StripeEventLike {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** A lower-case UUID, or null for anything else. */
+function uuidOf(value: unknown): string | null {
+  return typeof value === 'string' && UUID.test(value.trim()) ? value.trim().toLowerCase() : null;
+}
+
 /** A Stripe id field: a string, or an expanded object with an id. */
 function idOf(value: unknown): string | null {
   if (typeof value === 'string') return value.trim() || null;
@@ -49,10 +54,19 @@ function idOf(value: unknown): string | null {
 /**
  * The RPC parameters for an event, or null when the webhook does not act on
  * its type (or it lacks an id or a time, which a signed Stripe event always
- * has). The user id comes from the checkout's client_reference_id, which the
- * app sets to the account id; anything that is not a UUID is dropped, so a
- * malformed value is "no user" rather than a database error Stripe would
- * retry for three days.
+ * has). The user id comes from the checkout's metadata.user_id, which
+ * create-checkout sets to the caller's account id together with
+ * client_reference_id; anything that is not a UUID is dropped, so a malformed
+ * value is "no user" rather than a database error Stripe would retry for three
+ * days.
+ *
+ * Since the security audit of 1 December 2026 (run 3), a checkout binds an
+ * account only when metadata.user_id is present and client_reference_id, if
+ * set, names the same account. A checkout that create-checkout did not make,
+ * such as a dashboard Payment Link or pricing table opened with
+ * ?client_reference_id=<another account's id>, carries no per-session
+ * metadata.user_id, so it binds nobody instead of moving that account onto a
+ * subscription it did not start.
  *
  * A checkout also passes its payment_status. The database grants Premium for
  * 'paid' and 'no_payment_required' only; 'unpaid' (a delayed payment method)
@@ -72,10 +86,10 @@ export function stripeEventParams(event: StripeEventLike): StripeEventParams | n
   if (type === 'checkout.session.completed') {
     subscription = idOf(object.subscription);
     const metadata = (object.metadata ?? {}) as Record<string, unknown>;
-    const candidate = typeof object.client_reference_id === 'string' && object.client_reference_id
-      ? object.client_reference_id
-      : metadata.user_id;
-    user = typeof candidate === 'string' && UUID.test(candidate.trim()) ? candidate.trim().toLowerCase() : null;
+    const fromMetadata = uuidOf(metadata.user_id);
+    const reference = object.client_reference_id;
+    const referenceSet = reference !== undefined && reference !== null && reference !== '';
+    user = fromMetadata && (!referenceSet || uuidOf(reference) === fromMetadata) ? fromMetadata : null;
     paymentStatus = typeof object.payment_status === 'string' ? object.payment_status.trim() || null : null;
   } else if (type === 'customer.subscription.deleted') {
     subscription = idOf(object.id);

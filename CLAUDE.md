@@ -2240,7 +2240,53 @@ needs the endpoint subscribed to it in Stripe); an `invoice.paid` of a deleted
 subscription from a later second still re-grants; and `create-checkout`
 creates a new Stripe customer for every checkout and does not refuse a Premium
 account, so a second subscription moves the profile to the new customer and
-the first one's events then find no profile.
+the first one's events then find no profile. (The refusal was added in Phase
+26.)
+
+## Phase 26: security audit run 3 hardening (1 December 2026)
+
+Run 3 of the security audit (four source-only hunters on 1ed6928 and 709305e,
+records in `C:/Users/ASUS/security-audit-skill/gamefit-app/run-3/`) confirmed
+no finding. This phase fixes its hardening notes that need no migration:
+
+- **Body caps on the functions without a Supabase JWT.** `stripe-webhook` read
+  `req.text()` and `strava-auth` read `req.json()` before any check, from any
+  caller. Both now read through `_shared/request-body.ts`: `readTextBody`
+  (1 MB, decodes exactly as `req.text()` does, so Stripe signatures still
+  match) and `readJsonBody` with `MAX_SMALL_BODY_BYTES` (16 KB).
+  `create-checkout` uses the small cap too.
+- **No empty webhook secret.** `stripe-webhook` answers 500 when
+  `STRIPE_WEBHOOK_SECRET` is unset, before reading the body; it used to pass
+  `''` to the library. Stripe retries a 500 for three days.
+- **Checkout binding needs both ids.** `stripeEventParams` binds an account
+  only from `metadata.user_id`, and only when `client_reference_id`, if set,
+  names the same account. `create-checkout` sets both. A dashboard Payment
+  Link or pricing table opened with `?client_reference_id=<someone's id>` has
+  no per-session metadata, so it binds nobody.
+- **One live subscription per account.** `create-checkout` answers 409 when
+  `verifyPremium` finds the bound subscription active or trialing (a live
+  Stripe lookup, as in `coach-g`). If the profile cannot be read, checkout
+  proceeds as before.
+- **No tokens in monitoring or analytics.** The web client uses the implicit
+  flow, so after a sign-in the URL fragment holds session tokens.
+  `src/lib/scrub-url.js` strips the query and fragment from every URL Sentry
+  (`beforeSend`, `beforeSendTransaction`, `beforeBreadcrumb`) and PostHog
+  (`before_send`) would send, and drops Sentry console breadcrumbs. Both SDKs
+  are still inert until their keys are set.
+- **CI.** `e2e-signed-in` now `needs: verify` (so the item-15 guard runs
+  first) and checks out with `persist-credentials: false`.
+
+Tests: `tests/unit/audit-run3.test.ts`; the webhook fixture now carries both
+ids, as real checkouts do.
+
+Still open, owner or later work: the native sign-in redirect record from
+run 2 (custom URL scheme; depends on the hosted redirect list and matters
+only once the native apps ship, the fix is verified App Links), a checkout
+completed after its account was deleted is not cancelled, the hosted
+"Secure password change" and "Confirm email" settings should be checked, and
+failed-run Playwright reports from before 520dea2 may hold QA credentials
+until about 12 December 2026 (delete them and change the QA password if the
+E2E secrets were set then).
 
 ## Sibling project: the marketing site (started 2026-08-08)
 

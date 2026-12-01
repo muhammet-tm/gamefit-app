@@ -156,8 +156,17 @@ jobs:
   e2e-signed-in:
     name: End-to-end (signed in)
     runs-on: ubuntu-latest
+    # Only after "verify", whose unit tests include the guard that this job
+    # holds the QA credentials and uploads nothing (item 15), so a change that
+    # breaks the guard fails before the credentials are handed out (security
+    # audit run 3, 1 December 2026).
+    needs: verify
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The job needs no git access after checkout; do not leave the token
+          # in .git/config next to the QA credentials.
+          persist-credentials: false
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
