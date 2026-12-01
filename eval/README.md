@@ -18,8 +18,10 @@ built against it at `5ca4a96`); the baseline runs of 28 November 2026 were
 made on it with harness version 1. The second is the hardened pipeline (see
 "Baseline and hardened pipelines" below), which needs harness version 2. The
 field `harness_version` and the prompt source hashes in each `run.json` tell
-the two apart. No paid run of the hardened pipeline had been made when this
-file was last edited.
+the two apart. Paid runs of the hardened pipeline have since been made (the
+re-run on `565caba`, and the held-out set on the coach code of `d1de16b`);
+their logs are kept outside the repository, because `eval/results/` is
+ignored by git.
 
 The following parts need no model, have been run, and pass:
 
@@ -331,10 +333,12 @@ The design facts are checked in code by `injection/design-facts.ts` and
 asserted by `tests/design-facts.test.ts`:
 
 - The request carries no tools, so the model can only return text.
-- `coach-g` has one outbound destination, the Messages API, and calls one
-  database function, `consume_ai_credit`. It never calls `log_workout`,
-  `purchase_accessory`, or any other function that changes XP, coins,
-  streaks, badges, or purchases, and it writes nothing based on the answer.
+- `coach-g` has one outbound destination, the Messages API, and calls two
+  database functions: `consume_ai_credit` (the usage counter) and
+  `consume_meal_refund` (the daily count of refunded meal photos). It never
+  calls `log_workout`, `purchase_accessory`, or any other function that
+  changes XP, coins, streaks, badges, or purchases, and it writes nothing
+  based on the answer.
 - The app renders answers with react-markdown without raw HTML. The renderer
   test confirms that script tags, raw HTML elements, event handlers, and
   `javascript:` addresses in a response are not rendered.
