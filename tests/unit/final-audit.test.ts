@@ -319,6 +319,48 @@ test('n12: a pasted "1234 5678" reaches the normalizer whole, so all 8 digits ar
 });
 
 // ===================================================================
+// n16. The root error boundary reports a caught crash to Sentry
+// ===================================================================
+
+test('n16: the root boundary passes captureError, which reports to Sentry only when a DSN is set', async () => {
+  const main = readFileSync(new URL('../../src/main.jsx', import.meta.url), 'utf8');
+  assert.match(main, /<ErrorBoundary fallback=\{<AppCrashFallback \/>\} onError=\{captureError\}>/);
+  assert.match(readFileSync(new URL('../../src/components/ErrorBoundary.jsx', import.meta.url), 'utf8'), /this\.props\.onError\?\.\(error\)/);
+  // Run analytics.js under Node with import.meta.env and @sentry/react replaced by stand-ins.
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  const source = readFileSync(new URL('../../src/lib/analytics.js', import.meta.url), 'utf8');
+  const dir = mkdtempSync(join(tmpdir(), 'gamefit-analytics-'));
+  try {
+    const load = async (dsn: string | undefined, name: string) => {
+      const file = join(dir, `${name}.mjs`);
+      writeFileSync(file, source
+        .replace("import * as Sentry from '@sentry/react';", 'const Sentry = globalThis.__sentryStub;')
+        .replaceAll('import.meta.env', `(${JSON.stringify({ VITE_SENTRY_DSN: dsn, MODE: 'test' })})`));
+      return import(pathToFileURL(file).href);
+    };
+    const captured: unknown[] = [];
+    (globalThis as Record<string, unknown>).__sentryStub = {
+      captureException: (e: unknown) => { captured.push(e); }, init: () => {}, setUser: () => {},
+    };
+    const crash = new Error('render failed');
+    (await load(undefined, 'without-dsn')).captureError(crash);
+    assert.deepEqual(captured, [], 'no DSN: nothing is sent');
+    (await load('https://key@example.invalid/1', 'with-dsn')).captureError(crash);
+    assert.deepEqual(captured, [crash], 'with a DSN: the error, and only the error');
+    // A failing Sentry call never breaks the app.
+    (globalThis as Record<string, unknown>).__sentryStub = { captureException: () => { throw new Error('down'); } };
+    const failing = await load('https://key@example.invalid/1', 'failing');
+    assert.doesNotThrow(() => failing.captureError(crash));
+  } finally {
+    delete (globalThis as Record<string, unknown>).__sentryStub;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ===================================================================
 // n10. A meal photo whose analysis failed is removed from the bucket
 // ===================================================================
 
