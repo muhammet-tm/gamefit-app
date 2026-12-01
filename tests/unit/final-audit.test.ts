@@ -361,6 +361,23 @@ test('n16: the root boundary passes captureError, which reports to Sentry only w
 });
 
 // ===================================================================
+// n19. Avatar Coach does not ask the coach about stats it never sends
+// ===================================================================
+
+test('n19: no Avatar Coach prompt or label asks about the stats, and the request carries chat turns only', () => {
+  const source = readFileSync(new URL('../../src/pages/AvatarCoach.jsx', import.meta.url), 'utf8');
+  const prompts = source.slice(source.indexOf('const QUICK_PROMPTS = ['), source.indexOf('];', source.indexOf('const QUICK_PROMPTS = [')));
+  assert.equal([...prompts.matchAll(/^\s+'[^']+',$/gm)].length, 4);
+  assert.doesNotMatch(prompts, /stat/i);
+  assert.doesNotMatch(source, /about your avatar stats|Analyzing your stats/);
+  // What is sent: type and the chat history, nothing about the stats.
+  const call = source.slice(source.indexOf("invokeFunction('coach-g', {"), source.indexOf('});', source.indexOf("invokeFunction('coach-g', {")));
+  assert.match(call, /type: 'chat',\s*messages: toCoachHistory\(updated\),\s*$/);
+  // The Home shortcut still opens this screen.
+  assert.match(readFileSync(new URL('../../src/pages/Dashboard.jsx', import.meta.url), 'utf8'), /label: 'Coach', icon: Bot, path: '\/avatar-coach'/);
+});
+
+// ===================================================================
 // n10. A meal photo whose analysis failed is removed from the bucket
 // ===================================================================
 

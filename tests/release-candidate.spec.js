@@ -126,7 +126,7 @@ test.describe('release candidate, signed in against a stubbed backend', () => {
 
     const send = page.getByRole('button', { name: 'Send message' });
     await expect(send).toBeDisabled();
-    await page.getByRole('textbox', { name: /about your avatar stats/ }).fill('Which stat is weakest?');
+    await page.getByRole('textbox', { name: /about your training/ }).fill('What should I train today?');
     await expect(send).toBeEnabled();
     await send.click();
     await expect(page.getByText('Recovery is your lowest stat.')).toBeVisible();

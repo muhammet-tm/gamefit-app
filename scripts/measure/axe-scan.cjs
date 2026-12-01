@@ -488,7 +488,7 @@ async function extraScreens(browser, opts, theme, run) {
     await attempt('avatar_coach', async () => {
       await go('/avatar-coach');
       await add(page, 'avatar_coach', 'Avatar Coach screen before any message (stats from the read-only get_workout_stats)');
-      await page.getByRole('button', { name: 'Which stat is weakest?' }).click();
+      await page.getByRole('button', { name: 'What should I train today?' }).click();
       await page.getByText('Recovery is your lowest stat').waitFor({ timeout: 15000 });
       await settle(page, 1500);
       await add(page, 'avatar_coach_chat', 'Avatar Coach after one quick prompt, answered by fixed local text (no model call)');
