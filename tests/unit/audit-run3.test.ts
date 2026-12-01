@@ -223,6 +223,35 @@ test('free-text fields that are arrays are refused before any credit is reserved
   assert.equal((await runCoach(plan)).status, 200);
 });
 
+// ============================================================ account deletion and billing
+
+test('an account is deleted only when its subscription has ended', async () => {
+  const { endSubscription } = await import('../../supabase/functions/_shared/stripe-cancel.ts');
+  const fail = (code?: string) => { const e = new Error('stripe') as Error & { code?: string }; if (code) e.code = code; return e; };
+  const stripe = (cancel: () => Promise<unknown>, retrieve: () => Promise<{ status?: string }>) => ({ subscriptions: { cancel, retrieve } });
+  // Cancelled now.
+  assert.equal(await endSubscription(stripe(async () => ({}), async () => { throw fail(); }), 'sub_1'), true);
+  // Stripe does not know the id (test data, the other mode).
+  assert.equal(await endSubscription(stripe(async () => { throw fail('resource_missing'); }, async () => ({})), 'sub_1'), true);
+  // The cancel failed, but the subscription had already ended.
+  for (const status of ['canceled', 'incomplete_expired']) {
+    assert.equal(await endSubscription(stripe(async () => { throw fail(); }, async () => ({ status })), 'sub_1'), true, status);
+  }
+  // Still billing, or nothing can be established: the account is kept.
+  assert.equal(await endSubscription(stripe(async () => { throw fail(); }, async () => ({ status: 'active' })), 'sub_1'), false);
+  assert.equal(await endSubscription(stripe(async () => { throw fail('rate_limit'); }, async () => { throw fail('rate_limit'); }), 'sub_1'), false);
+  assert.equal(await endSubscription(stripe(async () => { throw fail(); }, async () => { throw fail(); }), 'sub_1'), false);
+
+  const fn = source('supabase/functions/delete-account/index.ts');
+  const refuse = fn.indexOf('if (!ended)');
+  assert.ok(refuse > 0, 'delete-account checks the result');
+  for (const step of ["storage.from('meal-photos')", 'auth.admin.deleteUser']) {
+    const at = fn.indexOf(step);
+    assert.ok(at < 0 || at > refuse, `${step} runs only after the subscription check`);
+  }
+  assert.match(fn, /nothing was deleted\. Please try again in a few minutes\.' ,?\s*\}, 502\)|nothing was deleted\. Please try again in a few minutes\.',\s*\}, 502\)/);
+});
+
 // ============================================================ CI
 
 test('the job that holds the QA credentials runs after the guard job and keeps no git token', () => {

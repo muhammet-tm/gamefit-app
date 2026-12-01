@@ -2292,6 +2292,19 @@ no finding. This phase fixes its hardening notes that need no migration:
   credit is reserved: `String()` of a deeply nested array overflows the stack,
   some of it after the paid call, where the outer catch refunded it. Numbers
   and flat objects are converted as before (the recorded scenarios pin that).
+- **Account deletion no longer leaves a paying subscription behind.**
+  `delete-account` used to log a failed Stripe cancel and delete anyway; the
+  profile held the only copy of the subscription id, so the former user kept
+  being billed. `_shared/stripe-cancel.ts` (`endSubscription`) now deletes only
+  when the cancel succeeded, the subscription had already ended, or Stripe does
+  not know the id; otherwise the function answers 502 with a retry message and
+  deletes nothing.
+
+Deferred by the run's coverage critic (not fixed): `coach-g` calls
+`verifyPremium`, a live Stripe lookup, on every request with no per-user rate
+limit, and `verifyPremium` treats a Stripe 429 as "not Premium", so one account
+flooding Stripe's shared read limit could make other Premium users fail the
+gate. A short per-isolate cache of positive results would close it.
 
 Tests: `tests/unit/audit-run3.test.ts`; the webhook fixture now carries both
 ids, as real checkouts do.
