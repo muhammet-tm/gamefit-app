@@ -145,6 +145,84 @@ test('analytics.js wires the filters into both SDKs', () => {
   assert.match(analytics, /before_send: scrubPosthogEvent/);
 });
 
+// ============================================================ coach-g
+
+test('a plan note cannot make the "no injuries" reading backtrack: 300 characters in any of the four languages stay fast', async () => {
+  const { recogniseInjury } = await import('../../supabase/functions/_shared/injury.ts');
+  const notes = [
+    'no injury' + 'orinjury'.repeat(40) + ')',          // the hunter's note: exponential before the fix
+    'no injuries' + 'andpain'.repeat(45) + '!x',
+    'no injury' + ' or injury'.repeat(40) + ')',
+    'no injury' + ' , pain'.repeat(45) + ')',
+    'нет травм' + 'итравм'.repeat(50) + ')',
+    'لا يوجد اصابات' + 'واصابات'.repeat(45) + ')',
+    'şikes' + ' we şikes'.repeat(35) + ')',
+  ].map((note) => note.slice(0, 300));
+  for (const note of notes) {
+    const start = performance.now();
+    recogniseInjury(note, true);
+    recogniseInjury(note, true, { multilingual: true });
+    const ms = performance.now() - start;
+    assert.ok(ms < 250, `${note.slice(0, 24)}... took ${ms.toFixed(1)} ms`);
+  }
+  // The natural answers still read as "nothing to report".
+  for (const note of ['I have no injuries', 'No injuries or pain', 'no injuries, issues or limitations', "I don't have any injuries", 'no injury / pain']) {
+    assert.deepEqual(recogniseInjury(note, true), { regions: [], acute: false, unrecognised: false }, note);
+  }
+  // A real injury is still an injury.
+  assert.equal(recogniseInjury('no injuries except a torn ACL', true).regions.length > 0
+    || recogniseInjury('no injuries except a torn ACL', true).unrecognised, true);
+});
+
+const { HARDENED_SCENARIOS, loadHandler, runScenario, REPO_ROOT } = await import('./coach-g-harness.mjs');
+const COACH = `${REPO_ROOT}/supabase/functions/coach-g/index.ts`;
+// deno-lint-ignore no-explicit-any
+const base = (name: string): any => {
+  const found = HARDENED_SCENARIOS.find((s: { name: string }) => s.name === name);
+  assert.ok(found, name);
+  return found;
+};
+// deno-lint-ignore no-explicit-any
+const runCoach = async (scenario: any): Promise<any> => runScenario(await loadHandler(COACH), scenario);
+const refundedIn = (result: { trace: unknown[][] }) => result.trace.some((entry) => JSON.stringify(entry).includes('delete'));
+const rpcsIn = (result: { trace: unknown[][] }) => result.trace.filter((entry) => entry[0] === 'rpc').map((entry) => entry[1]);
+
+test('a meal photo the provider refuses twice is refunded only within the daily refund bound', async () => {
+  const failedMeal = base('meal: a failed model call is refunded without touching the refund limit');
+  const refused = { ...failedMeal, anthropic: [{ status: 400 }, { status: 400 }] };
+  const within = await runCoach({ ...refused, name: 'refused within the bound', refund: true });
+  assert.equal(within.status, 502);
+  assert.deepEqual(rpcsIn(within), ['consume_ai_credit', 'consume_meal_refund']);
+  assert.equal(refundedIn(within), true);
+  const over = await runCoach({ ...refused, name: 'refused after the bound', refund: false });
+  assert.equal(over.status, 502);
+  assert.deepEqual(over.response, within.response, 'the same answer either way');
+  assert.equal(refundedIn(over), false);
+  // A failure on the provider's side is still refunded without the bound (the existing 529 scenario).
+  const overloaded = await runCoach(failedMeal);
+  assert.deepEqual(rpcsIn(overloaded), ['consume_ai_credit']);
+  assert.equal(refundedIn(overloaded), true);
+});
+
+test('free-text fields that are arrays are refused before any credit is reserved', async () => {
+  const plan = HARDENED_SCENARIOS.find((s: { body?: { type?: string } }) => s.body?.type === 'plan');
+  assert.ok(plan);
+  // deno-lint-ignore no-explicit-any
+  let nested: any = 'x';
+  for (let i = 0; i < 200; i += 1) nested = [nested]; // the guard checks the type, not the depth
+  for (const body of [
+    { ...plan.body, injuries: nested },
+    { type: 'nutrition', preference: 'balanced', allergies: [['nuts']] },
+    { type: 'chat', messages: [{ role: 'user', content: nested }] },
+  ]) {
+    const result = await runCoach({ ...plan, name: 'not text', body });
+    assert.equal(result.status, 400, JSON.stringify(Object.keys(body)));
+    assert.deepEqual(rpcsIn(result), [], 'no credit reserved');
+  }
+  // The ordinary plan still goes through.
+  assert.equal((await runCoach(plan)).status, 200);
+});
+
 // ============================================================ CI
 
 test('the job that holds the QA credentials runs after the guard job and keeps no git token', () => {

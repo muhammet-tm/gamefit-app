@@ -2275,6 +2275,23 @@ no finding. This phase fixes its hardening notes that need no migration:
   are still inert until their keys are set.
 - **CI.** `e2e-signed-in` now `needs: verify` (so the item-15 guard runs
   first) and checks out with `persist-credentials: false`.
+- **Regex backtracking in the "no injuries" reading (a real regression of
+  Phase 24).** `NOTHING_ITEMS_EN` had `injur\w+` and a separator that could be
+  glued to it, so a plan note like `no injury` + `orinjury` x 36 split in
+  exponentially many ways: measured 44 ms at 122 characters and 11.5 s at 186,
+  and the cap is 300. The items are now whole words (`injur(?:y|ies)`) and
+  `or`/`and` need spaces around them; the worst 300-character note in any of
+  the four languages now takes about 11 ms. A timing test pins it.
+- **Meal photo refused by the provider.** A 400 or 413 after the schema retry
+  (the caller's own bytes) is refunded only within the daily meal-refund bound
+  (`consume_meal_refund`, migration 20261129120001, confirmed applied in
+  production on 1 December). A provider-side failure (429, 5xx) is still
+  refunded without the bound.
+- **Array free-text fields refused before the reservation.** `injuries`,
+  `allergies`, or a chat turn's `content` that is an array gets 400 before any
+  credit is reserved: `String()` of a deeply nested array overflows the stack,
+  some of it after the paid call, where the outer catch refunded it. Numbers
+  and flat objects are converted as before (the recorded scenarios pin that).
 
 Tests: `tests/unit/audit-run3.test.ts`; the webhook fixture now carries both
 ids, as real checkouts do.

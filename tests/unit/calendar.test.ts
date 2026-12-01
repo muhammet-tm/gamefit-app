@@ -56,7 +56,10 @@ test('every failure after the credit is reserved hands the credit back', () => {
   assert.ok(failures.length >= 3, `expected the 502, 422 and 500 returns, found ${failures.length}`);
   for (const m of failures) {
     const before = after.slice(Math.max(0, m.index! - 400), m.index);
-    assert.match(before, /await refundCredit\(\);/,
+    // A meal the provider refused (400 or 413, the caller's own photo) is
+    // refunded only within the daily meal-refund bound, like an unusable
+    // answer (security audit run 3): that return follows the bound check.
+    assert.match(before, /await refundCredit\(\);|!\(await mealRefundAllowed\(user\.id\)\)/,
       `the ${m[1]} response is returned without refunding the credit`);
   }
 });
