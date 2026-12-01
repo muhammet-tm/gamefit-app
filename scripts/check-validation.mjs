@@ -346,6 +346,21 @@ const mealCases = [
   ['grams not a number', meal({ fat_g: 'some' }), fail('Fat must be a number')],
   ['a meal type the database does not know', meal({ meal_type: 'Brunch' }), fail('Choose a meal type')],
   ['extra keys are dropped', meal({ health_score: 8, user_id: 'someone-else' }), pass(MEAL_PARSED)],
+  // Added 1 December 2026 (final audit, n11): spaces alone are blank, and the
+  // digits the sign-up code field accepts are accepted here too.
+  ['spaces for calories are missing, not 0 kcal', meal({ calories: '   ' }), fail(CALORIES_MISSING)],
+  ['a tab and a no-break space for calories', meal({ calories: `\t${String.fromCharCode(0xa0)}` }), fail(CALORIES_MISSING)],
+  ['calories with spaces around them', meal({ calories: ' 420 ' }), pass(MEAL_PARSED)],
+  ['spaces for a macro are 0 g, as an empty one is', meal({ protein_g: '  ' }), pass({ ...MEAL_PARSED, protein_g: 0 })],
+  ['calories in Arabic-Indic digits', meal({ calories: '٤٢٠' }), pass(MEAL_PARSED)],
+  ['calories in Persian digits', meal({ calories: '۴۲۰' }), pass(MEAL_PARSED)],
+  ['calories in full-width digits', meal({ calories: '４２０' }), pass(MEAL_PARSED)],
+  ['grams in Arabic-Indic digits with the Arabic decimal separator', meal({ fat_g: '١٢٫٥' }), pass({ ...MEAL_PARSED, fat_g: 12.5 })],
+  ['all four numbers in Arabic-Indic digits', meal({ calories: '٤٢٠', protein_g: '٣٨', carbs_g: '١٨', fat_g: '٢١' }), pass(MEAL_PARSED)],
+  ['decimal calories in Arabic-Indic digits', meal({ calories: '٤٢٠٫٥' }), fail(CALORIES_INT)],
+  ['negative calories in Arabic-Indic digits', meal({ calories: '-٥' }), fail(CALORIES_NEG)],
+  ['10,001 kcal in Arabic-Indic digits', meal({ calories: '١٠٠٠١' }), fail(CALORIES_MAX)],
+  ['Arabic letters are still not a number', meal({ calories: 'كثير' }), fail(CALORIES_NAN)],
 ];
 
 // ── One-time code (added 29 November 2026) ────────────────────────────────

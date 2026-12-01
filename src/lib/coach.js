@@ -6,6 +6,9 @@
 // named coach-g: that is an endpoint path, not something people see.
 export const COACH_NAME = 'Coach Gus';
 
+/** The turns the coach function reads; equal to HISTORY_WINDOW on the server (pinned by a unit test). */
+export const COACH_HISTORY_WINDOW = 20;
+
 /**
  * The conversation as it is sent to the coach function.
  *
@@ -21,12 +24,19 @@ export const COACH_NAME = 'Coach Gus';
  * no tag and is dropped by the server, so an old conversation simply
  * continues without the coach's earlier answers.
  *
+ * Only the last COACH_HISTORY_WINDOW turns are sent: the server reads no
+ * further back (HISTORY_WINDOW in supabase/functions/_shared/history-tag.ts),
+ * and since 1 December 2026 it refuses a body over 256 KB, which a long
+ * conversation sent whole could pass (final audit, the open item on the
+ * request size).
+ *
  * @param {Array<{ role: string, content: string, tag?: string, local?: boolean }>} messages
  * @returns {Array<{ role: string, content: string, tag?: string }>}
  */
 export function toCoachHistory(messages) {
   return (Array.isArray(messages) ? messages : [])
     .filter((m) => m && !m.local && typeof m.content === 'string' && m.content.length > 0)
+    .slice(-COACH_HISTORY_WINDOW)
     .map((m) => (m.role === 'user'
       ? { role: 'user', content: m.content }
       : { role: m.role, content: m.content, ...(typeof m.tag === 'string' ? { tag: m.tag } : {}) }));

@@ -8,7 +8,7 @@ import { supabase, updateProfile, invokeFunction } from '@/api/supabase';
 import ActionSheet, { SelectTrigger } from '@/components/gamefit/ActionSheet';
 import NutritionPlanCard from '@/components/gamefit/NutritionPlanCard';
 import { MEAL_NAME_MAX_LENGTH, MEAL_TYPES, mealEntrySchema, validate } from '@/lib/validation';
-import { PHOTO_TYPE, mealPhotoName, prepareMealPhoto } from '@/lib/mealPhoto';
+import { PHOTO_TYPE, discardMealPhoto, mealPhotoName, prepareMealPhoto } from '@/lib/mealPhoto';
 
 // "today" in the user's timezone (UAE) — not UTC, so late-evening meals
 // don't land on tomorrow's log
@@ -384,6 +384,9 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
     if (!file) return;
     setSnapLoading(true);
     setSnapError('');
+    // The path of a photo that is in the bucket but not yet analyzed. If the
+    // analysis fails, the photo is removed again (best effort).
+    let unanalyzed = null;
     try {
       // Re-encode first: the upload is a new JPEG with no EXIF, GPS or device
       // data in it, at most 1,600 px on its long side (src/lib/mealPhoto.js).
@@ -400,18 +403,25 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
       const { error: upError } = await supabase.storage
         .from('meal-photos').upload(path, photo, { contentType: PHOTO_TYPE });
       if (upError) throw new Error('The photo could not be uploaded. Please try again.');
+      unanalyzed = path;
 
       let res;
       try {
         res = await invokeFunction('coach-g', { type: 'meal_analysis', image_path: path });
       } catch (err) {
-        if (err.premium_required) { onLimitHit?.(); return; }
+        if (err.premium_required) {
+          void discardMealPhoto(supabase.storage, unanalyzed);
+          unanalyzed = null;
+          onLimitHit?.();
+          return;
+        }
         // The server's own sentence: "Could not analyze this photo — try a
         // clearer shot.", the daily limit, a size refusal, and so on.
         throw err;
       }
       const result = res?.analysis;
       if (!result) throw new Error('The analysis came back empty. Please try again.');
+      unanalyzed = null;
 
       // a short-lived signed URL so the photo shows in Today's Log
       const { data: signed } = await supabase.storage
@@ -424,6 +434,8 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
       });
       incrementAIRequests?.();
     } catch (err) {
+      // A photo whose analysis failed does not stay in the bucket.
+      if (unanalyzed) void discardMealPhoto(supabase.storage, unanalyzed);
       // Every failure used to end in console.error with nothing on screen.
       setSnapError(err?.message || 'Could not analyze this photo. Please try again.');
     } finally {

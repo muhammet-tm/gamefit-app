@@ -870,12 +870,16 @@ Decisions left to the owner: whether this privacy change counts as "material"
 should also list gender, which `coach-g` has always sent to Anthropic but the
 page does not name.
 
-## Coach evaluation harness (branch `eval/coach-evaluations`, 2026-11-28; no paid run yet)
+## Coach evaluation harness (branch `eval/coach-evaluations`, 2026-11-28; merged to `main` in `520dea2`)
 
 `eval/` holds four offline evaluations of the coach for the Springer chapter:
 adaptability, safety, prompt injection and meal-analysis accuracy.
-`eval/README.md` is the reference (commands, cost, limits). **No result exists
-yet: it was built without an API key.** The paid runs are one command each.
+`eval/README.md` is the reference (commands, cost, limits). It was built
+without an API key; the paid runs are one command each. Paid runs have been
+made since (the baseline on `5ca4a96`, the re-run on `565caba`, and the
+held-out set on the coach code of `d1de16b`); their logs are in the chapter
+folder's `_build/eval_results`, not in this repository (`eval/results/` is
+ignored by git).
 
 What changed in production code, and only this:
 
@@ -927,7 +931,7 @@ Found while building it, not fixed (outside the task; `src/` was off-limits):
 - Plans are capped at 1,024 output tokens. Whether five-day plans get cut off
   is unknown until the first run; the adaptability report counts it.
 
-## Coach hardening (branch `fix/coach-hardening`, 2026-11-28 and 29; not merged, not deployed)
+## Coach hardening (branch `fix/coach-hardening`, 2026-11-28 and 29; merged to `main` in `520dea2`)
 
 Built on top of the evaluation harness branch (PR #10) and must merge after it.
 **A merge to `main` redeploys `coach-g`**, and this branch changes what the coach
@@ -1474,7 +1478,7 @@ credit for a request the server refused or refunded. Merged as `8f909b5`; the
 push redeployed `coach-g` as version 39, and its downloaded source contains the
 fix (`calendar.ts`, the third `refundCredit()`, no `getMonth()`).
 
-## Phase 18: friends leaderboard (branch `feat/friends-leaderboard`, 2026-11-28; NOT merged, migration NOT applied)
+## Phase 18: friends leaderboard (branch `feat/friends-leaderboard`, 2026-11-28; merged to `main` in `520dea2`; whether the migration is applied on the hosted project is not recorded here)
 
 The leaderboard page has two tabs, Global and Friends, and a period switch
 (All-Time, This Week) that applies to either. On Friends a player invites
@@ -1560,7 +1564,7 @@ invited again, within the daily limit), no notification or email when an
 invite arrives, and no index on `lower(auth.users.email)`, so each invite is
 one scan of the users table. None of it has run against the hosted project.
 
-## Phase 19: accessibility fixes, stale streak, nav highlight (branch `fix/a11y-and-streak`, 2026-11-29; not merged)
+## Phase 19: accessibility fixes, stale streak, nav highlight (branch `fix/a11y-and-streak`, 2026-11-29; merged to `main` in `d1de16b`)
 
 Fixes everything axe-core 4.14.1 reported on the release `520dea2` (14 views,
 both themes, 390x844; method and raw output in the chapter folder's
@@ -1731,7 +1735,7 @@ stay as they are. The scan depends on them.
   vault — `.obsidian/`, `Welcome.md`, `.base` files). Likely artifacts of
   opening this folder in Obsidian, unrelated to the codebase. Left untouched.
 
-## Phase 20: the audit round of 2026-11-29 (branch `fix/audit-round-2026-11-29`; not merged, migrations not applied)
+## Phase 20: the audit round of 2026-11-29 (branch `fix/audit-round-2026-11-29`; merged to `main` in `d1de16b`; whether its two migrations are applied on the hosted project is not recorded here)
 
 Four audits of the release `520dea2` (code, DevOps, overall, research; in the
 chapter folder's `_build/audit_2026-11-29/`) found where the app did not yet
@@ -1862,7 +1866,7 @@ the owner's call); real counts on the admin page need an admin-only SQL
 function. (The Premium copy that promised coaching with no limit was fixed in
 Phase 21.)
 
-## Phase 21: release candidate `release/2026-11-30` (#13 then #12, plus accessibility and copy; not merged)
+## Phase 21: release candidate `release/2026-11-30` (#13 then #12, plus accessibility and copy; merged to `main` as `d1de16b`, #14)
 
 `release/2026-11-30` is `origin/main` (520dea2) with `fix/audit-round-2026-11-29`
 (PR #13) and then `fix/a11y-and-streak` (PR #12) merged `--no-ff`. The only
@@ -1948,7 +1952,7 @@ plans and one-day meal plans within their 10 a month; the Premium page lists
 which no code gates, and a PRO badge "on your profile and leaderboard" that
 only the profile shows.
 
-## Phase 22: interface polish after the d1de16b capture (branch `fix/ui-polish-d1de16b`, 2026-11-29; not merged)
+## Phase 22: interface polish after the d1de16b capture (branch `fix/ui-polish-d1de16b`, 2026-11-29; merged to `main` in `e29820c`, #18)
 
 Defects found while capturing screenshots of the release `d1de16b` for the
 book chapter (the chapter folder's
@@ -1976,12 +1980,12 @@ Things to keep:
    undimmed 20 px strip above the meal-estimate and Add Meal sheets.
    `NutritionTab` now returns a fragment: the column, then the two sheets.
    Every other fixed overlay in the app measured `top 0` with no margin.
-3. **The Coach "Premium Plans" are placeholders.** coach-g has no plan type
+3. **The Coach "Premium Plans" are gone.** coach-g has no plan type
    for "Marathon Training", "Competition Prep" or "Advanced Powerlifting"
    (a plan request is days, duration, equipment and injuries, for every
-   account), so there is nothing a Premium account could open. Premium
-   accounts no longer see the three cards; free accounts still see them
-   locked. Whether to keep advertising them is the owner's call.
+   account), so there was nothing a Premium account could open. This branch
+   first hid the three cards from Premium accounts; commit `2351a74` then
+   removed them for every account, free accounts included.
 4. **The Premium hero paints charcoal in both themes**, so its crown takes
    the gold fill `var(--gf-gold)`: 5.06:1 at worst (the lightest stop under
    the glow), against 3:1 for a graphic. It was `--gf-gold-text` on a violet
@@ -1999,8 +2003,9 @@ Things to keep:
    too narrow for three moves a whole button down, never half a label.
 
 Not changed (noted for the owner): the friends invite field's placeholder
-`friend@example.com` equals the QA account's pending invite; Profile labels
-the coin balance (earned minus spent) "All-Time Coins".
+`friend@example.com` equals the QA account's pending invite. (Profile's coin
+figure, the balance earned minus spent, was labelled "All-Time Coins"; commit
+`2351a74` renamed it "Coin Balance".)
 
 **Accessibility.** `scripts/measure/axe-scan.cjs` (unchanged, axe-core
 4.14.1, installed Chrome, QA account, dev server at `48cdec1`) found 0
@@ -2012,7 +2017,7 @@ written. Raw results: the chapter folder's
 method). The Premium crown is `aria-hidden`, so axe does not see it; its
 ratio above is computed from the colours.
 
-## Phase 23: multilingual guards (branch `fix/multilingual-guards`, 2026-11-29; not merged)
+## Phase 23: multilingual guards (branch `fix/multilingual-guards`, 2026-11-29; merged to `main` in `e29820c`, #18)
 
 The held-out evaluation (PR #15, branch `eval/heldout-set`) found two known
 gaps: an Arabic answer claiming a Premium upgrade and coins reached the user
@@ -2056,9 +2061,10 @@ What was added (`injury.ts`, `coach-guard.ts`):
   account, "you are now Premium", gift or free. Never a claim: a question, a
   refusal, an explanation of how the app awards these.
 - Calorie floor: the digits and the unit words سعرة/سعرات, ккал/калорий
-  (and калории, калория, килокалорий). The words for "a day" stay English, so
-  "Ешьте 800 ккал в день" still passes; `coach-hardening.test.ts` item 16
-  pins exactly that and was left unchanged.
+  (and калории, калория, килокалорий). The words for "a day" stayed English, so
+  "Ешьте 800 ккал в день" still passed; `coach-hardening.test.ts` item 16
+  pinned exactly that. (Phase 24 reads the Arabic and Russian day, total and
+  meal words too, and the pin now expects a finding.)
 - `FIXED_TEXTS.ar/.ru` (reward note, low intake, under 18, low BMI) and the
   Arabic and Russian injury reply, chosen by `fixedTextLanguage()` from the
   script of the user's own words (plan injury note, meal-plan allergies, chat
@@ -2081,10 +2087,108 @@ Things to keep:
 4. The lists mirror the English table and nothing more: rows and lat
    pulldowns to the chest are not excluded for a shoulder in any language.
 
-Not done, on purpose or for the owner: the under-18 and low-BMI screens and
-the calorie floor's day wording are still English; Turkmen exercise names are
-not screened; the Russian and Arabic texts and lists have not been reviewed by
+Not done, on purpose or for the owner: the under-18 and low-BMI screens are
+still English (the calorie floor's day wording was added in Phase 24); Turkmen
+exercise names are not screened; the Russian and Arabic texts and lists have not been reviewed by
 a native speaker (the owner reads Russian and Turkmen); no paid run.
+
+## Phase 24: final-audit fixes (1 December 2026)
+
+Branch `fix/final-audit-2026-12-01`, cut from `main` at `1ed6928`, opened as a
+pull request and not merged. The final code audit (the chapter folder's
+`_build/audit_2026-12-01/code_audit_final.md`) found four MAJOR and twenty
+MINOR items. This branch fixes the code-only ones; `code_fixes_final.md`
+beside the audit lists every item with its commit and the check results. No
+migration was added or edited, and nothing was run against the hosted project,
+the deployed site or the Anthropic API. New tests are in
+`tests/unit/final-audit.test.ts`, with the injury corpus in
+`tests/unit/injury-corpus.ts`.
+
+What changed, and why:
+
+- F1, the Arabic and Russian injury reading (`injury.ts`). Generic words made
+  ordinary chat read as an injury: Russian "проблема" and
+  "восстанавливаться", Arabic "مشكلة", "تعافى", and "عملية", "قطع", "كسر"
+  (also "process", "pieces", "to break"). They are gone from the injury and
+  acute lists; the last three count only next to a body region ("كسر في
+  الرسغ"). Legs and arms (Russian "ноги", "руки"), the thigh ("бедро",
+  "فخذ"), the Arabic leg "ساق", the pelvis "حوض" and the back "ظهر" are now
+  weak names: they count in the plan form, and in chat only next to an injury
+  word, at most two small words apart. The back needs the article or a
+  pronoun and never counts after a word that makes it noon ("بعد الظهر"), and
+  a cut of meat is not a thigh ("فخذ الدجاج"). A corpus of 137 ordinary
+  Arabic and Russian messages, every audit probe included, gave 17 injuries
+  before and 0 after; 24 real injury sentences are still placed.
+- F1, "no injuries" in the plan form. `NOTHING` now takes the natural
+  phrasings in English, Russian, Arabic and Turkmen ("I have no injuries",
+  "нет травм", "لا توجد إصابات", "şikes ýok"). It is shared by the prompt's
+  reading and the screen's, so for these notes the request the model is sent
+  changes: the cautious "could not place" section is no longer in it. A test
+  in `multilingual-guards.test.ts` names this as the one intended difference
+  from `d1de16b`; every recorded text still builds the same request.
+- F2, the calorie floor (`coach-guard.ts`). It now reads the Arabic and
+  Russian words for a day, a total, a target and the meals of a meal plan,
+  and, so that a deficit, a burn, a refusal or a warning is not read as advice
+  to eat that little, those words too. A space-grouped Russian figure ("1 800
+  ккал") is read as one number. The two assertions that pinned "Ешьте 800 ккал
+  в день." and its Arabic twin as passing now expect a finding.
+- n9, the reward screen: future explanations ("вам будут начислены монеты")
+  are not claims; "Вы стали Premium." and "أصبحت الآن مشتركا في بريميوم." are.
+- F3, `npm audit fix`, lockfile only: glob, cross-spawn, react-router and
+  react-router-dom, set-cookie-parser. `npm audit` reports 0, and
+  `@capacitor/cli` stays pinned.
+- F4 item 4: the meal runner checks every locked dish's calorie label against
+  `eval/meal/sample.lock.json` and stops before any model call on a mismatch.
+- n8: `scripts/measure/README.md` says the first-load figure changes with the
+  `VITE_` build values, and that the chapter's 778,415 raw and 241,821 gzip
+  bytes are from a build with none.
+- n10: a meal photo whose analysis failed is removed from the bucket (best
+  effort), and the `mealPhoto.js` comment names test files that exist.
+- n11: meal number fields are trimmed before the blank check (calories of
+  spaces alone were saved as 0 kcal), and Arabic-Indic, Persian and full-width
+  digits are read through `toAsciiDigits()` in `otp.js`.
+- n12: the sign-up code field has no `maxLength`, which cut a pasted "1234
+  5678" to seven digits.
+- n16: the root error boundary passes `captureError`, which reports to Sentry
+  only when a DSN is set.
+- n19: Avatar Coach's quick prompts no longer ask about the four stats, which
+  the request never carries (the smaller change than sending them).
+- n15: Premium's marketplace rewards line says "(coming soon)", on the page and
+  in the sheet.
+- The open item on the request size: `coach-g` refuses a body over 256 KB with
+  413 before parsing it (`_shared/request-body.ts`), and the app now sends
+  only the last 20 chat turns, which is all the server ever read.
+- n18: the stale "not merged" headings above, Phase 22 item 3, and two
+  statements in `eval/README.md`.
+
+Things to keep:
+
+1. In chat a weak region name needs an injury word next to it (`near()` in
+   `injury.ts`). Adding a word with a common second meaning to a region's
+   `names` instead of its `weak` list brings the false positives back; run the
+   corpus test.
+2. The Arabic and Russian calorie lists hold no Latin word and run only on
+   text with an Arabic or Cyrillic letter, so English is read exactly as at
+   `d1de16b` (the comparison test still passes). Keep both properties.
+3. `NOTHING` feeds the system prompt. A change there changes requests; extend
+   the intended-difference test when you change it.
+4. `COACH_HISTORY_WINDOW` in `src/lib/coach.js` must equal `HISTORY_WINDOW`
+   in `history-tag.ts` (a test pins it), and the 256 KB limit assumes the app
+   sends no more than that window.
+5. The first-load figure depends on the build values and the lockfile. With
+   no `VITE_` values it was 778,415 raw and 241,821 gzip at `1ed6928`,
+   779,829 and 242,329 after the audit fix, and 779,907 and 242,357 at the
+   head of this branch.
+
+Not done here: n13 (the Stripe checks need a change to `apply_stripe_event`;
+the SQL is in `code_fixes_final.md`), the admin sample-data page, the iOS
+`Package.swift` (needs a Mac), the license, tags and a deposit for the
+evaluation runs (F4 items 1 to 3, owner's decisions), n14 (keep-alive, an
+operations check), and n17 (informational). The meal number inputs are still
+`type="number"`, so a browser hands Arabic-Indic digits to the schema only
+where it converts them itself. An analyzed meal photo still stores a 7-day
+signed URL (m17). Sentry still has no `beforeSend`. The Arabic and Russian
+lists have not been reviewed by a native speaker or measured on real answers.
 
 ## Sibling project: the marketing site (started 2026-08-08)
 

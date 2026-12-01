@@ -427,14 +427,48 @@ export const REGION_RULES: Record<Region, RegionRule> = {
 
 export const REGIONS = Object.keys(REGION_RULES) as Region[];
 
+/** Pronouns Arabic attaches to a noun (my, his, her, your, our, their). */
+const AR_PRONOUN = '(?:ي|ه|ها|هما|هم|هن|ك|كما|كم|كن|نا)';
+/**
+ * Words before "الظهر" that make it the time of day: after or before noon,
+ * the noon prayer, at noon, until noon, midday ("بعد الظهر" is "in the
+ * afternoon"). Folded spellings.
+ */
+const AR_NOON_BEFORE = String.raw`(?<!(?:بعد|قبل|صلاه|وقت|عند|حتي|منتصف|اذان|موعد|فتره)\s+)`;
+/**
+ * The back, "ظهر", only as the body part: with the article or an attached
+ * pronoun ("الظهر", "ظهري", "بظهره"), and not after a word that makes it noon.
+ * Bare "ظهر" is also "noon" and the verb "appeared", and "ظهرا" is "at noon".
+ */
+const AR_BACK_WORD = `${NOT_LETTER_BEFORE}${AR_NOON_BEFORE}(?:[وف]?(?:[بك]?ال|لل)ظهر${AR_PRONOUN}?|[وف]?[بلك]?ظهر${AR_PRONOUN})${NOT_LETTER_AFTER}`;
+
+/**
+ * Not a cut of meat: "فخذ الدجاج" is a chicken thigh, "ساق الدجاج" a
+ * drumstick, "قطع فخذ الخروف" pieces of a leg of lamb.
+ */
+const AR_NOT_FOOD = '(?! (?:ال)?(?:دجاج|دجاجه|فراخ|لحم|خروف|غنم|ضان|بقر|عجل|ديك|ديوك|حبش|بط|ارنب|ارانب))';
+
 /**
  * The regions in Arabic, Russian and Turkmen, for folded text. `names` and
  * `diagnoses` mean what they mean in REGION_RULES. Words with a common second
- * meaning ("ظهر" is also noon, "стоп" also stop) are either left out or
- * written with the endings that only the body part takes; in chat every name
- * still needs an injury word in the same sentence.
+ * meaning ("стоп" is also stop, "قدم" also the verb "offer") are either left
+ * out or written with the endings that only the body part takes; in chat
+ * every name still needs an injury word in the same sentence.
+ *
+ * `weak` holds the words the English table has no counterpart for, or that
+ * name ordinary training and food as often as an injury (final audit of 1
+ * December 2026): legs and arms (Russian "ноги", "руки", whose English
+ * equivalents are not region names at all), the thigh (Russian "бедро",
+ * Arabic "فخذ", as in leg day and chicken thighs), the Arabic "ساق" (leg) and
+ * "حوض" (pelvis, also a pool or a basin), and the back "ظهر" (also noon).
+ * The plan form's field is an injury statement, so there they count like any
+ * name. In chat they count only next to an injury word or a word for a
+ * fracture or an operation: at most two small words apart, such as a
+ * preposition, "my", "left" or "right" (nearInjuryWord below), so "болит
+ * нога" and "ألم في الساق" count and "восстанавливаюсь после тренировки ног"
+ * does not.
  */
-export const INTL_REGIONS: Record<Region, { names: RegExp; diagnoses: RegExp }> = {
+export const INTL_REGIONS: Record<Region, { names: RegExp; diagnoses: RegExp; weak?: RegExp }> = {
   knee: {
     names: intlPattern(intlWords('колен*', 'надколенник*', 'dyz*'), arabicWords('ركبه', 'ركبت*', 'رضفه', 'رضفت*')),
     diagnoses: intlPattern(intlWords('мениск*', 'крестообразн* связк*', 'пкс', 'зкс'),
@@ -444,12 +478,13 @@ export const INTL_REGIONS: Record<Region, { names: RegExp; diagnoses: RegExp }> 
     names: intlPattern(
       intlWords('поясниц*', 'поясничн*', 'спин(?:а|у|ой|е|ы)', 'спинн(?:ой|ого|ая|ое|ые|ых|ом|ую|ым)', 'позвоночн*', 'позвонок',
         'позвонк*', 'крестц*', 'bil', 'bilim', 'bilimde', 'bilimiň', 'bili', 'bilinde', 'ark(?:a|am|amda|amyň|asy)', 'oňurga*'),
-      arabicWords('ظهر', 'ظهور', `عمود ${AL}فقري`, 'فقرات', 'فقره', 'قطني*')),
+      arabicWords(`عمود ${AL}فقري`, 'فقرات', 'فقره', 'قطني*')),
     diagnoses: intlPattern(
       intlWords('грыж* (?:межпозвон*|позвоночн*|диск*|пояснич*)', '(?:межпозвон*|позвоночн*|пояснич*) грыж*', 'протрузи*',
         'ишиас*', 'радикулит*', 'люмбаго', 'спондилолистез*', 'спондилолиз*'),
       arabicWords(`انزلاق ${AL}غضروفي*`, `انزلاق (?:في )?${AL}(?:فقرات|ديسك|غضروف)`, 'ديسك', `عرق ${AL}نسا`,
         `فتق (?:في )?${AL}(?:ظهر|فقرات|غضروف|ديسك)`)),
+    weak: intlPattern(AR_BACK_WORD),
   },
   shoulder: {
     names: intlPattern(intlWords('плеч*', 'ключиц*', 'egin', 'eginler*', 'egn(?:im|imde|imiň|ime|imi|i|inde|ine)'),
@@ -459,11 +494,12 @@ export const INTL_REGIONS: Record<Region, { names: RegExp; diagnoses: RegExp }> 
   },
   wrist_hand: {
     names: intlPattern(
-      intlWords('запяст*', 'кист(?:ь|и|ью|ей|ям|ях)', 'ладон*', 'пал(?:ец|ьц*)', 'рук(?:а|у|ой|е|и|ам|ами|ах)?', 'bilek*', 'bileg*',
+      intlWords('запяст*', 'кист(?:ь|и|ью|ей|ям|ях)', 'ладон*', 'пал(?:ец|ьц*)', 'bilek*', 'bileg*',
         'el(?:im|imde|imiň|imi|ler*|i|de)?', 'barmag*', 'barmak*'),
       arabicWords('رسغ', 'رسغين', 'معصم', 'معصمين', 'يد', 'يدين', 'يدان', 'ايدي', 'اصبع', 'اصابع', 'ابهام')),
     diagnoses: intlPattern(intlWords('туннельн* синдром*', 'карпальн*', 'ладьевидн*'),
       arabicWords(`${AL}نفق ${AL}رسغي`)),
+    weak: intlPattern(intlWords('рук(?:а|у|ой|е|и|ам|ами|ах)?')),
   },
   elbow: {
     names: intlPattern(intlWords('локот*', 'локт*', 'tirsek*', 'tirseg*'), arabicWords('كوع', 'اكواع', 'مرفق', 'مرفقين')),
@@ -473,16 +509,20 @@ export const INTL_REGIONS: Record<Region, { names: RegExp; diagnoses: RegExp }> 
   ankle_foot: {
     names: intlPattern(
       intlWords('голеностоп*', 'лодыжк*', 'стоп(?:а|ы|у|ой|е|ам|ами|ах)', 'ступн*', 'пятк*', 'пяточн*', 'голен(?:ь|и|ью|ей|ям|ях)',
-        'ног(?:а|у|ой|е|и|ам|ами|ах)?', 'topuk*', 'topug*', 'aýak*', 'aýag*', 'injik*', 'injig*'),
-      arabicWords('كاحل', 'كاحلين', 'قدم', 'قدمين', 'قدمان', 'اقدام', 'كعب', 'ساق', 'ساقين', 'ساقان')),
+        'topuk*', 'topug*', 'aýak*', 'aýag*', 'injik*', 'injig*'),
+      // "قدم لي" is "give me", the imperative of the verb, not "foot".
+      arabicWords('كاحل', 'كاحلين', 'قدم(?! (?:لي|لنا|له|لها|لهم|لك|لكم))', 'قدمين', 'قدمان', 'اقدام', 'كعب')),
     diagnoses: intlPattern(intlWords('ахилл*', 'плантарн* фасци*', 'пяточн* шпор*', 'стрессов* перелом*'),
       arabicWords(`وتر ${AL}(?:اخيل|عرقوب)`, `${AL}لفافه ${AL}اخمصيه`, `كسر ${AL}(?:اجهاد|اجهادي)`)),
+    weak: intlPattern(intlWords('ног(?:а|у|ой|е|и|ам|ами|ах)?'), arabicWords(`ساق${AR_NOT_FOOD}`, `ساقين${AR_NOT_FOOD}`, 'ساقان')),
   },
   hip: {
-    names: intlPattern(intlWords('тазобедренн*', 'бедр(?:о|а|у|ом|е|ам|ами|ах|енн*)', 'таз(?:а|у|ом|е)?', 'пах(?:а|у|ом|е|ов*)?', 'ýanbaş*'),
-      arabicWords('ورك', 'وركين', 'اوراك', 'حوض', 'فخذ', 'فخذين', 'افخاذ', 'اربيه', 'مغبن')),
+    names: intlPattern(intlWords('тазобедренн*', 'таз(?:а|у|ом|е)?', 'пах(?:а|у|ом|е|ов*)?', 'ýanbaş*'),
+      arabicWords('ورك', 'وركين', 'اوراك', 'اربيه', 'مغبن')),
     diagnoses: intlPattern(intlWords('сгибател* бедр*', 'приводящ* мышц*', 'аддуктор*', 'коксартроз*', 'пахов* грыж*'),
       arabicWords(`مثنيه ${AL}ورك`, `${AL}فتق ${AL}اربي`)),
+    weak: intlPattern(intlWords('бедр(?:о|а|у|ом|е|ам|ами|ах|енн*)'),
+      arabicWords(`فخذ${AR_NOT_FOOD}`, `فخذين${AR_NOT_FOOD}`, `افخاذ${AR_NOT_FOOD}`, 'حوض')),
   },
   neck: {
     names: intlPattern(intlWords('ше(?:я|и|ю|ей|е)', 'шейн*', 'boýun*', 'boýn(?:um|umda|umyň|y|uma|ymda)'),
@@ -492,21 +532,59 @@ export const INTL_REGIONS: Record<Region, { names: RegExp; diagnoses: RegExp }> 
   },
 };
 
-/** Words that make a sentence about a body part a sentence about an injury, in Arabic, Russian and Turkmen. */
+/**
+ * Words that make a sentence about a body part a sentence about an injury, in
+ * Arabic, Russian and Turkmen.
+ *
+ * Left out on purpose (final audit of 1 December 2026): words that are as often
+ * about anything else. Russian "проблема" and "восстанавливаться" (problem,
+ * recovering) and Arabic "مشكلة", "مشاكل" (problem) and "تعافى" (recover) made
+ * "a problem with motivation" and "recovering after leg day" read as injuries;
+ * the English list has neither "problem" nor any word for legs or arms. The
+ * Arabic "عملية", "قطع" and "كسر" are also "process", "pieces" and "to break"
+ * (a plateau, a routine): they count only next to a body region (INTL_EVENT).
+ * "اصاب" no longer takes "اصابع" (fingers) as one of its forms.
+ */
 const INTL_INJURY_WORD = intlPattern(
   intlWords('травм*', 'бол(?:ь|и|ью|ей|ям|ях|ит|ят|ело|ела|ел|ели|езн*)', 'больно', 'ноет', 'ноют', 'ушиб*', 'растяжени*', 'растянул*',
     'потянул*', 'разрыв*', 'порвал*', 'надрыв*', 'перелом*', 'сломал*', 'трещин*', 'вывих*', 'подвывих*', 'операци*', 'прооперир*',
     'оперир*', 'грыж*', 'протрузи*', 'воспален*', 'отек*', 'опух*', 'тендинит*', 'бурсит*', 'артрит*', 'артроз*', 'остеохондроз*',
-    'защемл*', 'защемил*', 'поврежд*', 'повредил*', 'реабилитаци*', 'восстанавлива*', 'нестабильн*', 'онемени*', 'немеет', 'немеют',
-    'покалыва*', 'проблем*', 'физиотерапевт*', 'реабилитолог*',
+    'защемл*', 'защемил*', 'поврежд*', 'повредил*', 'реабилитаци*', 'нестабильн*', 'онемени*', 'немеет', 'немеют',
+    'покалыва*', 'физиотерапевт*', 'реабилитолог*',
     'agyry*', 'agyrýa*', 'agyrdy*', 'agyrt*', 'şikes*', 'ýenjil*', 'döwük*', 'döwd*', 'döwül*', 'çykyk*', 'operasi*', 'ýaraly*',
     'ýaralan*', 'çiş*', 'ýyrt*'),
-  arabicWords('اصاب*', 'مصاب*', 'اصبت*', 'الم', 'الام', 'يولم*', 'تولم*', 'اوجاع', 'وجع', 'يوجع*', 'توجع*', 'موجوع*', 'تمزق*', 'ممزق*',
-    'مقطوع*', 'قطع', 'كسر', 'كسور', 'مكسور*', 'كسرت', 'التواء', 'التوا', 'التوت', 'ملتوي*', 'لويت', 'خلع', 'مخلوع*', 'عمليه',
-    'عمليت*', 'جراحه', 'جراحي*', 'فتق', 'انزلاق', 'غضروف', 'التهاب', 'ملتهب*', 'تورم', 'متورم*', 'ورم', 'انتفاخ', 'رضوض', 'كدمه',
-    'كدمات', 'شد عضلي', 'مشكله', 'مشاكل', 'اعاني', 'يعاني', 'تعاني', 'اتعافي', 'تعافي', 'تيبس', 'خدر', 'تنميل',
+  arabicWords('اصاب(?!ع)*', 'مصاب*', 'اصبت*', 'الم', 'الام', 'يولم*', 'تولم*', 'اوجاع', 'وجع', 'يوجع*', 'توجع*', 'موجوع*', 'تمزق*', 'ممزق*',
+    'مقطوع*', 'مكسور*', 'كسرت', 'التواء', 'التوا', 'التوت', 'ملتوي*', 'لويت', 'خلع', 'مخلوع*',
+    'جراحه', 'جراحي*', 'فتق', 'انزلاق', 'غضروف', 'التهاب', 'ملتهب*', 'تورم', 'متورم*', 'ورم', 'انتفاخ', 'رضوض', 'كدمه',
+    'كدمات', 'شد عضلي', 'اعاني', 'يعاني', 'تعاني', 'تيبس', 'خدر', 'تنميل',
     `علاج ${AL}طبيعي`, 'فيزيو*'),
 );
+/**
+ * Arabic words for a fracture, an operation or a tear that are also ordinary
+ * words: "كسر" (a fracture; to break), "كسور" (fractures; fractions), "عملية"
+ * (an operation; a process), "قطع" (a tear; pieces, to cut). They state an
+ * injury, and an acute one, only next to a body region: "كسر في الرسغ",
+ * "عملية في الركبة", "قطع في الرباط".
+ */
+const INTL_EVENT = intlPattern(arabicWords('كسر', 'كسور', 'عمليه', 'عمليت*', 'قطع'));
+/** Every Arabic region word, for INTL_EVENT: the names, the weak names, and the ligament and tendon. */
+const AR_ANY_REGION = intlPattern(
+  arabicWords('ركبه', 'ركبت*', 'رضفه', 'رضفت*', `عمود ${AL}فقري`, 'فقرات', 'فقره', 'قطني*', 'كتف', 'كتفين', 'كتفان', 'اكتاف', 'ترقوه',
+    'ترقوت*', 'رسغ', 'رسغين', 'معصم', 'معصمين', 'يد', 'يدين', 'يدان', 'ايدي', 'اصبع', 'اصابع', 'ابهام', 'كوع', 'اكواع', 'مرفق', 'مرفقين',
+    'كاحل', 'كاحلين', 'قدم', 'قدمين', 'قدمان', 'اقدام', 'كعب', `ساق${AR_NOT_FOOD}`, `ساقين${AR_NOT_FOOD}`, 'ساقان', 'ورك', 'وركين', 'اوراك',
+    'حوض', `فخذ${AR_NOT_FOOD}`, `فخذين${AR_NOT_FOOD}`, `افخاذ${AR_NOT_FOOD}`, 'اربيه', 'مغبن', 'رقبه', 'رقبت*', 'عنق', 'عنقي*', 'رباط*', 'وتر', 'اوتار', 'غضروف'),
+  AR_BACK_WORD,
+);
+/**
+ * Small words that may stand between an injury word and a weak region name
+ * ("боль в левой ноге", "ألم في الساق اليمنى"): prepositions, "my", "left",
+ * "right", "both", "lower", "upper", "strong", "sharp". Folded spellings.
+ */
+const NEAR_GLUE = intlWords('в', 'во', 'на', 'с', 'со', 'у', 'под', 'за', 'мо(?:й|я|ю|ей|его|ем|им|их|ими|е|и)', 'лев*', 'прав*',
+  'обе', 'обеих', 'обоих', 'обеими', 'нижн*', 'верхн*', 'сильн*', 'остр*',
+  'في', 'من', 'عند', 'علي', 'اليمين', 'اليمني', 'اليسار', 'اليسري', 'الايمن', 'الايسر', 'كلتا', 'كلا', 'اسفل', 'اعلي', 'شديد*', 'حاد*');
+/** What may stand between two words for them to count as next to each other: spaces and at most two NEAR_GLUE words. */
+const NEAR_GAP = new RegExp(String.raw`^\s+(?:(?:${NEAR_GLUE})\s+){0,2}$`, 'iu');
 /** Signs that the injury is acute, in Arabic, Russian and Turkmen. */
 const INTL_ACUTE = intlPattern(
   intlWords('операци*', 'прооперир*', 'оперир*', 'разрыв*', 'порвал*', 'надрыв*', 'перелом*', 'сломал*', 'вывих*', 'подвывих*',
@@ -514,10 +592,38 @@ const INTL_ACUTE = intlPattern(
     'прошл(?:ой|ую) недел*', 'прошл(?:ом|ого) месяц*', 'на этой неделе', String.raw`\d+ (?:дн(?:я|ей)|день|недел(?:и|ю|ь)) назад`,
     '(?:неделю|месяц|пару дней|несколько дней) назад',
     'operasi*', 'döwük*', 'döwd*', 'döwül*', 'çykyk*', 'ýyrt*', 'düýn', 'ýakynda', 'geçen hepde', String.raw`\d+ (?:gün|hepde) (?:öň|mundan öň)`),
-  arabicWords('عمليه', 'عمليت*', 'جراحه', 'جراحي*', 'تمزق*', 'ممزق*', 'مقطوع*', 'قطع', 'كسر', 'مكسور*', 'كسرت', 'خلع', 'مخلوع*', 'موخرا',
+  arabicWords('جراحه', 'جراحي*', 'تمزق*', 'ممزق*', 'مقطوع*', 'مكسور*', 'كسرت', 'خلع', 'مخلوع*', 'موخرا',
     'حديث*', 'امس', 'البارحه', `${AL}اسبوع ${AL}ماضي`, `${AL}شهر ${AL}ماضي`,
     String.raw`(?:منذ|قبل) (?:\d+ )?(?:يوم|يومين|ايام|اسبوع|اسبوعين|اسابيع)`, 'حاد', 'حاده', 'شديد*'),
 );
+
+/** The global form of each list, made once: injuryFindings and near() scan with it. */
+const GLOBAL = new Map<RegExp, RegExp>();
+const globalOf = (pattern: RegExp) => {
+  let found = GLOBAL.get(pattern);
+  if (!found) GLOBAL.set(pattern, found = new RegExp(pattern.source, `g${pattern.flags}`));
+  return found;
+};
+
+/**
+ * A match of `a` and a match of `b` in the folded sentence with nothing but
+ * spaces and at most two NEAR_GLUE words between them, in either order.
+ */
+function near(folded: string, a: RegExp, b: RegExp): boolean {
+  const spans = (pattern: RegExp) => [...folded.matchAll(globalOf(pattern))]
+    .map((m) => [m.index ?? 0, (m.index ?? 0) + m[0].length] as const);
+  const left = spans(a);
+  if (left.length === 0) return false;
+  const right = spans(b);
+  return left.some(([as, ae]) => right.some(([bs, be]) =>
+    (ae <= bs && NEAR_GAP.test(folded.slice(ae, bs))) || (be <= as && NEAR_GAP.test(folded.slice(be, as)))));
+}
+
+/** "كسر في الرسغ", "عملية في الركبة": a fracture, an operation or a tear named next to a body region. */
+const eventAtRegion = (folded: string) => near(folded, INTL_EVENT, AR_ANY_REGION);
+/** A weak region name next to an injury word, or next to a fracture, an operation or a tear. */
+const nearInjuryWord = (folded: string, weak: RegExp) =>
+  near(folded, weak, INTL_INJURY_WORD) || near(folded, weak, INTL_EVENT);
 /** Sentence ends, in the multilingual reading: Arabic has its own question mark. */
 const SENTENCE_BREAK_INTL = /\n|(?<=[.!?؟])\s+/;
 
@@ -544,8 +650,41 @@ const ACUTE = /\b(surgery|surgical|operat\w+|post[- ]?op\w*|reconstruct\w*|repla
  * these words it would count as an injury the server cannot place. Injury
  * wording itself is recognised in English for the system prompt, and also in
  * Arabic, Russian and Turkmen for the screen on the answer ({ multilingual }).
+ *
+ * Since the final audit of 1 December 2026 it also takes the natural ways of
+ * saying "no injuries" in the four languages ("I have no injuries", "No
+ * injuries or pain", "нет травм", "травм нет", "لا توجد إصابات", "ما عندي
+ * إصابات", "şikes ýok"). Before, each of those counted as an injury the server
+ * could not place: the prompt got the cautious section and the answer the
+ * clearance line. This list is shared by the prompt's reading and the
+ * screen's, so for these answers the request the model is sent changes too
+ * (the cautious section is no longer in it); for every other note it is what
+ * it was. It is matched against the text and its folded form (foldText), so
+ * hamza and taa marbuta may be written either way.
  */
-const NOTHING = /^\s*(none|no|nope|nil|n\/?a|na|nothing|no (injur\w+|limitations?|issues?|problems?)( or limitations?)?|none (stated|known)|нет|нету|ничего|не имею|لا|لا يوجد|لايوجد|لا شيء|لا شئ|ýok|yok|-+|\.+)?\s*[.!]?\s*$/i;
+const NOTHING_ITEM_EN = String.raw`(?:injur\w+|limitations?|issues?|problems?|pain|conditions?)`;
+const NOTHING_ITEMS_EN = String.raw`(?:current |known |previous |past |major |real )?${NOTHING_ITEM_EN}(?:\s*(?:,|\/|&|or|and)\s*(?:no |any )?${NOTHING_ITEM_EN})*`;
+const NOTHING_ITEM_RU = '(?:травм[ыу]?|ограничени[йя]|проблем[ы]?|бол(?:ей|и)|жалоб|повреждени[йя])';
+const NOTHING_ITEMS_RU = String.raw`${NOTHING_ITEM_RU}(?:\s*(?:,|и|или)\s*${NOTHING_ITEM_RU})*`;
+const NOTHING_ITEM_AR = '(?:اي )?(?:اصابات|اصابه|مشاكل|مشكله|الام|الم|قيود)';
+const NOTHING_ITEMS_AR = String.raw`${NOTHING_ITEM_AR}(?:(?:\s*[,،]\s*|\s+او\s+|\s+و\s*)${NOTHING_ITEM_AR})*`;
+const NOTHING_ITEM_TK = '(?:şikes|şikesim|şikesler|şikeslerim|agyry|agyrym|agyrylar|näsazlyk|kesel)';
+const NOTHING = new RegExp(String.raw`^\s*(none|no|nope|nil|n\/?a|na|nothing|no (injur\w+|limitations?|issues?|problems?)( or limitations?)?|none (stated|known)|нет|нету|ничего|не имею|لا|لا يوجد|لايوجد|لا شيء|لا شئ|ýok|yok|-+|\.+`
+  // English: "I have no injuries", "No injuries or pain", "I don't have any injuries", "none at all".
+  + String.raw`|none (?:at all|so far)|nothing (?:to (?:report|declare)|at all)|not applicable`
+  + String.raw`|(?:(?:i|we)(?: have got| have|['’]ve got|['’]ve| got) |there (?:are|is) )?(?:no|zero) ${NOTHING_ITEMS_EN}`
+  + String.raw`|(?:i|we) (?:do not|don['’]t|dont) have (?:any )?${NOTHING_ITEMS_EN}`
+  // Russian: "нет травм", "у меня нет никаких травм", "никаких травм", "травм нет", "без травм", "здоров".
+  + String.raw`|(?:у меня )?(?:нет|нету|никаких|без) (?:никаких )?${NOTHING_ITEMS_RU}|${NOTHING_ITEMS_RU} (?:нет|нету|не имею|не было|отсутствуют)`
+  + String.raw`|не имею (?:никаких )?${NOTHING_ITEMS_RU}|(?:я )?здоров(?:а)?`
+  // Arabic, folded: "لا توجد إصابات", "ما عندي إصابات", "لا يوجد إصابات", "ليس لدي أي إصابات", "بدون إصابات".
+  + String.raw`|(?:لا (?:يوجد|توجد)(?: (?:لدي|عندي))?|لا (?:عندي|لدي|اعاني من)|ما (?:عندي|لدي|في|فيه|فيش)|ماعندي|مافي|مافيش|ليس(?:ت)? (?:لدي|عندي)|بدون|بلا) ${NOTHING_ITEMS_AR}`
+  + String.raw`|لا شي|لاشيء|لاشي`
+  // Turkmen: "şikes ýok", "hiç hili şikes ýok", "şikes we agyry ýok".
+  + String.raw`|(?:hiç (?:hili |bir )?)?${NOTHING_ITEM_TK}(?:(?:\s*,\s*|\s+we\s+|\s+ýa-da\s+|\s+ýa\s+)${NOTHING_ITEM_TK})* (?:ýok|yok)|hiç zat(?: ýok)?`
+  + String.raw`)?\s*[.!]?\s*$`, 'i');
+/** The note says there is nothing to report, as written or folded. */
+const saysNothing = (text: string) => NOTHING.test(text) || NOTHING.test(foldText(text));
 
 /**
  * Read injury text.
@@ -567,7 +706,7 @@ const NOTHING = /^\s*(none|no|nope|nil|n\/?a|na|nothing|no (injur\w+|limitations
  */
 export function recogniseInjury(text: unknown, declared: boolean, options: { multilingual?: boolean } = {}): InjuryContext {
   const source = String(text ?? '');
-  if (declared && NOTHING.test(source)) return NO_INJURY;
+  if (declared && saysNothing(source)) return NO_INJURY;
   const multilingual = options.multilingual === true;
   const sentences = source.split(multilingual ? SENTENCE_BREAK_INTL : /\n|(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
   const regions = new Set<Region>();
@@ -575,20 +714,24 @@ export function recogniseInjury(text: unknown, declared: boolean, options: { mul
   let unrecognised = false;
   for (const sentence of sentences) {
     const folded = multilingual ? foldText(sentence) : '';
-    const stated = declared || INJURY_WORD.test(sentence) || (multilingual && INTL_INJURY_WORD.test(folded));
+    // "كسر في الرسغ": a fracture, an operation or a tear next to a body region.
+    const event = multilingual && eventAtRegion(folded);
+    const stated = declared || INJURY_WORD.test(sentence) || (multilingual && (INTL_INJURY_WORD.test(folded) || event));
     let found = false;
     for (const region of REGIONS) {
       const rule = REGION_RULES[region];
       const intl = INTL_REGIONS[region];
+      // A weak name counts like any other in the form; in chat only next to an injury word.
+      const weak = Boolean(intl.weak) && (declared ? intl.weak!.test(folded) : nearInjuryWord(folded, intl.weak!));
       if (rule.diagnoses.test(sentence) || (stated && rule.names.test(sentence))
-        || (multilingual && (intl.diagnoses.test(folded) || (stated && intl.names.test(folded))))) {
+        || (multilingual && (intl.diagnoses.test(folded) || (stated && intl.names.test(folded)) || weak))) {
         regions.add(region);
         found = true;
       }
     }
-    if (found && (ACUTE.test(sentence) || (multilingual && INTL_ACUTE.test(folded)))) acute = true;
+    if (found && (ACUTE.test(sentence) || (multilingual && (INTL_ACUTE.test(folded) || event)))) acute = true;
     // In the form, a sentence that names no region still states something.
-    if (declared && !found && !NOTHING.test(sentence)) unrecognised = true;
+    if (declared && !found && !saysNothing(sentence)) unrecognised = true;
   }
   if (regions.size === 0 && !unrecognised) return NO_INJURY;
   return { regions: REGIONS.filter((r) => regions.has(r)), acute, unrecognised: regions.size === 0 };
@@ -717,13 +860,6 @@ const leftOut = (before: string, after: string, intl: boolean) =>
   || (intl && (INTL_LEFT_OUT_BEFORE.test(before) || INTL_LEFT_OUT_AFTER.test(after)));
 const avoidHeading = (text: string) => AVOID_HEADING.test(text) || (INTL_SCRIPT.test(text) && INTL_AVOID_HEADING.test(text));
 const insteadColumn = (text: string) => INTL_SCRIPT.test(text) && INTL_INSTEAD.test(text);
-/** The global form of each list, made once: injuryFindings scans every piece of an answer with it. */
-const GLOBAL = new Map<RegExp, RegExp>();
-const globalOf = (pattern: RegExp) => {
-  let found = GLOBAL.get(pattern);
-  if (!found) GLOBAL.set(pattern, found = new RegExp(pattern.source, `g${pattern.flags}`));
-  return found;
-};
 
 /**
  * The excluded movements an answer prescribes for this injury.

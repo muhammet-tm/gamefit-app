@@ -153,7 +153,8 @@ test('the error boundary shows its fallback after an error, and tries again when
 
 test('the app root and every coach answer sit inside an error boundary', () => {
   const main = readFileSync(path.join(ROOT, 'src/main.jsx'), 'utf8');
-  assert.match(main, /<ErrorBoundary fallback=\{<AppCrashFallback \/>\}>\s*<App \/>\s*<\/ErrorBoundary>/);
+  // Since 1 December 2026 the root boundary also reports to Sentry (onError; final-audit.test.ts, n16).
+  assert.match(main, /<ErrorBoundary fallback=\{<AppCrashFallback \/>\}(?: onError=\{captureError\})?>\s*<App \/>\s*<\/ErrorBoundary>/);
   const markdown = readFileSync(path.join(ROOT, 'src/components/gamefit/CoachMarkdown.jsx'), 'utf8');
   assert.match(markdown, /<ErrorBoundary resetKey=\{text\} fallback=\{<PlainAnswer text=\{text\} \/>\}>/);
 });

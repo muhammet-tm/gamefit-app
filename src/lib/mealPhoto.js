@@ -17,8 +17,15 @@
 // shows the error, because sending the original is exactly what this exists
 // to prevent.
 //
-// The size and naming helpers are pure, so tests/unit/meal-photo.test.mjs can
-// run them under Node; tests/meal.spec.js runs the whole path in a browser.
+// The size and naming helpers are pure, so tests/unit/client-audit.test.ts
+// runs them under Node; tests/audit-round.spec.js runs prepareMealPhoto in a
+// real browser (EXIF removal, the size limit, an undecodable file).
+//
+// An upload whose analysis then fails is removed again (discardMealPhoto),
+// best effort, so a failed attempt does not leave a photo in the bucket (final
+// audit of 1 December 2026, n10). A photo that was analyzed is kept: Today's
+// Log shows it through a signed URL that is stored with the meal and expires
+// after 7 days (not changed here).
 
 export const MAX_PHOTO_DIMENSION = 1600;
 export const PHOTO_QUALITY = 0.85;
@@ -29,6 +36,22 @@ export const PHOTO_TYPE = 'image/jpeg';
 export const UNREADABLE_PHOTO =
   'This photo could not be read. Try a JPEG or PNG photo, or take a new one with the camera.';
 export const PHOTO_TOO_LARGE = 'This photo is too large to analyze, even after shrinking it. Try another photo.';
+
+/**
+ * Removes an uploaded meal photo whose analysis failed. Best effort: an error,
+ * thrown or returned, is ignored, because the user already sees why the
+ * analysis failed and a leftover photo is only housekeeping (the storage
+ * policy lets a user delete only their own folder, and account deletion
+ * empties it). `storage` is the Supabase client's `storage`.
+ */
+export async function discardMealPhoto(storage, path) {
+  if (!storage || !path) return;
+  try {
+    await storage.from('meal-photos').remove([path]);
+  } catch {
+    // Ignored on purpose.
+  }
+}
 
 /** The size to draw at: the long side at most `max`, the aspect ratio kept, never enlarged. */
 export function fitWithin(width, height, max = MAX_PHOTO_DIMENSION) {

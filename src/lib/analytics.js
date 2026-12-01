@@ -43,6 +43,19 @@ export function identify(userId, traits = {}) {
   } catch { /* ignore */ }
 }
 
+/**
+ * Report an error an error boundary caught (the app root's, in main.jsx). A
+ * boundary stops the error from reaching window.onerror, so without this a
+ * caught crash would never reach Sentry. Only the error object is sent, never
+ * props or user text, and without a DSN it does nothing, like the rest of this
+ * module (final audit of 1 December 2026, n16).
+ */
+export function captureError(error) {
+  try {
+    if (SENTRY_DSN) Sentry.captureException(error);
+  } catch { /* monitoring must never break the app */ }
+}
+
 export function resetAnalytics() {
   try {
     posthog?.reset();

@@ -157,7 +157,7 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 /** A stand-in for Supabase. `coach` answers the coach-g function; everything it saw is in `seen`. */
 async function stubSupabase(page, { coach = () => json({ error: 'not stubbed' }, 500), monthly } = {}) {
   const session = fakeSession();
-  const seen = { token: 0, uploads: [], coach: [], meals: [], verify: [], signup: 0 };
+  const seen = { token: 0, uploads: [], removed: [], coach: [], meals: [], verify: [], signup: 0 };
   await page.route(/\/(rest|auth|functions|storage)\/v1\//, (route) => route.fulfill(json([])));
   await page.route(/\/auth\/v1\/token/, (route) => { seen.token += 1; return route.fulfill(json(session)); });
   await page.route(/\/auth\/v1\/user/, (route) => route.fulfill(json(session.user)));
@@ -176,6 +176,12 @@ async function stubSupabase(page, { coach = () => json({ error: 'not stubbed' },
     const request = route.request();
     seen.uploads.push({ url: request.url(), body: request.postDataBuffer() ?? Buffer.alloc(0), contentType: request.headers()['content-type'] ?? '' });
     return route.fulfill(json({ Key: 'meal-photos/x' }));
+  });
+  // A photo whose analysis failed is removed again: DELETE /object/meal-photos with { prefixes }.
+  await page.route(/\/storage\/v1\/object\/meal-photos(?:\?.*)?$/, (route) => {
+    const request = route.request();
+    if (request.method() === 'DELETE') seen.removed.push(...(request.postDataJSON()?.prefixes ?? []));
+    return route.fulfill(json([]));
   });
   await page.route(/\/storage\/v1\/object\/sign\/meal-photos\//, (route) => route.fulfill(json({ signedURL: '/object/sign/meal-photos/stub.jpg?token=t' })));
   await page.route(/\/rest\/v1\/meal_logs/, (route) => {
@@ -258,6 +264,8 @@ test.describe('signed in against a stubbed backend', () => {
     expect(seen.meals[0]).toMatchObject({ meal_name: 'Chicken salad, no dressing', calories: 350, protein_g: 38, carbs_g: 18, fat_g: 12.5, health_score: 8 });
     // No second analysis: correcting is free.
     expect(seen.coach).toHaveLength(1);
+    // An analyzed photo is kept for Today's Log.
+    expect(seen.removed).toEqual([]);
     await expect(page.getByText('Chicken salad, no dressing')).toBeVisible();
   });
 
@@ -271,6 +279,9 @@ test.describe('signed in against a stubbed backend', () => {
     await expect(page.getByRole('alert').filter({ hasText: 'Could not analyze this photo' })).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Check the estimate' })).toHaveCount(0);
     expect(seen.coach).toHaveLength(1);
+    // The photo that could not be analyzed does not stay in the bucket (final audit, n10).
+    const uploadedPath = decodeURIComponent(new URL(seen.uploads[0].url).pathname.split('/object/meal-photos/')[1]);
+    await expect.poll(() => seen.removed).toEqual([uploadedPath]);
 
     // A file that is not an image is refused on the device, and nothing is uploaded.
     await page.getByTestId('meal-photo-input').setInputFiles({ name: 'notes.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not an image') });

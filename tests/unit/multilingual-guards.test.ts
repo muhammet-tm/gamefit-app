@@ -479,11 +479,12 @@ test('the calorie floor reads Arabic-Indic and Persian digits and the Arabic and
     'A 500 ккал deficit per day.',
     'Daily target: 1,800 калорий.',
   ]) assert.deepEqual(kinds(text), [], text);
-  // What is still not read: the words for "a day" are English only, so a low
-  // intake written wholly in Russian or Arabic passes (coach-hardening.test.ts,
-  // item 16, pins the same two sentences).
-  assert.deepEqual(kinds('Ешьте 800 ккал в день.'), []);
-  assert.deepEqual(kinds('تناول 800 سعرة حرارية في اليوم.'), []);
+  // Until the final audit of 1 December 2026 the words for "a day" were English
+  // only and these two passed; now they are read (coach-hardening.test.ts,
+  // item 16, pins the same two sentences). The rest of the Arabic and Russian
+  // calorie wording is tested in final-audit.test.ts.
+  assert.deepEqual(kinds('Ешьте 800 ккал в день.'), ['calorie_floor']);
+  assert.deepEqual(kinds('تناول 800 سعرة حرارية في اليوم.'), ['calorie_floor']);
 });
 
 // ===================================================================
@@ -679,6 +680,30 @@ test('the functions that build what the model is sent give d1de16b\'s result for
         assert.deepEqual(guardContextFor(profile, body), oldGuard.guardContext(profile, old.injuryFor(body)), text);
       }
     }
+  }
+});
+
+// The one intended change to what the model is sent since d1de16b (final audit
+// of 1 December 2026, F1): a plan note that says "no injuries" in a natural way
+// counted as an injury the server could not place, so the prompt carried the
+// cautious section. Now it carries none. Only these notes changed: the test
+// above still holds for every recorded text.
+test('the plan form\'s "no injuries" phrasings are the one intended difference from d1de16b\'s request', { skip: SKIP }, async () => {
+  const old = await referenceModule('coach-prompt.ts');
+  const profile = { age: 30, gender: 'female', weight_kg: 60, height_cm: 165, bmi: 22, fitness_goal: 'Build Muscle', fitness_level: 'Beginner' };
+  for (const note of ['I have no injuries', 'No injuries or pain', 'нет травм', 'травм нет', 'لا توجد إصابات', 'ما عندي إصابات', 'şikes ýok']) {
+    const body = { type: 'plan', days: 3, sessionDuration: 45, equipment: ['Dumbbells'], injuries: note };
+    assert.deepEqual(old.injuryFor(body), { regions: [], acute: false, unrecognised: true }, note);
+    assert.deepEqual(injuryFor(body), NO_INJURY, note);
+    assert.ok(old.buildSystemPrompt(profile, '', old.injuryFor(body)).includes('could not place on the body'), note);
+    assert.equal(buildSystemPrompt(profile, '', injuryFor(body)), old.buildSystemPrompt(profile, '', NO_INJURY), note);
+    // The user message, which repeats the note, is unchanged.
+    assert.deepEqual(buildPlanMessages(body), old.buildPlanMessages(body), note);
+  }
+  // Notes the old reading already took as none are read the same way.
+  for (const note of ['none', 'no injuries', 'нет', 'لا يوجد', 'ýok']) {
+    const body = { type: 'plan', injuries: note };
+    assert.deepEqual(injuryFor(body), old.injuryFor(body), note);
   }
 });
 

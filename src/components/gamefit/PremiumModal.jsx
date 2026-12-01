@@ -17,7 +17,8 @@ const FEATURES = [
   { label: 'Friends leaderboard', free: true, premium: true },
   { label: 'Workout and meal plans from the coach', free: true, premium: true },
   { label: 'Macronutrients in the meal log', free: false, premium: true },
-  { label: 'Premium marketplace rewards', free: false, premium: true },
+  // Not built yet: the Marketplace shows example rewards (final audit, n15).
+  { label: 'Premium marketplace rewards (coming soon)', free: false, premium: true },
 ];
 
 /** One cell of the comparison: a mark with words for a screen reader, or the figure itself. */

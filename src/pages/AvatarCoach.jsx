@@ -73,10 +73,17 @@ function MessageBubble({ message }) {
   );
 }
 
+// The request carries the chat turns only, never the four stats above (they
+// are read for the bars on this screen and go nowhere else), so no prompt asks
+// the coach about them: an answer to "Which stat is weakest?" could only be a
+// guess (final audit of 1 December 2026, n19). A text request can carry a
+// summary of recent workouts and ratings (adaptation.ts), so the prompts that
+// remain are about training. Sending the stats too would change the request
+// the server builds and its recordings; this is the smaller change.
 const QUICK_PROMPTS = [
-  'Analyze my stats & give me a plan',
-  'Which stat is weakest?',
+  'Give me a plan for this week',
   'What should I train today?',
+  'How do I build more endurance?',
   'How do I level up faster?',
 ];
 
@@ -174,7 +181,7 @@ export default function AvatarCoach() {
             </div>
             <p className="font-heading font-black text-lg mb-1" style={{ color: 'var(--gf-text-primary)' }}>{COACH_NAME} is ready</p>
             <p className="font-body text-sm mb-6" style={{ color: 'var(--gf-text-secondary)' }}>
-              Ask me anything about your avatar stats or training plan
+              Ask me anything about your training
             </p>
             <div className="flex flex-col gap-2">
               {QUICK_PROMPTS.map(p => (
@@ -203,7 +210,7 @@ export default function AvatarCoach() {
             <div className="px-4 py-3 rounded-2xl rounded-tl-sm flex items-center gap-2"
               style={{ backgroundColor: 'var(--gf-bg-elevated)', border: '1px solid var(--gf-border)' }}>
               <Loader2 size={14} className="animate-spin" style={{ color: 'var(--gf-gold-text)' }} />
-              <span className="font-body text-sm" style={{ color: 'var(--gf-text-secondary)' }}>Analyzing your stats...</span>
+              <span className="font-body text-sm" style={{ color: 'var(--gf-text-secondary)' }}>Thinking...</span>
             </div>
           </motion.div>
         )}
@@ -217,8 +224,8 @@ export default function AvatarCoach() {
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && !e.shiftKey && sendMessage(input)}
-            placeholder={`Ask ${COACH_NAME} about your avatar stats...`}
-            aria-label={`Ask ${COACH_NAME} about your avatar stats`}
+            placeholder={`Ask ${COACH_NAME} about your training...`}
+            aria-label={`Ask ${COACH_NAME} about your training`}
             maxLength={500}
             className="flex-1 rounded-xl px-4 py-3 font-body text-sm outline-none"
             style={{

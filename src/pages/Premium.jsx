@@ -26,7 +26,10 @@ const FEATURES = [
   { icon: Brain,    color: 'var(--chart-2)', title: 'Meal-Photo Analysis',
     desc: `Up to ${PREMIUM_DAILY_PHOTO_LIMIT} photo analyses a day, with calories and macronutrients you can correct before saving` },
   { icon: BarChart2,color: 'var(--chart-2)', title: 'Macronutrients in Your Meal Log', desc: 'Protein, carbohydrate and fat shown for each logged meal' },
-  { icon: Trophy,   color: 'var(--gf-ember-text)', title: 'Premium Marketplace Rewards', desc: 'Rewards in the Marketplace that are reserved for Premium members' },
+  // The Marketplace shows example rewards and says partner rewards are coming
+  // soon, so this line says so too (final audit of 1 December 2026, n15).
+  { icon: Trophy,   color: 'var(--gf-ember-text)', title: 'Premium Marketplace Rewards (coming soon)',
+    desc: 'Partner rewards reserved for Premium members, once the Marketplace opens. The rewards it shows today are examples.' },
   { icon: Crown,    color: 'var(--gf-ember-text)', title: 'PRO Badge',                  desc: 'Shown on your profile' },
 ];
 

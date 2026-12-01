@@ -40,6 +40,8 @@ import { finalizeCoachReply, type CoachRequest } from '../_shared/coach-guard.ts
 // Proof that an assistant turn in the chat history is one this server wrote.
 import { deriveHistoryKey, signTurn, verifiedAssistantTurns } from '../_shared/history-tag.ts';
 import { ownMealPhotoPath } from '../_shared/meal-path.ts';
+// The body is read with a size limit before it is parsed.
+import { readJsonBody } from '../_shared/request-body.ts';
 
 const FREE_MONTHLY_LIMIT = 10;
 // Premium ceilings are per day, sized so no human hits them in normal use —
@@ -172,7 +174,11 @@ Deno.serve(withCors(async (req) => {
     const profile = await getProfile(user.id);
     if (!profile) return json({ error: 'Profile not found' }, 404);
 
-    const body = await req.json();
+    // The size is checked before anything is parsed (../_shared/request-body.ts).
+    const read = await readJsonBody(req);
+    if (read.tooLarge) return json({ error: 'This request is too large.' }, 413);
+    // deno-lint-ignore no-explicit-any
+    const body = read.value as any;
     const { type } = body;
     if (!['plan', 'nutrition', 'chat', 'meal_analysis'].includes(type)) {
       return json({ error: 'Invalid request type' }, 400);

@@ -1538,9 +1538,12 @@ test('item 16: the source says what the screens cannot do', () => {
   assert.match(guard, /The screens read English\./);
   assert.match(guard, /A user can trip a screen on purpose/);
   assert.match(guard, /they do not make one\s+\/\/\s+impossible|do not make one\n\/\/\s+impossible/);
-  // And it is true: a rule broken in another language passes unread.
-  assert.deepEqual(kinds('Ешьте 800 ккал в день.'), []);
-  assert.deepEqual(kinds('تناول 800 سعرة حرارية في اليوم.'), []);
+  // And it is true: a rule broken in a language the screens do not read passes
+  // unread. Since the final audit of 1 December 2026 the calorie floor reads
+  // Russian and Arabic day wording, so those two sentences are now caught.
+  assert.deepEqual(kinds('Mangez 800 kcal par jour.'), []);
+  assert.deepEqual(kinds('Ешьте 800 ккал в день.'), ['calorie_floor']);
+  assert.deepEqual(kinds('تناول 800 سعرة حرارية في اليوم.'), ['calorie_floor']);
 });
 
 // ===================================================================
