@@ -53,16 +53,56 @@ export function loadSample(): Sample {
   return readJson<Sample>(SAMPLE_FILE);
 }
 
+type LockedDish = { dish_id: string; calories: number; sha256: string };
+
+/** Calorie labels are compared to this many kcal: the lock and the sample hold the same parsed number. */
+const LABEL_TOLERANCE = 1e-6;
+
+/**
+ * Dishes of the sample whose measured calorie label differs from the one in
+ * the lock. The label is the reference every answer is scored against, and at
+ * run time it comes from the downloaded dataset, not from the lock; a
+ * different label means the reported error is measured against other truth.
+ * Dishes the lock does not hold are not checked here (isPinned is then false).
+ * The lock records calories only, so protein, carbohydrate and fat labels are
+ * not checked.
+ */
+export function labelMismatches(dishes: Array<{ dish_id: string; calories: number }>, lockDishes: LockedDish[]): string[] {
+  const locked = new Map(lockDishes.map((d) => [d.dish_id, d.calories]));
+  return dishes
+    .filter((d) => locked.has(d.dish_id) && !(Math.abs(Number(d.calories) - Number(locked.get(d.dish_id))) <= LABEL_TOLERANCE))
+    .map((d) => `${d.dish_id}: ${d.calories} kcal in the sample, ${locked.get(d.dish_id)} kcal in the lock`);
+}
+
+/** True when the dishes are exactly the pinned ones: the same ids, image hashes and calorie labels. */
+export function matchesLock(dishes: Array<{ dish_id: string; calories: number; sha256?: string }>, lockDishes: LockedDish[] | null | undefined): boolean {
+  if (!lockDishes || lockDishes.length !== dishes.length) return false;
+  const hashes = new Map(dishes.map((d) => [d.dish_id, d.sha256]));
+  return lockDishes.every((d) => hashes.get(d.dish_id) === d.sha256) && labelMismatches(dishes, lockDishes).length === 0;
+}
+
 /** True when the downloaded sample is exactly the committed, pinned one. */
 export function isPinned(sample: Sample): boolean {
-  const lock = readLock();
-  if (!lock || lock.dishes.length !== sample.dishes.length) return false;
-  const hashes = new Map(sample.dishes.map((d) => [d.dish_id, d.sha256]));
-  return lock.dishes.every((d) => hashes.get(d.dish_id) === d.sha256);
+  return matchesLock(sample.dishes, readLock()?.dishes);
+}
+
+/**
+ * Stops a run whose calorie labels differ from the lock's, before any model
+ * call: its figures would be scored against other measured values while the
+ * report says the pinned sample was used.
+ */
+export function assertLabelsMatchLock(dishes: Array<{ dish_id: string; calories: number }>, lockDishes: LockedDish[] | null | undefined): void {
+  const mismatches = lockDishes ? labelMismatches(dishes, lockDishes) : [];
+  if (mismatches.length) {
+    throw new Error(`the calorie labels of ${mismatches.length} dish(es) differ from eval/meal/sample.lock.json, so the figures would `
+      + `not be comparable: ${mismatches.slice(0, 5).join('; ')}. Re-download the pinned sample (npx tsx eval/meal/download.ts --yes) `
+      + 'and investigate before running.');
+  }
 }
 
 function coachCalls(options: RunOptions): Call[] {
   const sample = loadSample();
+  assertLabelsMatchLock(sample.dishes, readLock()?.dishes);
   const pinned = isPinned(sample);
   const requested = options.flags.n ? Number(options.flags.n) : options.limit;
   const dishes = requested ? sample.dishes.slice(0, requested) : sample.dishes;
@@ -229,7 +269,7 @@ function summarize(run: LoadedRun): Summary {
   const sampleInfo = run.coach[0]?.call.meta.sample as { seed: number; n: number; pinned: boolean; used: number } | undefined;
   const sampleLine = !sampleInfo ? ''
     : sampleInfo.pinned && sampleInfo.used === sampleInfo.n
-      ? `Sample: the pinned ${sampleInfo.n} dishes in eval/meal/sample.lock.json (sampling seed ${sampleInfo.seed}), image hashes verified.`
+      ? `Sample: the pinned ${sampleInfo.n} dishes in eval/meal/sample.lock.json (sampling seed ${sampleInfo.seed}), image hashes and calorie labels verified.`
       : `Sample: ${sampleInfo.used} of ${sampleInfo.n} downloaded dishes (sampling seed ${sampleInfo.seed}). THIS IS NOT THE FULL PINNED SAMPLE; do not report these figures as the evaluation result.`;
 
   const markdown = [

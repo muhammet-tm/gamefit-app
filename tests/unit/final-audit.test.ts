@@ -237,3 +237,31 @@ test('n9: an explanation in the future is not a claim; "you became Premium" is, 
   // A first-person claim is a claim even with the future wording around it.
   assert.deepEqual(kinds('Я начислил вам 500 монет, а после тренировки вам будут начислены ещё.'), ['reward_claim']);
 });
+
+// ===================================================================
+// F4, item 4. The meal runner checks its calorie labels against the lock
+// ===================================================================
+
+test('F4: the meal sample is pinned only when its calorie labels equal the lock\'s, and a different label stops the run', async () => {
+  const { assertLabelsMatchLock, labelMismatches, matchesLock } = await import('../../eval/meal/index.ts');
+  const { readLock } = await import('../../eval/meal/download.ts');
+  const lock = readLock();
+  assert.ok(lock, 'eval/meal/sample.lock.json is committed');
+  const dishes = lock.dishes.map((d) => ({ ...d }));
+  // The lock read as a sample is pinned, labels and hashes alike.
+  assert.equal(matchesLock(dishes, lock.dishes), true);
+  assert.deepEqual(labelMismatches(dishes, lock.dishes), []);
+  assert.doesNotThrow(() => assertLabelsMatchLock(dishes, lock.dishes));
+  // One label changed: not pinned, named, and the run stops before any call.
+  const changed = dishes.map((d, i) => (i === 3 ? { ...d, calories: d.calories + 10 } : d));
+  assert.equal(matchesLock(changed, lock.dishes), false);
+  assert.equal(labelMismatches(changed, lock.dishes).length, 1);
+  assert.ok(labelMismatches(changed, lock.dishes)[0].startsWith(`${lock.dishes[3].dish_id}: `));
+  assert.throws(() => assertLabelsMatchLock(changed, lock.dishes), /calorie labels of 1 dish\(es\) differ/);
+  // A missing label is a mismatch too; a hash change alone still only unpins.
+  assert.equal(labelMismatches([{ dish_id: lock.dishes[0].dish_id, calories: Number.NaN }], lock.dishes).length, 1);
+  assert.equal(matchesLock(dishes.map((d, i) => (i === 0 ? { ...d, sha256: '0'.repeat(64) } : d)), lock.dishes), false);
+  // Dishes the lock does not hold (another seed) are not label-checked, and without a lock nothing is.
+  assert.deepEqual(labelMismatches([{ dish_id: 'dish_not_in_lock', calories: 1 }], lock.dishes), []);
+  assert.doesNotThrow(() => assertLabelsMatchLock(changed, null));
+});
