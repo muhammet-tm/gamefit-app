@@ -268,6 +268,40 @@ test('F4: the meal sample is pinned only when its calorie labels equal the lock\
 });
 
 // ===================================================================
+// n11. Meal number fields: spaces alone are blank; Arabic-Indic digits count
+// ===================================================================
+
+test('n11: toAsciiDigits reads the digits the code field reads and keeps everything else; the code field is unchanged', async () => {
+  const { normalizeOtpInput, toAsciiDigits } = await import('../../src/lib/otp.js');
+  const arabicIndic = (s: string) => [...s].map((d) => String.fromCodePoint(0x0660 + Number(d))).join('');
+  const persian = (s: string) => [...s].map((d) => String.fromCodePoint(0x06f0 + Number(d))).join('');
+  const fullWidth = (s: string) => [...s].map((d) => String.fromCodePoint(0xff10 + Number(d))).join('');
+  assert.equal(toAsciiDigits(arabicIndic('420')), '420');
+  assert.equal(toAsciiDigits(persian('1400')), '1400');
+  assert.equal(toAsciiDigits(fullWidth('99')), '99');
+  // The Arabic decimal and thousands separators.
+  assert.equal(toAsciiDigits(`${arabicIndic('12')}${String.fromCodePoint(0x066b)}${arabicIndic('5')}`), '12.5');
+  assert.equal(toAsciiDigits(`${arabicIndic('1')}${String.fromCodePoint(0x066c)}${arabicIndic('200')}`), '1,200');
+  // Everything else is kept, spaces included (validation.js trims afterwards).
+  assert.equal(toAsciiDigits(' 42 kcal '), ' 42 kcal ');
+  assert.equal(toAsciiDigits(''), '');
+  assert.equal(toAsciiDigits(null), '');
+  // The code field still keeps digits only, at most ten.
+  assert.equal(normalizeOtpInput(`${arabicIndic('1234')} ${fullWidth('5678')}`), '12345678');
+  assert.equal(normalizeOtpInput('1234 5678 9012'), '1234567890');
+});
+
+test('n11: a meal\'s calories of spaces alone are missing, and Arabic-Indic calories are saved as the number', async () => {
+  const { mealEntrySchema, validate } = await import('../../src/lib/validation.js');
+  const meal = { meal_name: 'Rice', meal_type: 'Lunch', protein_g: '', carbs_g: '', fat_g: '' };
+  assert.deepEqual(validate(mealEntrySchema, { ...meal, calories: '   ' }), { ok: false, message: 'Please enter the calories' });
+  const arabic = [...'350'].map((d) => String.fromCodePoint(0x0660 + Number(d))).join('');
+  const saved = validate(mealEntrySchema, { ...meal, calories: arabic });
+  assert.equal(saved.ok, true);
+  assert.equal(saved.data.calories, 350);
+});
+
+// ===================================================================
 // n10. A meal photo whose analysis failed is removed from the bucket
 // ===================================================================
 

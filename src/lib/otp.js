@@ -24,20 +24,45 @@ export function otpLengthFrom(value) {
 // Digit sets that mean 0 to 9: Arabic-Indic, Extended Arabic-Indic (Persian,
 // Urdu) and full-width. Written as code points so the source stays ASCII.
 const DIGIT_ZEROS = [0x0660, 0x06f0, 0xff10];
+const ARABIC_DECIMAL_SEPARATOR = 0x066b;
+const ARABIC_THOUSANDS_SEPARATOR = 0x066c;
+
+/** The ASCII digit ('0' to '9') a character stands for, or null when it is not a digit of these sets. */
+function asciiDigit(ch) {
+  const code = ch.codePointAt(0);
+  if (code >= 0x30 && code <= 0x39) return ch;
+  const zero = DIGIT_ZEROS.find((z) => code >= z && code <= z + 9);
+  return zero === undefined ? null : String(code - zero);
+}
 
 /** What the code field keeps of what was typed or pasted: ASCII digits only, at most `max`. */
 export function normalizeOtpInput(value, max = OTP_MAX_LENGTH) {
   let out = '';
   for (const ch of String(value ?? '')) {
-    const code = ch.codePointAt(0);
-    if (code >= 0x30 && code <= 0x39) out += ch;
-    else {
-      const zero = DIGIT_ZEROS.find((z) => code >= z && code <= z + 9);
-      if (zero !== undefined) out += String(code - zero);
-    }
+    const digit = asciiDigit(ch);
+    if (digit !== null) out += digit;
     if (out.length >= max) break;
   }
   return out.slice(0, max);
+}
+
+/**
+ * Text with every Arabic-Indic, Persian or full-width digit written as an
+ * ASCII digit, and the Arabic decimal and thousands separators as "." and ",".
+ * Everything else is kept, so a number field reads twelve and a half typed on
+ * an Arabic keyboard as "12.5", and "abc" stays "abc" (and fails as not a
+ * number). Used by the meal forms
+ * (validation.js), which take the same digits the code field takes.
+ */
+export function toAsciiDigits(value) {
+  let out = '';
+  for (const ch of String(value ?? '')) {
+    const code = ch.codePointAt(0);
+    if (code === ARABIC_DECIMAL_SEPARATOR) out += '.';
+    else if (code === ARABIC_THOUSANDS_SEPARATOR) out += ',';
+    else out += asciiDigit(ch) ?? ch;
+  }
+  return out;
 }
 
 /** The pattern a complete code matches: exactly `length` digits, or 6 to 10 when it is null. */

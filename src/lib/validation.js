@@ -2,7 +2,7 @@
 // matching CHECK constraints — this layer exists so users see a friendly
 // sentence instead of a rejected request.
 import { z } from 'zod';
-import { OTP_MESSAGE_ANY, otpLengthFrom, otpMessage, otpPattern } from './otp.js';
+import { OTP_MESSAGE_ANY, otpLengthFrom, otpMessage, otpPattern, toAsciiDigits } from './otp.js';
 
 // The app's Content-Security-Policy has no 'unsafe-eval'. Zod 4 speeds up
 // object schemas with `new Function` where it can, and finds out by trying; the
@@ -71,10 +71,24 @@ export const CHAT_MAX_LENGTH = 500;
 // public.meal_logs (20260706120001_schema.sql), so a value this accepts is one
 // the database accepts. An empty macro field means 0 g, as it always did; an
 // empty calorie field is a missing value, not 0 kcal.
+//
+// A number field's text is trimmed before the blank check, so spaces alone
+// are blank: before 1 December 2026 they reached Number(''), and calories of
+// "   " were saved as 0 kcal (final audit, n11). Arabic-Indic, Persian and
+// full-width digits, and the Arabic decimal separator, are read as the same
+// numbers (toAsciiDigits in otp.js, which the code field's normalizer shares).
 export const MEAL_TYPES = ['Breakfast', 'Morning Snack', 'Lunch', 'Afternoon Snack', 'Dinner', 'Evening Snack'];
 export const MEAL_NAME_MAX_LENGTH = 80;
-const blankToUndefined = (v) => (v === '' || v === null || v === undefined ? undefined : typeof v === 'string' ? Number(v.trim()) : v);
-const blankToZero = (v) => (v === '' || v === null || v === undefined ? 0 : typeof v === 'string' ? Number(v.trim()) : v);
+const numberText = (v) => (typeof v === 'string' ? toAsciiDigits(v).trim() : v);
+const isBlank = (v) => v === '' || v === null || v === undefined;
+const blankToUndefined = (raw) => {
+  const v = numberText(raw);
+  return isBlank(v) ? undefined : typeof v === 'string' ? Number(v) : v;
+};
+const blankToZero = (raw) => {
+  const v = numberText(raw);
+  return isBlank(v) ? 0 : typeof v === 'string' ? Number(v) : v;
+};
 const grams = (label) => z.preprocess(
   blankToZero,
   z.number({ error: `${label} must be a number` })
