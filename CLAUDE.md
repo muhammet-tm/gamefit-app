@@ -2181,7 +2181,7 @@ Things to keep:
    head of this branch.
 
 Not done here: n13 (the Stripe checks need a change to `apply_stripe_event`;
-the SQL is in `code_fixes_final.md`), the admin sample-data page, the iOS
+the SQL is in `code_fixes_final.md`; done in Phase 25), the admin sample-data page, the iOS
 `Package.swift` (needs a Mac), the license, tags and a deposit for the
 evaluation runs (F4 items 1 to 3, owner's decisions), n14 (keep-alive, an
 operations check), and n17 (informational). The meal number inputs are still
@@ -2189,6 +2189,58 @@ operations check), and n17 (informational). The meal number inputs are still
 where it converts them itself. An analyzed meal photo still stores a 7-day
 signed URL (m17). Sentry still has no `beforeSend`. The Arabic and Russian
 lists have not been reviewed by a native speaker or measured on real answers.
+
+## Phase 25: Stripe event checks (1 December 2026)
+
+Branch `fix/stripe-event-checks`, cut from `main` at `644c75e`, opened as a
+pull request and not merged. It closes audit item n13 with one migration,
+`20261201120001_stripe_event_checks.sql`, which replaces the six-parameter
+`apply_stripe_event` with a seven-parameter one. Nothing was run against the
+hosted project or Stripe.
+
+**Release order (owner steps):** apply the migration first (a dry run must
+list only this file), then merge, which redeploys `stripe-webhook`. The
+deployed function calls with six named parameters; the seventh,
+`p_payment_status`, defaults to null, and null grants as before, so that call
+keeps working. Deployed the other way round, every event answers 500 until
+the migration is applied (Stripe retries for up to three days).
+
+What changed:
+
+1. `checkout.session.completed` grants only for `paid` and
+   `no_payment_required`. Any other status (`unpaid`: a delayed payment
+   method) binds the Stripe customer and subscription, grants nothing, and is
+   recorded as the new outcome `pending`, so no welcome email goes out. The
+   `invoice.paid` that follows the payment grants.
+2. `invoice.paid` is recorded as `ignored` (answered 200) when the profile has
+   a subscription and the invoice names another. An invoice that names no
+   subscription is applied as before. A renewal that heals a profile without
+   a subscription now binds the invoice's subscription.
+3. `stripe_webhook_events` gained `stripe_subscription_id` (null unless the
+   row is bound to a profile), and an `invoice.paid` is stale when an applied
+   deletion of the same subscription is at or after it, so a deletion and a
+   renewal of the same second end Premium in either arrival order.
+4. `stripe-event.ts` passes `p_payment_status`, and reads an invoice's
+   subscription from `parent.subscription_details.subscription` when the
+   top-level field is absent (Stripe API 2025-03-31 moved it; which version
+   the live endpoint uses is not recorded here).
+
+Things to keep: a null payment status must keep granting, because it is what
+the old deployment sends during the release window; and only `applied` rows
+order the stream, so `pending` and `ignored` never move the newest time.
+Seven new tests in `tests/unit/stripe-webhook.test.ts`; each of the three
+checks was reverted once to confirm its test fails without it.
+
+Known limits, not fixed here: a subscriber who pays by a delayed method gets no
+welcome email (it is sent only for an applied checkout); if the
+`invoice.paid` of a delayed payment is delivered before its unpaid checkout,
+it finds no profile and the checkout then waits for a payment already recorded
+(handling `checkout.session.async_payment_succeeded` would close this, and
+needs the endpoint subscribed to it in Stripe); an `invoice.paid` of a deleted
+subscription from a later second still re-grants; and `create-checkout`
+creates a new Stripe customer for every checkout and does not refuse a Premium
+account, so a second subscription moves the profile to the new customer and
+the first one's events then find no profile.
 
 ## Sibling project: the marketing site (started 2026-08-08)
 
