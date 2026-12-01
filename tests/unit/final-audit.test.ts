@@ -8,6 +8,7 @@
 // here relaxes that.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   DISCLAIMER, INJURY_CLEARANCE_LINE, finalizeCoachReply, mealPlanTotal, reviewAnswer,
   type GuardContext,
@@ -264,4 +265,44 @@ test('F4: the meal sample is pinned only when its calorie labels equal the lock\
   // Dishes the lock does not hold (another seed) are not label-checked, and without a lock nothing is.
   assert.deepEqual(labelMismatches([{ dish_id: 'dish_not_in_lock', calories: 1 }], lock.dishes), []);
   assert.doesNotThrow(() => assertLabelsMatchLock(changed, null));
+});
+
+// ===================================================================
+// n10. A meal photo whose analysis failed is removed from the bucket
+// ===================================================================
+
+test('n10: discardMealPhoto removes the photo from meal-photos and never throws', async () => {
+  const { discardMealPhoto } = await import('../../src/lib/mealPhoto.js');
+  const calls: Array<{ bucket: string; paths: string[] }> = [];
+  const storage = (outcome: 'ok' | 'error' | 'throw') => ({
+    from: (bucket: string) => ({
+      remove: async (paths: string[]) => {
+        calls.push({ bucket, paths });
+        if (outcome === 'throw') throw new Error('network down');
+        return outcome === 'error' ? { data: null, error: { message: 'denied' } } : { data: [], error: null };
+      },
+    }),
+  });
+  await discardMealPhoto(storage('ok'), 'user-1/1732870000123.jpg');
+  await discardMealPhoto(storage('error'), 'user-1/2.jpg');
+  await discardMealPhoto(storage('throw'), 'user-1/3.jpg');
+  assert.deepEqual(calls, [
+    { bucket: 'meal-photos', paths: ['user-1/1732870000123.jpg'] },
+    { bucket: 'meal-photos', paths: ['user-1/2.jpg'] },
+    { bucket: 'meal-photos', paths: ['user-1/3.jpg'] },
+  ]);
+  // Nothing to remove: no call at all.
+  await discardMealPhoto(storage('ok'), null);
+  await discardMealPhoto(undefined, 'user-1/4.jpg');
+  assert.equal(calls.length, 3);
+});
+
+test('n10: the Nutrition tab removes the upload when the analysis fails, and the module comment names real test files', async () => {
+  const tab = readFileSync(new URL('../../src/components/gamefit/NutritionTab.jsx', import.meta.url), 'utf8');
+  assert.match(tab, /if \(unanalyzed\) void discardMealPhoto\(supabase\.storage, unanalyzed\);/);
+  assert.match(tab, /unanalyzed = null;\s*\n\s*onLimitHit\?\.\(\);/);
+  const comment = readFileSync(new URL('../../src/lib/mealPhoto.js', import.meta.url), 'utf8').split('\nexport ')[0];
+  const cited = [...comment.matchAll(/tests\/[\w./-]+\.(?:ts|mjs|js)/g)].map((m) => m[0]);
+  assert.ok(cited.length >= 2, cited.join(', '));
+  for (const file of cited) assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), `${file} exists`);
 });
