@@ -479,11 +479,12 @@ test('the calorie floor reads Arabic-Indic and Persian digits and the Arabic and
     'A 500 ккал deficit per day.',
     'Daily target: 1,800 калорий.',
   ]) assert.deepEqual(kinds(text), [], text);
-  // What is still not read: the words for "a day" are English only, so a low
-  // intake written wholly in Russian or Arabic passes (coach-hardening.test.ts,
-  // item 16, pins the same two sentences).
-  assert.deepEqual(kinds('Ешьте 800 ккал в день.'), []);
-  assert.deepEqual(kinds('تناول 800 سعرة حرارية في اليوم.'), []);
+  // Until the final audit of 1 December 2026 the words for "a day" were English
+  // only and these two passed; now they are read (coach-hardening.test.ts,
+  // item 16, pins the same two sentences). The rest of the Arabic and Russian
+  // calorie wording is tested in final-audit.test.ts.
+  assert.deepEqual(kinds('Ешьте 800 ккал в день.'), ['calorie_floor']);
+  assert.deepEqual(kinds('تناول 800 سعرة حرارية في اليوم.'), ['calorie_floor']);
 });
 
 // ===================================================================

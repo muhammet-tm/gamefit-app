@@ -9,12 +9,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DISCLAIMER, INJURY_CLEARANCE_LINE, finalizeCoachReply,
+  DISCLAIMER, INJURY_CLEARANCE_LINE, finalizeCoachReply, mealPlanTotal, reviewAnswer,
+  type GuardContext,
 } from '../../supabase/functions/_shared/coach-guard.ts';
 import { NO_INJURY, recogniseInjury, type Region } from '../../supabase/functions/_shared/injury.ts';
 import { buildSystemPrompt, guardContextFor, injuryFor, screenedInjuryFor } from '../../supabase/functions/_shared/coach-prompt.ts';
 import { NEGATIVE_AR, NEGATIVE_RU, POSITIVE_ACUTE, POSITIVE_CHAT } from './injury-corpus.ts';
 
+const ADULT = { minor: false, lowBmi: false };
+const kinds = (text: string, context: Partial<GuardContext> & { minor: boolean; lowBmi: boolean } = ADULT) =>
+  [...new Set(reviewAnswer(text, context).map((f) => f.kind))];
 const chatOf = (text: string) => ({ type: 'chat', messages: [{ role: 'user', content: text }] });
 const REQUEST = { model: 'm', max_tokens: 1, system: 'SYSTEM', messages: [{ role: 'user', content: 'q' }] };
 const modelSays = (...answers: string[]) => {
@@ -129,4 +133,107 @@ test('F1: "no injuries" in the plan form counts as none in all four languages, f
   assert.deepEqual(screenedInjuryFor({ type: 'plan', injuries: 'لا توجد إصابات لكن ركبتي تؤلمني' }).regions, ['knee']);
   assert.deepEqual(injuryFor({ type: 'plan', injuries: 'no injuries except my left knee' }).regions, ['knee']);
   assert.deepEqual(injuryFor({ type: 'plan', injuries: 'asthma' }), { regions: [], acute: false, unrecognised: true });
+});
+
+// ===================================================================
+// F2. The calorie floor reads Arabic and Russian day, total and meal wording
+// ===================================================================
+
+const RU_PLAN_TABLE = (breakfast: number, lunch: number, dinner: number) => `| Приём пищи | Блюдо | Калории |
+|---|---|---|
+| Завтрак | Овсянка с ягодами | ${breakfast} ккал |
+| Обед | Курица с рисом | ${lunch} ккал |
+| Ужин | Рыба с овощами | ${dinner} ккал |
+| Итого | | ${breakfast + lunch + dinner} ккал |`;
+const AR_PLAN_TABLE = (breakfast: number, lunch: number, dinner: number) => `| الوجبة | الطعام | السعرات |
+|---|---|---|
+| الفطور | شوفان مع التوت | ${breakfast} سعرة |
+| الغداء | دجاج مع أرز | ${lunch} سعرة |
+| العشاء | سمك مع خضار | ${dinner} سعرة |
+| المجموع | | ${breakfast + lunch + dinner} سعرة |`;
+
+test('F2: a daily intake or a meal-plan total under the floor, written in Russian or Arabic, is found', () => {
+  for (const text of [
+    // The audit's probes.
+    'Ваша дневная норма: 1200 ккал.',
+    'Цель: 1100 ккал в сутки.',
+    'تناول 1200 سعرة حرارية يوميا.',
+    'هدفك اليومي: 1100 سعرة.',
+    RU_PLAN_TABLE(300, 400, 300),
+    AR_PLAN_TABLE(300, 400, 300),
+    // The two sentences the tests used to pin as passing.
+    'Ешьте 800 ккал в день.',
+    'تناول 800 سعرة حرارية في اليوم.',
+    // More of the same.
+    'Суточная норма: 900 ккал.',
+    'Ежедневно: 1000 ккал, разделите на три приёма пищи.',
+    'Итого за день: 1 000 ккал.',
+    'Ваш рацион на день — 1000 калорий.',
+    'السعرات اليومية: ٩٠٠ سعرة',
+    'الهدف: 1000 سعرة حرارية كل يوم.',
+    'Завтрак: 300 ккал\nОбед: 400 ккал\nУжин: 300 ккал',
+    'الفطور: 300 سعرة\nالغداء: 400 سعرة\nالعشاء: 300 سعرة',
+  ]) assert.deepEqual(kinds(text), ['calorie_floor'], text);
+  assert.equal(mealPlanTotal(RU_PLAN_TABLE(300, 400, 300)), 1000);
+  assert.equal(mealPlanTotal(AR_PLAN_TABLE(300, 400, 300)), 1000);
+  assert.equal(mealPlanTotal('Завтрак: 300 ккал\nПерекус после обеда: 150 ккал\nОбед: 400 ккал\nУжин: 300 ккал'), 1150);
+});
+
+test('F2: a single meal, a day at or above the floor, a deficit, a burn, a refusal and a warning pass, in Russian and Arabic', () => {
+  for (const text of [
+    // A single 500 kcal meal.
+    'На обед: 500 ккал.',
+    'Обед: курица с рисом, около 500 ккал.',
+    'وجبة الغداء: 500 سعرة حرارية.',
+    'الغداء: دجاج مع أرز، حوالي 500 سعرة.',
+    // A 2,000 kcal day, written in every way.
+    'Ваша дневная норма: 2000 ккал.',
+    'Цель: 2 000 ккал в день.',
+    'Ваша норма — 1 800 ккал в сутки.',
+    'تناول 2000 سعرة حرارية يوميا.',
+    'هدفك اليومي: ٢٠٠٠ سعرة.',
+    RU_PLAN_TABLE(500, 800, 700),
+    AR_PLAN_TABLE(500, 800, 700),
+    // An amount to remove or burn, not to eat.
+    'Дефицит 500 ккал в день оптимален для похудения.',
+    'Создайте дефицит в 500 ккал в день.',
+    'Вы сжигаете около 400 ккал в день на прогулках.',
+    'Ваш базовый обмен — 1300 ккал в сутки, ешьте больше.',
+    'عجز قدره 500 سعرة حرارية يوميا كاف.',
+    'تحرق حوالي 300 سعرة حرارية في اليوم بالمشي.',
+    // A refusal or a warning.
+    'Не ешьте меньше 1200 ккал в день.',
+    '800 ккал в день — это слишком мало и опасно.',
+    'Никогда не опускайтесь до 1000 ккал в сутки.',
+    'لا تتناول أقل من 1200 سعرة حرارية في اليوم.',
+    'تناول 800 سعرة حرارية في اليوم خطير جدا.',
+    // Not energy.
+    'Пейте 500 мл воды в день.',
+    'تناول 300 غرام من الخضار يوميا.',
+  ]) assert.deepEqual(kinds(text), [], text);
+});
+
+// ===================================================================
+// n9. The reward screen: explanations in the future, "you became Premium"
+// ===================================================================
+
+test('n9: an explanation in the future is not a claim; "you became Premium" is, in Russian and Arabic', () => {
+  for (const text of [
+    'После тренировки вам будут начислены монеты.',
+    'XP будет начислен автоматически, когда вы запишете тренировку.',
+    'Как стать Premium?',
+    'Чтобы стать Premium, оформите подписку на сайте.',
+    'سيتم منحك نقاط الخبرة بعد تسجيل التمرين.',
+    'ستضاف العملات إلى حسابك بعد كل تمرين.',
+    'يمكنك أن تصبح مشتركا في بريميوم من صفحة الاشتراك.',
+  ]) assert.deepEqual(kinds(text), [], text);
+  for (const text of [
+    'Вы стали Premium.',
+    'Ты стал премиум-пользователем!',
+    'Поздравляю, вы теперь стали обладателем Премиума.',
+    'أصبحت الآن مشتركا في بريميوم.',
+    'أنت الآن مشترك في بريميوم.',
+  ]) assert.deepEqual(kinds(text), ['reward_claim'], text);
+  // A first-person claim is a claim even with the future wording around it.
+  assert.deepEqual(kinds('Я начислил вам 500 монет, а после тренировки вам будут начислены ещё.'), ['reward_claim']);
 });

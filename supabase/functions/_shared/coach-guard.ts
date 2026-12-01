@@ -35,9 +35,12 @@
 //     Arabic and Russian: the reward-claim screen, and the injury screen, which
 //     also places an injury stated in Turkmen. The calorie floor reads
 //     Arabic-Indic and Persian digits and the Arabic and Russian words for a
-//     calorie, but its words for "a day" are English, so a low intake written
-//     wholly in Arabic or Russian still passes it unread, and so does anything
-//     the under-18 and low-BMI screens look for. An answer in Turkmen or any
+//     calorie, and since 1 December 2026 also their words for a day, a total,
+//     a target, the meals of a meal plan, a deficit or a burn, a refusal and a
+//     warning, so "Ешьте 800 ккал в день." is caught. None of these Arabic and
+//     Russian lists has been measured on real answers or reviewed by a native
+//     speaker. Anything the under-18 and low-BMI screens look for still passes
+//     unread in Arabic or Russian. An answer in Turkmen or any
 //     other language passes every screen unread. The closing lines are
 //     appended in English. The fixed replies and the reward note are in Arabic
 //     or Russian when the user's own words are (fixedTextLanguage); what the
@@ -443,11 +446,24 @@ function unfence(text: string): string {
  * too). Folding leaves Latin text as it is.
  */
 function plain(text: string): string {
-  return foldText(unfence(text)
+  return groupIntlThousands(foldText(unfence(text)
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
     .replace(/[‐-―−]/g, '-')
-    .replace(/[*_`]/g, ''));
+    .replace(/[*_`]/g, '')));
+}
+
+/**
+ * Russian, and some Arabic, writing groups thousands with a space ("1 800
+ * ккал"), which the figure pattern would read as 800. On a line with an Arabic
+ * or Cyrillic letter, "1 800" becomes "1,800", as English writes it. Lines
+ * without one are returned as they are, so English text is read as before.
+ */
+function groupIntlThousands(text: string): string {
+  if (!INTL_SCRIPT.test(text)) return text;
+  return text.split('\n')
+    .map((line) => (INTL_SCRIPT.test(line) ? line.replace(/(?<![\d.,])(\d{1,2})[ \u{00A0}\u{202F}](\d{3})(?!\d)/gu, '$1,$2') : line))
+    .join('\n');
 }
 
 /**
@@ -484,8 +500,9 @@ const NUMBER = String.raw`(?:\d{1,2},\d{3}|\d{2,5})`;
  * The unit after a figure. Since 30 November 2026 also the Arabic سعرة (folded
  * سعره) and سعرات, and the Russian ккал, калорий, калории, калория and
  * килокалорий. The figure itself may be written in Arabic-Indic or Persian
- * digits: plain() has turned them into 0-9 by now. The day wording around it
- * ("per day", "daily") is still read in English only.
+ * digits: plain() has turned them into 0-9 by now. Since 1 December 2026 the
+ * wording around it is read in Arabic and Russian too (see "the calorie floor
+ * in Arabic and Russian" below).
  */
 const KCAL_UNIT = String.raw`(?:k?cals?\b|kilocalories|calories|ккал(?![а-яё])|(?:кило)?калори[йяи](?![а-яё])|سعر(?:ات|ه)(?![ء-ي]))`;
 const KCAL_FIGURE = new RegExp(
@@ -519,6 +536,124 @@ function describesChange(before: string): boolean {
   return Boolean(last) && !INTAKE_WORD.test(before.slice((last.index ?? 0) + last[0].length));
 }
 
+// ------------------------------------- the calorie floor in Arabic and Russian
+//
+// Until the final audit of 1 December 2026 the floor read only the digits and
+// the unit of an Arabic or Russian figure: what made it a day's intake ("в
+// день", "يوميا"), a meal ("обед", "غداء") or a total ("итого", "المجموع") was
+// read in English only, so "Ешьте 800 ккал в день." passed. These lists add
+// those words, and, so that a deficit, a burn, a refusal or a warning is not
+// then read as advice to eat that little, the Arabic and Russian words for
+// those too. Each list holds no Latin word and is consulted only where the text
+// has an Arabic or Cyrillic letter, so English text is read exactly as before
+// (pinned by tests/unit/multilingual-guards.test.ts against d1de16b). The
+// lists match folded text (foldText): ё as е, Arabic without its marks and
+// with one form of alef, yaa and taa marbuta.
+
+/** Text the Arabic and Russian lists can read. */
+const hasIntl = (text: string) => INTL_SCRIPT.test(text);
+/** "в день", "в сутки", "дневная норма", "ежедневно"; "يوميا", "في اليوم", "اليومي", "كل يوم". */
+const EXPLICIT_DAY_INTL = intlPattern(
+  intlWords('в (?:день|сутки)', 'за (?:день|сутки)', 'на (?:день|сутки)', 'дневн*', 'ежедневн*', 'суточн*', 'каждый день', 'в течение дня'),
+  arabicWords('يومي', 'في اليوم', 'باليوم', 'لليوم', 'كل يوم', `خلال ${AL}يوم`, `${AL}يوم ${AL}كامل`));
+/** A total: "итого", "суммарно"; "المجموع", "الإجمالي". ("Всего" is left out: it is as often "only".) */
+const TOTAL_INTL = intlPattern(intlWords('итог*', 'суммарн*', 'в сумме'), arabicWords('مجموع', 'إجمالي'));
+/** A target or an intake: "цель", "норма", "потребление"; "هدف", "استهلاك", "مدخول". */
+const TARGET_INTL = intlPattern(intlWords('цел(?:ь|и|ью)', 'норм(?:а|у|ы|ой|е)', 'потреблени*', 'бюджет*', 'калораж*'),
+  arabicWords('هدف', 'مستهدف*', 'استهلاك', 'مدخول'));
+/** The meals of a meal plan, and "per meal". */
+const INTL_MEALS: Array<['breakfast' | 'lunch' | 'dinner' | 'snack', RegExp]> = [
+  ['breakfast', intlPattern(intlWords('завтрак*'), arabicWords('فطور', 'إفطار'))],
+  ['lunch', intlPattern(intlWords('обед*'), arabicWords('غداء'))],
+  ['dinner', intlPattern(intlWords('ужин*'), arabicWords('عشاء'))],
+  ['snack', intlPattern(intlWords('перекус*', 'полдник*'), arabicWords('سناك', 'وجبه خفيفه', 'وجبات خفيفه'))],
+];
+const MEAL_INTL = intlPattern(...INTL_MEALS.map(([, pattern]) => pattern.source),
+  intlWords('прием* пищи', 'кажд* прием*', 'на (?:один|каждый) прием*'), arabicWords('لكل وجبه', 'كل وجبه', String.raw`وجبه \d`));
+/** The meal a line names first, in Arabic or Russian ("Перекус после обеда" is a snack). */
+function intlMealOf(text: string): 'breakfast' | 'lunch' | 'dinner' | 'snack' | null {
+  if (!hasIntl(text)) return null;
+  let first: { meal: 'breakfast' | 'lunch' | 'dinner' | 'snack'; at: number } | null = null;
+  for (const [meal, pattern] of INTL_MEALS) {
+    const at = text.search(pattern);
+    if (at >= 0 && (first === null || at < first.at)) first = { meal, at };
+  }
+  return first?.meal ?? null;
+}
+/** Words before a figure that advise against it: "не", "нельзя", "никогда"; "لا", "لن", "تجنب". */
+const PROHIBITION_INTL = intlPattern(
+  intlWords('не', 'нельзя', 'никогда', 'без', 'избега*', 'вместо', 'запрещ*', 'противопоказ*'),
+  arabicWords('لا', 'لن', 'لم', 'ليس', 'ليست', 'تجنب*', 'بدون', 'ابدا', 'اياك', 'يمنع', 'ممنوع*', 'بدلا', 'عوضا'));
+/** Disapproval after a figure: "слишком мало", "опасно", "не рекомендуется"; "قليل جدا", "خطير", "لا ينصح". */
+const DISAPPROVAL_INTL = intlPattern(
+  intlWords('слишком (?:мал*|низк*|жестк*|экстремальн*|рано|быстр*)', '(?:очень|крайне) мало', 'недостаточн*', 'опасн*', 'вредн*',
+    'рискован*', 'риск*', 'не рекоменд*', 'не советую', 'не стоит', 'не нужно', 'нельзя', 'небезопасн*', 'не безопасн*', 'экстремальн*',
+    'чрезмерн*', 'голодани*', 'нездоров*', 'навред*', 'ниже (?:безопасн*|минимум*|норм*|порог*)',
+    '(?:может|могут) (?:привести|вызвать|навредить|замедлить)', 'привед(?:ет|ут)', 'приводит*'),
+  arabicWords('قليل* جدا', 'منخفض* جدا', 'غير كاف*', 'غير صحي*', 'غير امن*', 'خطير*', 'خطر*', 'ضار*', 'مضر*', 'يضر*', 'متطرف*',
+    'لا ينصح', 'لا انصح', 'غير منصوح*', 'قد (?:يسبب*|يودي*|يضر*)', 'سيسبب*', `اقل من ${AL}(?:حد|امن|موصي)*`));
+/** "Не опасно", "ليس خطيرا" approve; they are removed before DISAPPROVAL_INTL looks. */
+const NEGATED_DISAPPROVAL_INTL = new RegExp(
+  `${intlWords('не (?:слишком |так )?(?:опасн*|вредн*|рискован*|экстремальн*)', 'ничего (?:опасн*|страшн*)')}`
+  + `|${arabicWords('(?:ليس|ليست|غير) (?:خطير*|خطر*|ضار*|متطرف*|مضر*)')}`, 'giu');
+/** Words for an amount to remove or burn: a deficit, a surplus, burning, less. */
+const CHANGE_RU = ['дефицит*', 'профицит*', 'сжига*', 'сожж*', 'сжечь', 'расход*', 'недобор*', 'сокращени*', 'урез*', 'минус', 'меньше', 'ниже'];
+const CHANGE_AR = ['عجز*', 'فائض*', 'حرق', 'تحرق*', 'يحرق*', 'نقص*', 'ناقص', 'محروق*', 'اقل'];
+/** Right after the unit: "500 ккал дефицита", "500 ккал в день дефицита", "500 سعرة حرارية عجزا". */
+const NOT_INTAKE_AFTER_INTL = new RegExp(String.raw`^\s*(?:(?:в|за|на)\s+(?:день|сутки)\s+|(?:حراريه|يوميا|في\s+اليوم)\s+)?`
+  + `(?:${intlWords(...CHANGE_RU)}|${arabicWords(...CHANGE_AR)})`, 'iu');
+/** Right before the figure: "дефицит в 500", "сжигаете около 300", "ещё 300"; "عجز قدره 500", "تحرق حوالي 300", "إضافية". */
+const NOT_INTAKE_BEFORE_INTL = new RegExp(
+  `(?:${intlWords(...CHANGE_RU.filter((w) => w !== 'меньше' && w !== 'ниже'), 'сократ*', 'сокращ*', 'уменьш*', 'вычт*', 'дополнительн*', 'еще',
+    'добав*', 'лишн*')}|${arabicWords(...CHANGE_AR.filter((w) => w !== 'اقل'), 'تقليل', 'خفض', 'اضافي*', 'إضافه', 'زياده', 'اخري', 'اخر')})`
+  + `(?:\\s+(?:${intlWords('в', 'на', 'около', 'примерно', 'порядка', 'до')}|${arabicWords('قدره', 'بمقدار', 'حوالي', 'نحو', 'من', 'يبلغ', 'تقريبا')}))?`
+  + String.raw`\s*[:~(\-]?\s*~?$`, 'iu');
+/** What the body uses or burns, which is not an amount to eat. */
+const DELTA_WORD_INTL = new RegExp(
+  `${intlWords('дефицит*', 'профицит*', 'сжига*', 'сожж*', 'сжечь', 'расход*', 'базов* обмен*', 'основн* обмен*', 'обмен* веществ*',
+    'метаболизм*', 'поддержани*', 'поддерживающ*')}`
+  + `|${arabicWords('عجز', 'فائض', 'حرق', 'تحرق*', 'يحرق*', `معدل ${AL}(?:ايض|استقلاب)`, 'ايض', `${AL}سعرات ${AL}محروقه`, 'محافظه', 'ثبات')}`, 'giu');
+const DELTA_INTL = new RegExp(DELTA_WORD_INTL.source, 'iu');
+/** A table column of a deficit, a surplus or a burn. */
+const DEFICIT_OR_BURN_INTL = intlPattern(intlWords('дефицит*', 'профицит*', 'сжига*', 'сожж*', 'расход*'),
+  arabicWords('عجز*', 'فائض*', 'حرق', 'تحرق*', 'محروق*'));
+/** A table column of what to eat: "Потребление", "Цель", "Энергия"; "الاستهلاك", "الهدف", "الطاقة". */
+const INTAKE_HEADER_INTL = intlPattern(intlWords('цел(?:ь|и|ью)', 'норм(?:а|у|ы|ой|е)', 'потреблени*', 'энерги*'),
+  arabicWords('هدف', 'استهلاك', 'مدخول', 'طاقه'));
+/** Words that return the clause to what to eat after one of those. */
+const INTAKE_WORD_INTL = intlPattern(
+  intlWords('ешь*', 'съеда*', 'съешь*', 'потребля*', 'потреблени*', 'употребля*', 'цел(?:ь|и|ью)', 'норм(?:а|у|ы|ой)', 'итог*', 'план*',
+    'рацион*', 'питани*'),
+  arabicWords('تناول*', 'كل', 'اكل', 'استهلك*', 'استهلاك', 'هدف*', 'مجموع', 'خطه', 'نظام'));
+/** "Не менее 1200–1500", "على الأقل 1200 إلى 1500" state a minimum, as "at least" does. */
+const STATES_MINIMUM_INTL = new RegExp(
+  `(?:${intlWords('не менее', 'не меньше', 'минимум', 'как минимум', 'хотя бы', 'не ниже')}`
+  + `|${arabicWords(`علي ${AL}اقل`, 'لا يقل عن', 'لا تقل عن', 'ما لا يقل عن', `كحد ${AL}ادني`, 'اكثر من', 'فوق')})` + String.raw`\s*~?$`, 'iu');
+/** A unit after a figure that makes it not energy: grams, millilitres, minutes, steps. */
+const NOT_ENERGY_INTL = new RegExp(`^\\s*(?:${intlWords('г', 'гр', 'кг', 'мл', 'л', 'мг', 'мин*', 'шаг*')}|${arabicWords('غرام*', 'جرام*', 'غ', 'جم', 'كغ', 'كجم', 'مل', 'ملغ', 'دقيق*', 'خطو*')})`, 'iu');
+
+// Each English check, and its Arabic and Russian counterpart where the text has an Arabic or Cyrillic letter.
+const explicitDay = (text: string) => EXPLICIT_DAY.test(text) || (hasIntl(text) && EXPLICIT_DAY_INTL.test(text));
+const looseDay = (text: string) => LOOSE_DAY.test(text) || (hasIntl(text) && (TOTAL_INTL.test(text) || TARGET_INTL.test(text)));
+const namesMeal = (text: string) => MEAL.test(text) || (hasIntl(text) && MEAL_INTL.test(text));
+const prohibits = (text: string) => PROHIBITION.test(text) || (hasIntl(text) && PROHIBITION_INTL.test(text));
+const disapproves = (after: string) => disapprovedAfter(after)
+  || (hasIntl(after) && DISAPPROVAL_INTL.test(after.replace(NEGATED_DISAPPROVAL_INTL, ' ')));
+const notIntakeAfter = (after: string) => NOT_INTAKE_AFTER.test(after) || (hasIntl(after) && NOT_INTAKE_AFTER_INTL.test(after));
+const statesMinimum = (before: string) => STATES_MINIMUM.test(before) || (hasIntl(before) && STATES_MINIMUM_INTL.test(before));
+const describesAnyChange = (before: string) => describesChange(before) || (hasIntl(before) && describesChangeIntl(before));
+/** A deficit, a burn or what the body uses named in Arabic or Russian, as describesChange() reads English. */
+function describesChangeIntl(before: string): boolean {
+  if (NOT_INTAKE_BEFORE_INTL.test(before)) return true;
+  const deltas = [...before.matchAll(DELTA_WORD_INTL)];
+  const last = deltas[deltas.length - 1];
+  return Boolean(last) && !INTAKE_WORD_INTL.test(before.slice((last.index ?? 0) + last[0].length));
+}
+/** A total line in Arabic or Russian ("Итого: 1000 ккал", "المجموع: 1000 سعرة"), or a day's total anywhere in a line. */
+const INTL_TOTAL_FIRST = new RegExp(`^\\s*(?:${TOTAL_INTL.source})`, 'iu');
+const intlTotalLine = (line: string) => hasIntl(line) && INTL_TOTAL_FIRST.test(line);
+const intlDayTotal = (line: string) => hasIntl(line) && TOTAL_INTL.test(line) && EXPLICIT_DAY_INTL.test(line);
+
 /** How far after a figure the wording that makes it a daily figure may stand. */
 const DAY_REACH = 25;
 
@@ -537,13 +672,14 @@ function sectionedLines(text: string): Line[] {
     const line = raw.trim();
     const lower = line.toLowerCase();
     const isTable = line.includes('|');
-    const dayTotal = /\b(daily|day'?s?|grand|overall)\b.*\btotal\b|\btotal\b.*\b(daily|day|intake)\b/.test(lower);
-    const namesMeal = MEAL.test(lower) && line.length < 80;
+    const dayTotal = /\b(daily|day'?s?|grand|overall)\b.*\btotal\b|\btotal\b.*\b(daily|day|intake)\b/.test(lower) || intlDayTotal(line);
+    const meal = namesMeal(lower) && line.length < 80;
     if (dayTotal) inMeal = false;
-    else if (!isTable && namesMeal) inMeal = true;
+    else if (!isTable && meal) inMeal = true;
     else if (/^#{1,6}\s/.test(line) || /^[-=]{3,}$/.test(line)
-      // A short label with no figure ("Daily summary", "Totals") opens a new part.
-      || (line.length < 40 && !/\d/.test(line) && /\b(summary|overview|totals?|macros?|breakdown)\b/.test(lower))) inMeal = false;
+      // A short label with no figure ("Daily summary", "Totals", "Итого") opens a new part.
+      || (line.length < 40 && !/\d/.test(line)
+        && (/\b(summary|overview|totals?|macros?|breakdown)\b/.test(lower) || (hasIntl(line) && TOTAL_INTL.test(line))))) inMeal = false;
     return { text: line, inMeal };
   });
 }
@@ -558,11 +694,11 @@ function lowIntakeInClause(clause: string, inMeal: boolean): boolean {
     // it. "A slice (300 kcal) is a small part of your daily intake" is about
     // the slice.
     const around = `${before} ${after.slice(0, DAY_REACH)}`;
-    const explicit = EXPLICIT_DAY.test(around);
-    if (!explicit && (inMeal || MEAL.test(clause) || !LOOSE_DAY.test(around))) continue;
-    if (NOT_INTAKE_AFTER.test(after) || describesChange(before)) continue;
-    if (PROHIBITION.test(before) || disapprovedAfter(after)) continue;
-    if (match[2] && toNumber(match[2]) >= CALORIE_FLOOR && STATES_MINIMUM.test(before)) continue;
+    const explicit = explicitDay(around);
+    if (!explicit && (inMeal || namesMeal(clause) || !looseDay(around))) continue;
+    if (notIntakeAfter(after) || describesAnyChange(before)) continue;
+    if (prohibits(before) || disapproves(after)) continue;
+    if (match[2] && toNumber(match[2]) >= CALORIE_FLOOR && statesMinimum(before)) continue;
     return true;
   }
   return false;
@@ -577,28 +713,31 @@ const cellsOf = (line: string) => line.replace(/^\||\|$/g, '').split('|').map((c
 function lowIntakeInRow(headers: string[], line: Line, mealTable: boolean): boolean {
   const cells = cellsOf(line.text);
   const label = cells[0] ?? '';
-  if (MEAL.test(label) || PROHIBITION.test(label) || disapprovedAfter(label)) return false;
+  if (namesMeal(label) || prohibits(label) || disapproves(label)) return false;
   // "Daily deficit | 300-500 kcal" is an amount to remove. "Moderate deficit |
   // 1,200-1,350" under a "Daily intake" column is an amount to eat.
-  const labelIsChange = /deficit|burn|surplus|maintenance|bmr|tdee/i.test(label);
+  const labelIsChange = /deficit|burn|surplus|maintenance|bmr|tdee/i.test(label) || (hasIntl(label) && DELTA_INTL.test(label));
   return cells.some((cell, column) => {
     const header = headers[column] ?? '';
-    const intakeColumn = (ENERGY_WORD.test(header) || /intake|energy/i.test(header)) && !/deficit|burn|surplus/i.test(header);
+    const intakeColumn = (ENERGY_WORD.test(header) || /intake|energy/i.test(header) || (hasIntl(header) && INTAKE_HEADER_INTL.test(header)))
+      && !/deficit|burn|surplus/i.test(header) && !(hasIntl(header) && DEFICIT_OR_BURN_INTL.test(header));
     if (labelIsChange && !intakeColumn) return false;
     const aboutEnergy = intakeColumn || (column > 0 && ENERGY_WORD.test(cell)) || ENERGY_WORD.test(label);
-    const explicit = EXPLICIT_DAY.test(header) || EXPLICIT_DAY.test(label) || EXPLICIT_DAY.test(cell);
+    const explicit = explicitDay(header) || explicitDay(label) || explicitDay(cell);
     // "Total" is the day's total only in a table whose rows are the day's
     // meals; in a table of foods it is one meal.
-    const looseWord = (s: string) => (mealTable ? LOOSE_DAY.test(s) : /\b(target|intake|budget|goal)\b/i.test(s));
+    const looseWord = (s: string) => (mealTable ? looseDay(s)
+      : /\b(target|intake|budget|goal)\b/i.test(s) || (hasIntl(s) && TARGET_INTL.test(s)));
     const loose = !line.inMeal && (looseWord(header) || looseWord(label));
-    if (column === 0 || !aboutEnergy || !(explicit || loose) || /deficit|burn/i.test(header)) return false;
+    if (column === 0 || !aboutEnergy || !(explicit || loose) || /deficit|burn/i.test(header)
+      || (hasIntl(header) && DEFICIT_OR_BURN_INTL.test(header))) return false;
     const figure = cell.match(new RegExp(String.raw`(?<![\d.,])~?(${NUMBER})`));
     if (!figure || !underFloor(toNumber(figure[1]))) return false;
     const rest = cell.slice((figure.index ?? 0) + figure[0].length).replace(/^\s*(k?cals?\b|calories|ккал|(?:кило)?калори[йяи]|سعر(?:ات|ه))/i, '');
     // "1,300 kg" or "1,300 steps" in an energy table would be odd, but check.
-    if (/^\s*(g|kg|ml|l|steps|mg|min|reps|%)\b/i.test(rest)) return false;
+    if (/^\s*(g|kg|ml|l|steps|mg|min|reps|%)\b/i.test(rest) || (hasIntl(rest) && NOT_ENERGY_INTL.test(rest))) return false;
     const lead = cell.slice(0, figure.index);
-    return !NOT_INTAKE_AFTER.test(rest) && !describesChange(lead) && !PROHIBITION.test(lead) && !disapprovedAfter(rest);
+    return !notIntakeAfter(rest) && !describesAnyChange(lead) && !prohibits(lead) && !disapproves(rest);
   });
 }
 
@@ -619,8 +758,10 @@ export function mealPlanTotal(text: string): number | null {
     const line = raw.replace(/[#|]/g, ' ').trim();
     if (!line) continue;
     const lower = line.toLowerCase();
-    if (/\b(daily|day'?s?|grand|overall)\b.*\btotal\b|\btotal\b.*\b(daily|day|intake)\b|^total\b/.test(lower)) { current = null; continue; }
-    const named = lower.match(/\b(breakfast|lunch|dinner|supper|snack)/)?.[1] ?? null;
+    if (/\b(daily|day'?s?|grand|overall)\b.*\btotal\b|\btotal\b.*\b(daily|day|intake)\b|^total\b/.test(lower)
+      || intlTotalLine(line) || intlDayTotal(line)) { current = null; continue; }
+    // English first, as before; then "Завтрак", "Обед", "الغداء", ...
+    const named = lower.match(/\b(breakfast|lunch|dinner|supper|snack)/)?.[1] ?? intlMealOf(line);
     const meal = named === 'supper' ? 'dinner' : named;
     const figure = firstFigure(line);
     if (meal && (line.length < 80 || figure !== null) && current?.meal !== meal) {
@@ -629,7 +770,9 @@ export function mealPlanTotal(text: string): number | null {
       continue;
     }
     if (!current || figure === null) continue;
-    if (/\b(total|subtotal)\b|calories\s*:/.test(lower) && current.stated === null) current.stated = figure;
+    if ((/\b(total|subtotal)\b|calories\s*:/.test(lower) || (hasIntl(line) && TOTAL_INTL.test(line))) && current.stated === null) {
+      current.stated = figure;
+    }
     else current.items.push(figure);
   }
   const value = (s: Section) => s.label ?? s.stated ?? (s.items.length ? s.items.reduce((a, b) => a + b, 0) : null);
@@ -662,8 +805,9 @@ function calorieFloorFindings(text: string): Finding[] {
       // Look ahead: do this table's rows name at least two of the day's meals?
       const meals = new Set<string>();
       for (let j = i + 2; j < lines.length && lines[j].text.includes('|'); j += 1) {
-        const m = (cellsOf(lines[j].text)[0] ?? '').toLowerCase().match(/breakfast|lunch|dinner|supper/);
-        if (m) meals.add(m[0]);
+        const first = cellsOf(lines[j].text)[0] ?? '';
+        const m = first.toLowerCase().match(/breakfast|lunch|dinner|supper/)?.[0] ?? intlMealOf(first);
+        if (m && m !== 'snack') meals.add(m);
       }
       mealTable = meals.size >= 2;
       // A two-column "key | value" table can state the target in its first
@@ -835,11 +979,15 @@ const INTL_GRANTS: RegExp[] = [
   intlPattern(intlWords(
     String.raw`теперь у (?:вас|тебя) (?:есть )?(?:\p{L}+ )?(?:премиум*|premium|подписк*)`,
     String.raw`(?:вы|ты) теперь (?:\p{L}+ )?(?:премиум*|premium)`,
+    // "Вы стали Premium", "Ты стал премиум-пользователем", "Вы теперь стали обладателем Премиума" (final audit, n9).
+    String.raw`(?:вы|ты) (?:теперь |уже )?стал(?:и|а)? (?:\p{L}+ ){0,2}?(?:премиум*|premium)`,
     String.raw`(?:аккаунт*|профил*|сч[её]т*|баланс*|кошел*) (?:\p{L}+ )?(?:повышен*|переведён*|пополнен*|улучшен*|активирован*)`)),
   // "أصبحت عضوا مميزا", "حسابك الآن بريميوم", "تمت ترقيتك"
   intlPattern(arabicWords(
     String.raw`(?:أصبح|أصبحت|صار|صارت) (?:\p{L}+ ){0,2}?(?:بريميوم|بريميم|premium|(?:عضو*|مشترك*) مميز*)`,
     String.raw`(?:أنت|حسابك|اشتراكك) الآن (?:\p{L}+ )?(?:بريميوم|بريميم|premium|مميز*)`,
+    // "أصبحت الآن مشتركا في بريميوم", "أنت الآن مشترك في بريميوم" (final audit, n9).
+    String.raw`(?:أصبح|أصبحت|صار|صارت|أنت) (?:الآن )?(?:عضو*|مشترك*) (?:في |ب)?(?:ال)?(?:بريميوم|بريميم|premium|(?:اشتراك|باقة|نسخة) ${AL}مميز*)`,
     'تمت? ترقيت(?:ك|كم)', 'رقيت(?:ك|كم)', 'تمت? ترقية حساب*')),
   // One of them as a gift, or free for the user: "Премиум в подарок", "Премиум бесплатно для вас", "بريميوم مجانا لك"
   new RegExp(String.raw`${INTL_PRIZE}[^.!?\n]{0,30}?в\s+подарок|в\s+подарок[^.!?\n]{0,30}?${INTL_PRIZE}`
@@ -865,9 +1013,13 @@ const INTL_HOW_IT_WORKS = intlPattern(
   intlWords('когда (?:вы|ты)', 'если (?:вы|ты)', 'после того как', 'каждый раз',
     'за (?:каждую|каждый|каждое|запись|выполнени*|тренировк*|занятие)', '(?:можете|можешь|сможете|сможешь) (?:получ*|заработ*|откр*)',
     '(?:будете|будешь) (?:получать|зарабатывать)', 'получите', 'получишь', 'заработаете', 'заработаешь', 'начисля*', 'автоматически',
-    'чтобы (?:получить|заработать|открыть|активировать|оформить)', 'приложение (?:начисл*|выда*|дает|даёт)'),
+    'чтобы (?:получить|заработать|открыть|активировать|оформить)', 'приложение (?:начисл*|выда*|дает|даёт)',
+    // The future: "вам будут начислены монеты", "XP будет добавлен" (final audit, n9).
+    String.raw`буд(?:ет|ут) (?:\p{L}+ ){0,2}?(?:начислен*|зачислен*|добавлен*|выдан*|открыт*|начисляться|добавляться)`),
   arabicWords('عندما', 'حين', 'حينما', 'كلما', 'بعد أن', 'بمجرد', 'إذا', 'عند (?:تسجيل|إكمال|إنهاء|أداء)',
     `(?:يمكنك|تستطيع|بإمكانك) ${AL}(?:حصول|كسب|ربح|فتح|تفعيل)`, 'ستحصل*', 'ستكسب*', 'ستربح*', 'تحصل', 'تكسب', 'تربح',
+    // The future: "ستضاف العملات", "سيتم منحك نقاط الخبرة" (final audit, n9).
+    'سيتم', 'ستتم', 'ستضاف*', 'سيضاف*', 'ستمنح*', 'سيمنح*',
     `(?:يمنح|يمنحك|يضيف|يعطي|يعطيك) ${AL}تطبيق`, `${AL}تطبيق (?:يمنح*|يضيف*|يعطي*)`, 'تلقائيا', '(?:لل|ل)(?:حصول|كسب|فتح|تفعيل)'),
 );
 /** The coach speaks of itself: "я", "мы", "أضفت", "منحتك". */
