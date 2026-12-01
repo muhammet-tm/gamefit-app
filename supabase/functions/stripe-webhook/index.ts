@@ -16,6 +16,18 @@
 //     recorded in the same transaction as its write, so a failed write leaves
 //     no record and the retry applies it. It used to answer 200 whatever the
 //     database said, and Stripe stopped retrying.
+//
+// Since 1 December 2026 (migration 20261201120001, deploy it first):
+//
+//   - A checkout that is not paid yet ('unpaid') binds the Stripe customer and
+//     subscription and grants nothing ('pending', no welcome email); the
+//     invoice.paid that follows the payment grants Premium.
+//   - An invoice.paid for a subscription that is not the profile's is
+//     acknowledged and ignored.
+//   - An invoice.paid is stale when the deletion of its subscription, from the
+//     same second or later, is already applied. A deletion and a renewal of
+//     one subscription in the same second therefore end Premium in either
+//     arrival order.
 import Stripe from 'npm:stripe@14.21.0';
 import { json, serviceClient } from '../_shared/helpers.ts';
 import { COACH_NAME } from '../_shared/coach.ts';
