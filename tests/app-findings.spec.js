@@ -468,3 +468,49 @@ test.describe('finding 16: the theme switch is remembered', () => {
     await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeVisible();
   });
 });
+
+// ============================================================ 17. Finish Early
+test.describe('finding 17: Finish Early logs the time actually trained', () => {
+  const logAnswer = (body) => ({
+    workout: {
+      id: 'w-logged', user_id: USER_ID, exercise_type: body.p_exercise_type, duration_min: body.p_duration_min,
+      intensity_level: body.p_intensity, xp_earned: body.p_duration_min * 3, coins_earned: 0,
+      total_xp_after: 540 + body.p_duration_min * 3, notes: '', created_at: new Date().toISOString(),
+    },
+    user: { total_xp: 540 + body.p_duration_min * 3, current_level: 2, avatar_tier: 1, coins: 0, current_streak: 1,
+      last_workout_day: '2026-12-11', best_streak: 1 },
+    new_badges: [], level_up: null,
+  });
+
+  async function startTimer(page) {
+    await page.goto('/train');
+    await page.getByRole('button', { name: 'Start Workout' }).click();
+    await expect(page.getByRole('button', { name: 'Finish Early' })).toBeVisible();
+  }
+
+  test('stopping a 45-minute session after 5 and a half minutes logs 5 minutes, and says 5', async ({ page }) => {
+    await page.clock.install();
+    const seen = await stubSupabase(page, { rpc: { log_workout: logAnswer } });
+    await plantSession(page);
+    await startTimer(page);
+    await page.clock.fastForward('05:30');
+    await page.getByRole('button', { name: 'Finish Early' }).click();
+    await expect.poll(() => seen.rpc.filter((c) => c.name === 'log_workout').length).toBe(1);
+    expect(seen.rpc.find((c) => c.name === 'log_workout').body).toMatchObject({ p_duration_min: 5 });
+    await expect(page.getByText('5 min', { exact: true })).toBeVisible();
+    await expect(page.getByText('45 min', { exact: true })).toHaveCount(0);
+  });
+
+  test('under a minute, Finish Early logs nothing and the timer keeps going', async ({ page }) => {
+    await page.clock.install();
+    const seen = await stubSupabase(page, { rpc: { log_workout: logAnswer } });
+    await plantSession(page);
+    await startTimer(page);
+    await page.clock.fastForward('00:40');
+    await page.getByRole('button', { name: 'Finish Early' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'at least 1 minute' }))
+      .toHaveText('Workouts must be at least 1 minute. Keep going, or cancel.');
+    await expect(page.getByRole('button', { name: 'Finish Early' })).toBeVisible();
+    expect(seen.rpc.filter((c) => c.name === 'log_workout')).toEqual([]);
+  });
+});

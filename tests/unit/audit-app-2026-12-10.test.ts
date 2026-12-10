@@ -73,8 +73,12 @@ test('2: the timer reads the time left from the clock, on every tick and on retu
   assert.match(finish, /^const finishWorkout = \(\) => \{\s*if \(!endAtRef\.current\) return;[^\n]*\n\s*endAtRef\.current = 0;/);
   assert.match(train, /onClick=\{\(\) => \{ endAtRef\.current = 0; clearInterval\(intervalRef\.current\); setPhase\('setup'\); \}\}/,
     'Cancel stops the clock');
-  // What Finish Early logs is unchanged: the planned duration.
-  assert.match(finish, /duration_min: activeDuration,/);
+  // What a finished workout logs: the whole minutes trained, which is the
+  // planned duration when the timer runs out. Until 11 December 2026 Finish
+  // Early also logged the planned duration (finding 17 of this audit; the
+  // rule is in tests/unit/app-findings-2026-12-11.test.ts).
+  assert.match(finish, /const minutes = minutesTrained\(startedAtRef\.current, plannedRef\.current\);/);
+  assert.match(finish, /duration_min: minutes,/);
 });
 
 // ================================================= 3. badges and the workout total

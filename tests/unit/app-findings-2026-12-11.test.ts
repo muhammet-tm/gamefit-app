@@ -302,3 +302,35 @@ test('16: the switch stores the choice and writes it to the profile', () => {
   assert.match(ctx, /initialTheme\(\{\s*\n\s*stored: readStoredTheme\(deviceStorage\(\)\),/);
   assert.match(ctx, /setTheme\(t => themeAfterLoad\(\{/);
 });
+
+// ============================================================ 17. Finish Early
+
+test('17: a workout logs the whole minutes trained, and the planned time when the timer runs out', async () => {
+  const { minutesTrained } = await import('../../src/lib/workoutTimer.js');
+  const start = 1_765_440_000_000;
+  const min = 60_000;
+  assert.equal(minutesTrained(start, 60, start + 5 * min + 59_000), 5, 'whole minutes, rounded down');
+  assert.equal(minutesTrained(start, 60, start + 60 * min), 60, 'the timer ran out');
+  assert.equal(minutesTrained(start, 60, start + 90 * min), 60, 'never more than planned (a phone asleep past the end)');
+  assert.equal(minutesTrained(start, 60, start + 59_999), 0);
+  assert.equal(minutesTrained(start, 60, start - 5 * min), 0, 'a clock set back is not negative time');
+  assert.equal(minutesTrained(Number.NaN, 60, start), 0);
+});
+
+test('17: Finish Early below the shortest workout logs nothing and says so', async () => {
+  const { validate, workoutDurationSchema } = await import('../../src/lib/validation.js');
+  // The same minimum the server's log_workout applies (1 to 600 minutes).
+  assert.equal(validate(workoutDurationSchema, 0).ok, false);
+  assert.equal(validate(workoutDurationSchema, 1).ok, true);
+  const train = source('src/pages/Train.jsx');
+  const early = between(train, 'const finishEarly = () => {', '\n  };');
+  assert.match(early, /validate\(workoutDurationSchema, minutesTrained\(startedAtRef\.current, plannedRef\.current\)\)/);
+  assert.match(early, /setEarlyNote\(`\$\{check\.message\}\. Keep going, or cancel\.`\);\s*\n\s*return;/);
+  assert.match(early, /finishWorkout\(\);/);
+  assert.match(train, /<button onClick=\{finishEarly\}/);
+  // The completion screen shows what was logged.
+  assert.match(train, /duration=\{confirmed\?\.duration_min \?\? xpGain\.minutes\}/);
+  assert.doesNotMatch(train, /duration=\{activeDuration\}/);
+  const finish = between(train, 'const finishWorkout = () => {', '\n  };');
+  assert.match(finish, /const xp = calcXP\(minutes, intensity\);/);
+});
