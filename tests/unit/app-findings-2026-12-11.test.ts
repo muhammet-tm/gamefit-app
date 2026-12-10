@@ -106,3 +106,31 @@ test('10: the Nutrition tab saves the goal through updateUser and reads it back 
   assert.match(save, /setGoalError\('Your goal was not saved\. Check your connection and try again\.'\);/);
   assert.match(tab, /role="alert"[^>]*\n?[^>]*>\{goalError\}/);
 });
+
+// ======================================================== 11. monthly summary
+
+test('11: only an answer for the month on screen is shown, and only a zero count reads as empty', async () => {
+  const { monthlyView } = await import('../../src/lib/monthlySummary.js');
+  const dec = { month: 12, year: 2026 };
+  const counted = (n: number) => ({ stats: { totalWorkouts: n } });
+  assert.equal(monthlyView(dec, null), 'loading');
+  assert.equal(monthlyView(dec, { month: 12, year: 2026, stats: counted(3) }), 'stats');
+  assert.equal(monthlyView(dec, { month: 12, year: 2026, stats: counted(0) }), 'empty');
+  // November's answer under December's name: the old screen showed it.
+  assert.equal(monthlyView(dec, { month: 11, year: 2026, stats: counted(3) }), 'loading');
+  assert.equal(monthlyView(dec, { month: 12, year: 2025, stats: counted(3) }), 'loading');
+  // A failure is a failure, not "No workouts".
+  assert.equal(monthlyView(dec, { month: 12, year: 2026, error: true }), 'error');
+  assert.equal(monthlyView(dec, { month: 12, year: 2026, stats: null }), 'error');
+  assert.equal(monthlyView(dec, { month: 12, year: 2026, stats: {} }), 'error');
+});
+
+test('11: the screen labels each answer with its month and lets only the newest request answer', () => {
+  const page = source('src/pages/MonthlySummary.jsx');
+  assert.doesNotMatch(page, /setStats\(/, 'no unlabelled stats value');
+  assert.match(page, /if \(request === latest\.current\) setAnswer\(\{ month, year, stats: res \}\);/);
+  assert.match(page, /if \(request === latest\.current\) setAnswer\(\{ month, year, error: true \}\);/);
+  assert.match(page, /const view = monthlyView\(\{ month, year \}, answer\);/);
+  assert.match(page, /view === 'error' \?/);
+  assert.match(page, /Try again/);
+});

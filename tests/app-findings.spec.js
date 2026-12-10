@@ -221,3 +221,72 @@ test.describe('finding 10: the calorie goal is kept', () => {
     expect(seen.profilePatches).toEqual([]);
   });
 });
+
+// ======================================================== 11. monthly summary
+test.describe('finding 11: the Monthly Summary shows the month it names', () => {
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const now = new Date();
+  const thisMonth = { month: now.getMonth() + 1, year: now.getFullYear() };
+  const lastMonth = thisMonth.month === 1
+    ? { month: 12, year: thisMonth.year - 1 }
+    : { month: thisMonth.month - 1, year: thisMonth.year };
+  const label = (m) => `${MONTHS[m.month - 1]} ${m.year}`;
+  const stats = (workouts) => ({
+    stats: {
+      totalWorkouts: workouts, totalXP: workouts * 100, totalCaloriesBurned: workouts * 200,
+      totalDuration: workouts * 30, totalMealCalories: 0, averageCaloriesPerDay: 0,
+    },
+    breakdown: {}, bestDay: null,
+  });
+  const workoutsTile = (page) => page.getByText('Workouts', { exact: true }).locator('xpath=../following-sibling::p[1]');
+  const isMonth = (body, m) => body.p_month === m.month && body.p_year === m.year;
+
+  test('a failed first load says so and offers a retry, instead of "No workouts"', async ({ page }) => {
+    let calls = 0;
+    await stubSupabase(page, {
+      rpc: { get_monthly_stats: () => { calls += 1; return calls === 1 ? [500, { message: 'stub outage' }] : stats(4); } },
+    });
+    await plantSession(page);
+    await page.goto('/monthly-summary');
+    await expect(page.getByRole('alert')).toContainText(`Your ${label(thisMonth)} summary could not be loaded.`);
+    await expect(page.getByText(/No workouts logged/)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(workoutsTile(page)).toHaveText('4');
+  });
+
+  test('a failed month does not keep the previous month\'s figures under its name', async ({ page }) => {
+    await stubSupabase(page, {
+      rpc: { get_monthly_stats: (body) => (isMonth(body, thisMonth) ? stats(5) : [500, { message: 'stub outage' }]) },
+    });
+    await plantSession(page);
+    await page.goto('/monthly-summary');
+    await expect(workoutsTile(page)).toHaveText('5');
+    await page.getByRole('button', { name: 'Previous month' }).click();
+    await expect(page.getByText(label(lastMonth), { exact: true })).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText(`Your ${label(lastMonth)} summary could not be loaded.`);
+    await expect(workoutsTile(page)).toHaveCount(0);
+  });
+
+  test('an older answer that arrives last does not replace the month on screen', async ({ page }) => {
+    // Last month answers after 3 s; this month at once.
+    await stubSupabase(page, {
+      rpc: {
+        get_monthly_stats: async (body) => {
+          if (!isMonth(body, lastMonth)) return stats(5);
+          await wait(3000);
+          return stats(7);
+        },
+      },
+    });
+    await plantSession(page);
+    await page.goto('/monthly-summary');
+    await expect(workoutsTile(page)).toHaveText('5');
+    // Back a month, and forward again before that answer arrives.
+    await page.getByRole('button', { name: 'Previous month' }).click();
+    await page.getByRole('button', { name: 'Next month' }).click();
+    await expect(workoutsTile(page)).toHaveText('5');
+    await page.waitForTimeout(3500);
+    await expect(page.getByText(label(thisMonth), { exact: true })).toBeVisible();
+    await expect(workoutsTile(page)).toHaveText('5');
+  });
+});
