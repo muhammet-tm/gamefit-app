@@ -169,3 +169,55 @@ test.describe('finding 9: a signed-in person is not sent to sign in', () => {
     await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible();
   });
 });
+
+// ============================================================ 10. calorie goal
+test.describe('finding 10: the calorie goal is kept', () => {
+  async function openNutrition(page) {
+    await page.goto('/coach');
+    await page.getByRole('button', { name: 'Nutrition', exact: true }).click();
+    return page.getByRole('button', { name: /^Edit calorie goal/ });
+  }
+
+  async function setGoal(page, value) {
+    const edit = page.getByRole('button', { name: /^Edit calorie goal/ });
+    await edit.click();
+    const field = page.getByRole('spinbutton', { name: 'Daily calorie goal (kcal)' });
+    await field.fill(String(value));
+    await field.press('Enter');
+  }
+
+  test('a new goal survives switching Coach tabs, and is written to the profile', async ({ page }) => {
+    const seen = await stubSupabase(page);
+    await plantSession(page);
+    await expect(await openNutrition(page)).toHaveAccessibleName('Edit calorie goal, 2,000 kcal');
+    await setGoal(page, 2200);
+    await expect(page.getByRole('button', { name: 'Edit calorie goal, 2,200 kcal' })).toBeVisible();
+    await expect.poll(() => seen.profilePatches).toEqual([{ calorie_goal: 2200 }]);
+
+    // The tab is mounted again on every switch; it used to start from the old goal.
+    await page.getByRole('button', { name: 'Plan', exact: true }).click();
+    await page.getByRole('button', { name: 'Nutrition', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Edit calorie goal, 2,200 kcal' })).toBeVisible();
+  });
+
+  test('a refused save puts the old goal back and says so', async ({ page }) => {
+    const seen = await stubSupabase(page, { profileWrite: 400 });
+    await plantSession(page);
+    await openNutrition(page);
+    await setGoal(page, 2200);
+    await expect(page.getByRole('alert')).toHaveText('Your goal was not saved. Check your connection and try again.');
+    await expect(page.getByRole('button', { name: 'Edit calorie goal, 2,000 kcal' })).toBeVisible();
+    expect(seen.profilePatches).toEqual([{ calorie_goal: 2200 }]);
+  });
+
+  test('a goal outside 800 to 8,000 kcal is not sent, and the range is shown', async ({ page }) => {
+    const seen = await stubSupabase(page);
+    await plantSession(page);
+    await openNutrition(page);
+    await setGoal(page, 500);
+    await expect(page.getByRole('alert')).toHaveText('Set a goal between 800 and 8,000 kcal');
+    await expect(page.getByRole('button', { name: 'Edit calorie goal, 2,000 kcal' })).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(seen.profilePatches).toEqual([]);
+  });
+});

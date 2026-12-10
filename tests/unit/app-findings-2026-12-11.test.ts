@@ -72,3 +72,37 @@ test('9: /login sends a signed-in visitor on, except straight after a sign-out',
   const logout = between(profile, 'const handleLogout = () => {', '\n  };');
   assert.match(logout, /navigate\('\/login', \{ replace: true, state: \{ signedOut: true \} \}\);/);
 });
+
+// ============================================================ 10. calorie goal
+
+test('10: the calorie goal accepts what the database CHECK accepts, and says the range otherwise', async () => {
+  const { calorieGoalSchema, CALORIE_GOAL_MIN, CALORIE_GOAL_MAX, validate } = await import('../../src/lib/validation.js');
+  assert.equal(CALORIE_GOAL_MIN, 800);
+  assert.equal(CALORIE_GOAL_MAX, 8000);
+  // profiles.calorie_goal: check (calorie_goal between 800 and 8000).
+  const schema = source('supabase/migrations/20260706120001_schema.sql');
+  assert.match(schema, /calorie_goal integer check \(calorie_goal is null or calorie_goal between 800 and 8000\)/);
+  assert.deepEqual(validate(calorieGoalSchema, '2200'), { ok: true, data: 2200 });
+  for (const ok of [800, 8000, ' 1800 ']) assert.equal(validate(calorieGoalSchema, ok).ok, true, String(ok));
+  for (const bad of [799, 8001, '500', 0, -1, 2000.5, 'abc']) {
+    const res = validate(calorieGoalSchema, bad);
+    assert.equal(res.ok, false, String(bad));
+  }
+  assert.equal(validate(calorieGoalSchema, 500).message, 'Set a goal between 800 and 8,000 kcal');
+});
+
+test('10: the Nutrition tab saves the goal through updateUser and reads it back from the profile', () => {
+  const tab = source('src/components/gamefit/NutritionTab.jsx');
+  // No private copy of the goal that a remount would reset.
+  assert.doesNotMatch(tab, /useState\(user\.calorie_goal/);
+  assert.doesNotMatch(tab, /setCalorieGoal/);
+  assert.match(tab, /const calorieGoal = user\.calorie_goal \|\| DEFAULT_GOALS\.calories;/);
+  // Not the raw profile write, and not a swallowed error.
+  assert.doesNotMatch(tab, /updateProfile/);
+  assert.doesNotMatch(tab, /calorie_goal[^\n]*\.catch\(\(\) => \{\}\)/);
+  const save = between(tab, 'const saveGoal = async () => {', '\n  };');
+  assert.match(save, /validate\(calorieGoalSchema, goalInput\)/);
+  assert.match(save, /await updateUser\(\{ calorie_goal: res\.data \}\);/);
+  assert.match(save, /setGoalError\('Your goal was not saved\. Check your connection and try again\.'\);/);
+  assert.match(tab, /role="alert"[^>]*\n?[^>]*>\{goalError\}/);
+});

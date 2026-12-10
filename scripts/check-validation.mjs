@@ -50,8 +50,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { inspect } from 'node:util';
 import {
-  profileSchema, prSchema, workoutDurationSchema, friendEmailSchema, mealEntrySchema, otpCodeSchema,
-  FRIEND_EMAIL_MAX_LENGTH, CHAT_MAX_LENGTH, validate,
+  profileSchema, prSchema, workoutDurationSchema, calorieGoalSchema, friendEmailSchema, mealEntrySchema, otpCodeSchema,
+  FRIEND_EMAIL_MAX_LENGTH, CHAT_MAX_LENGTH, CALORIE_GOAL_MIN, CALORIE_GOAL_MAX, validate,
 } from '../src/lib/validation.js';
 
 const LIST = process.argv.includes('--list');
@@ -277,6 +277,31 @@ const durationCases = [
   ['1e20 (beyond safe integers)', 1e20, fail(DURATION_MAX)],
 ];
 
+// ── Calorie goal ───────────────────────────────────────────────────────────
+// The Nutrition tab's daily goal (11 December 2026). The range is the
+// database's CHECK on profiles.calorie_goal. The tab treats an empty field as
+// "no change" before it gets here, so '' is listed only to pin what it would say.
+const GOAL_NAN = 'Calorie goal must be a number';
+const GOAL_INT = 'Calorie goal must be a whole number';
+const GOAL_RANGE = 'Set a goal between 800 and 8,000 kcal';
+
+const calorieGoalCases = [
+  ['"2000"', '2000', pass(2000)],
+  ['2500', 2500, pass(2500)],
+  ['800 (minimum)', 800, pass(800)],
+  ['8000 (maximum)', 8000, pass(8000)],
+  ['" 1800 " with spaces', ' 1800 ', pass(1800)],
+  ['799', 799, fail(GOAL_RANGE)],
+  ['"500"', '500', fail(GOAL_RANGE)],
+  ['8001', 8001, fail(GOAL_RANGE)],
+  ['0', 0, fail(GOAL_RANGE)],
+  ['empty string', '', fail(GOAL_RANGE)],
+  ['-2000', -2000, fail(GOAL_RANGE)],
+  ['2000.5', 2000.5, fail(GOAL_INT)],
+  ['"abc"', 'abc', fail(GOAL_NAN)],
+  ['undefined', undefined, fail(GOAL_NAN)],
+];
+
 // ── Friend invite ──────────────────────────────────────────────────────────
 // The same rule invite_friend() applies in the database: trimmed, lowercased,
 // one @, a dot in the domain, no spaces, 254 characters at most.
@@ -387,6 +412,7 @@ const groups = [
   ['profileSchema', profileSchema, profileCases],
   ['prSchema', prSchema, prCases],
   ['workoutDurationSchema', workoutDurationSchema, durationCases],
+  ['calorieGoalSchema', calorieGoalSchema, calorieGoalCases],
   ['friendEmailSchema', friendEmailSchema, friendEmailCases],
   ['mealEntrySchema', mealEntrySchema, mealCases],
   ['otpCodeSchema()', otpCodeSchema(), otpCases],
@@ -427,6 +453,11 @@ for (const [name, schema, cases] of groups) {
 total += 1;
 if (FRIEND_EMAIL_MAX_LENGTH !== 254) {
   mismatches.push({ name: 'FRIEND_EMAIL_MAX_LENGTH', label: 'value', input: undefined, expected: 254, actual: FRIEND_EMAIL_MAX_LENGTH });
+}
+
+total += 1;
+if (CALORIE_GOAL_MIN !== 800 || CALORIE_GOAL_MAX !== 8000) {
+  mismatches.push({ name: 'CALORIE_GOAL_MIN/MAX', label: 'value', input: undefined, expected: [800, 8000], actual: [CALORIE_GOAL_MIN, CALORIE_GOAL_MAX] });
 }
 
 total += 1;
