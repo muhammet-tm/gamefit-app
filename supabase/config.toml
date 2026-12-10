@@ -440,3 +440,8 @@ verify_jwt = false
 # setting it already runs with. Being listed here also means the Supabase
 # GitHub integration redeploys it with the others on a push to main.
 verify_jwt = true
+
+[functions.billing]
+# Premium status and the Stripe Customer Portal for the signed-in user only;
+# the function also resolves the user from the token itself (getUser).
+verify_jwt = true

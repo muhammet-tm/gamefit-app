@@ -20,6 +20,7 @@
 // eval/tests/fidelity.test.ts (the evaluation harness sends what the handler
 // sends).
 import { register } from 'node:module';
+import { existsSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { deriveHistoryKey, signTurn } from '../../supabase/functions/_shared/history-tag.ts';
@@ -68,6 +69,13 @@ function registerHooks() {
  * two versions of the function can be loaded side by side.
  */
 const loaded = new Map();
+// Since 11 December 2026 a positive Premium answer is cached for a few minutes
+// per isolate (_shared/premium.ts), and every scenario runs at the same frozen
+// instant, so the second Premium scenario would skip the Stripe call the
+// recordings hold. Each scenario starts with an empty cache instead, as if it
+// were the first request of a fresh isolate. A handler from an older commit
+// has no such module and nothing to clear.
+const clearPremium = new Map();
 export async function loadHandler(indexPath) {
   // Node caches the module, so a second import would not call Deno.serve again.
   if (loaded.has(indexPath)) return loaded.get(indexPath);
@@ -81,6 +89,12 @@ export async function loadHandler(indexPath) {
   await import(pathToFileURL(indexPath).href);
   if (typeof handler !== 'function') {
     throw new Error(`${indexPath} did not call Deno.serve on import`);
+  }
+  // The same file URL coach-g imports through ../_shared/helpers.ts, so the same module instance.
+  const premium = path.join(path.dirname(indexPath), '..', '_shared', 'premium.ts');
+  if (existsSync(premium)) {
+    const { clearPremiumCache } = await import(pathToFileURL(premium).href);
+    if (typeof clearPremiumCache === 'function') clearPremium.set(handler, clearPremiumCache);
   }
   loaded.set(indexPath, handler);
   return handler;
@@ -118,9 +132,12 @@ function tableResult(spec, calls) {
  *   refund = true,                    what consume_meal_refund returns | { error } | 'throw'
  *   blob,                             { bytes: number[], type } for meal photos
  *   env,                              overrides for Deno.env
+ *   stripeError,                      thrown by subscriptions.retrieve instead of
+ *                                     answering (a 429, a network failure)
  * }
  */
 export async function runScenario(handler, scenario) {
+  clearPremium.get(handler)?.();
   const RealDate = globalThis.Date;
   const realFetch = globalThis.fetch;
   const realError = console.error;
@@ -159,7 +176,13 @@ export async function runScenario(handler, scenario) {
       return typeof credit === 'object' ? { data: null, error: credit.error } : { data: credit, error: null };
     },
     subscription() {
-      if (!scenario.premium) throw new Error('No such subscription');
+      if (scenario.stripeError) throw scenario.stripeError;
+      // What Stripe answers for a subscription it does not know.
+      if (!scenario.premium) {
+        throw Object.assign(new Error('No such subscription'), {
+          type: 'StripeInvalidRequestError', statusCode: 404, code: 'resource_missing',
+        });
+      }
       return { status: 'active', customer: profile?.stripe_customer_id };
     },
     download() {
