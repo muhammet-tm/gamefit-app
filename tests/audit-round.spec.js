@@ -11,7 +11,8 @@ import { test, expect, waitForCaptcha } from './fixtures.js';
  * Signed in, in Chromium only, against a stubbed Supabase (the approach of
  * friends.spec.js; WebKit does not honour these cross-origin stubs): the meal
  * photo path end to end (what is uploaded, a correction that is saved, an
- * error that is shown), the one-day meal plan, the 8-digit sign-up code, and
+ * error that is shown, the notice that limits the estimate's use, added
+ * 10 December 2026), the one-day meal plan, the 8-digit sign-up code, and
  * the error boundaries. Nothing here reaches the live project; each test
  * asserts that its stubs fired.
  */
@@ -220,6 +221,24 @@ async function openNutrition(page) {
 
 const ESTIMATE = { meal_name: 'Chicken salad', calories: 420, protein_g: 38, carbs_g: 18, fat_g: 21, health_score: 8, notes: 'Lean and balanced.' };
 
+// The notice on the meal estimate (src/components/gamefit/NutritionTab.jsx),
+// word for word: the book chapter quotes it.
+const MEAL_ESTIMATE_NOTICE = 'This is a rough estimate from a photo. It can be off by half or more, and large meals are usually underestimated. '
+  + 'Check and correct the values before saving. Do not use it for medical or diet decisions.';
+
+/** WCAG contrast of two computed colours ("rgb(r, g, b)"), both opaque. */
+function contrast(a, b) {
+  const lum = (rgb) => {
+    const [r, g, bl] = rgb.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number).map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
 test.describe('signed in against a stubbed backend', () => {
   test.skip(({ browserName }) => browserName === 'webkit', 'Playwright does not intercept cross-origin Supabase calls in WebKit');
 
@@ -267,6 +286,58 @@ test.describe('signed in against a stubbed backend', () => {
     // An analyzed photo is kept for Today's Log.
     expect(seen.removed).toEqual([]);
     await expect(page.getByText('Chicken salad, no dressing')).toBeVisible();
+  });
+
+  test('the meal estimate carries a notice that limits its use, above the fields and the save button, legible in both themes', async ({ page }) => {
+    const seen = await stubSupabase(page, {
+      coach: (body) => (body.type === 'meal_analysis' ? json({ analysis: ESTIMATE, meta: { version: 1 } }) : json({ error: 'unexpected' }, 500)),
+    });
+    await signIn(page, seen);
+    await openNutrition(page);
+    await page.getByTestId('meal-photo-input').setInputFiles({ name: 'meal.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(await jpegWithExif(page), 'base64') });
+
+    const sheet = page.getByRole('dialog', { name: 'Check the estimate' });
+    await expect(sheet).toBeVisible();
+    const notice = sheet.getByRole('note');
+    await expect(notice).toHaveText(MEAL_ESTIMATE_NOTICE);
+    await expect(notice).toBeVisible();
+    await expect(notice).toBeInViewport();
+    // A screen reader hears it as the dialog's description when the sheet opens.
+    await expect(sheet).toHaveAccessibleDescription(MEAL_ESTIMATE_NOTICE);
+
+    // Read before saving: it comes before the first value and the save button,
+    // in reading order and on screen.
+    const save = sheet.getByRole('button', { name: 'Save meal' });
+    const calories = sheet.getByLabel('Calories (kcal)');
+    const follows = (a, b) => a.evaluate((el, other) => Boolean(el.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING), b);
+    expect(await follows(notice, await sheet.getByLabel('Meal name').elementHandle())).toBe(true);
+    expect(await follows(notice, await calories.elementHandle())).toBe(true);
+    expect(await follows(notice, await save.elementHandle())).toBe(true);
+    const box = await notice.boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual((await calories.boundingBox()).y);
+    expect(box.y + box.height).toBeLessThanOrEqual((await save.boundingBox()).y);
+
+    // AA in both themes, measured on the colours the page paints: the text
+    // against the box's own ground, and the icon (a graphic, 3:1).
+    for (const dark of [true, false]) {
+      const paint = await notice.evaluate((el, isDark) => {
+        document.documentElement.classList.toggle('dark', isDark);
+        return {
+          ground: getComputedStyle(el).backgroundColor,
+          text: getComputedStyle(el.querySelector('p')).color,
+          icon: getComputedStyle(el.querySelector('svg')).color,
+        };
+      }, dark);
+      expect(paint.ground, 'the box paints its own opaque ground').toMatch(/^rgb\(/);
+      expect(contrast(paint.text, paint.ground), `notice text, ${dark ? 'dark' : 'light'} theme`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(paint.icon, paint.ground), `notice icon, ${dark ? 'dark' : 'light'} theme`).toBeGreaterThanOrEqual(3);
+    }
+
+    // The notice changes nothing about saving: the estimate saves as before.
+    await save.click();
+    await expect(sheet).toHaveCount(0);
+    expect(seen.meals).toHaveLength(1);
+    expect(seen.meals[0]).toMatchObject({ meal_name: 'Chicken salad', calories: 420 });
   });
 
   test('a failed analysis shows the server\'s sentence instead of nothing', async ({ page }) => {
