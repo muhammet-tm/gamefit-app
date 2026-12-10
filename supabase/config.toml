@@ -446,3 +446,8 @@ verify_jwt = true
 # there is no JWT to verify. The function stores nothing, reads at most 64 KB,
 # logs a redacted summary and answers 204 (see _shared/csp-report.ts).
 verify_jwt = false
+
+[functions.billing]
+# Premium status and the Stripe Customer Portal for the signed-in user only;
+# the function also resolves the user from the token itself (getUser).
+verify_jwt = true

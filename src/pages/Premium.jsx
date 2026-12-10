@@ -2,11 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, BarChart2, Brain, Check, Crown, Trophy, Zap } from 'lucide-react';
-import { useGameFit } from '@/lib/GameFitContext';
 import { COACH_NAME } from '@/lib/coach';
 import { invokeFunction } from '@/api/supabase';
 import { track } from '@/lib/analytics';
 import { hidePurchases } from '@/lib/platform';
+import { usePremium } from '@/hooks/usePremium';
 import { FREE_MONTHLY_LIMIT, PREMIUM_DAILY_PHOTO_LIMIT, PREMIUM_DAILY_TEXT_LIMIT } from '@/lib/premiumLimits';
 
 const PLANS = [
@@ -35,11 +35,9 @@ const FEATURES = [
 
 export default function Premium() {
    const navigate = useNavigate();
-   const { user } = useGameFit();
+   const { isPremium } = usePremium();
    const [selectedPlan, setSelectedPlan] = useState('yearly');
    const [loading, setLoading] = useState(false);
-
-   const isPremium = user.account_type === 'premium';
 
    useEffect(() => {
      window.scrollTo(0, 0);

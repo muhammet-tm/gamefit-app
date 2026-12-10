@@ -139,19 +139,9 @@ export function resolveAllowedOrigin(req: Request, fallback = 'https://gamefit.o
 // use the same function; re-exported here so every existing import still works.
 export { sanitizeForPrompt } from './sanitize.ts';
 
-/** Verify premium server-side against Stripe — never trust account_type. */
-export async function verifyPremium(
-  profile: { stripe_subscription_id?: string | null; stripe_customer_id?: string | null },
-  stripe: { subscriptions: { retrieve: (id: string) => Promise<{ status: string; customer: unknown }> } },
-): Promise<boolean> {
-  if (!profile?.stripe_subscription_id) return false;
-  try {
-    const sub = await stripe.subscriptions.retrieve(profile.stripe_subscription_id);
-    return (
-      (sub.status === 'active' || sub.status === 'trialing') &&
-      sub.customer === profile.stripe_customer_id
-    );
-  } catch (_) {
-    return false;
-  }
-}
+// Premium is decided server-side against Stripe, with a short per-isolate cache
+// of positive answers and the webhook's record (never a client-written value)
+// when Stripe cannot answer. The rules live in premium.ts (no Deno imports, so
+// Node unit tests use the same code); re-exported here so coach-g's import is
+// unchanged.
+export { checkPremium, verifyPremium } from './premium.ts';

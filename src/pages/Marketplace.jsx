@@ -8,6 +8,7 @@ import ScreenTransition from '@/components/gamefit/ScreenTransition';
 import { useGameFit } from '@/lib/GameFitContext';
 import { MOCK_REWARDS } from '@/lib/mockData';
 import BottomNav from '@/components/gamefit/BottomNav';
+import { usePremium } from '@/hooks/usePremium';
 
 const CATEGORIES = ['All', 'Avatar Items', 'Discount Codes'];
 const REWARD_ICONS = { AvatarItem: VenetianMask, DiscountCode: Tag };
@@ -18,7 +19,8 @@ export default function Marketplace() {
   const [confirmReward, setConfirmReward] = useState(null);
   const [successCode, setSuccessCode] = useState(null);
   const [copied, setCopied] = useState(false);
-  const isPremium = user.account_type === 'premium';
+  // The server's live answer, not account_type alone (src/lib/premiumStatus.js).
+  const { isPremium } = usePremium();
 
   const filteredRewards = MOCK_REWARDS.filter(r => {
     if (filter === 'Avatar Items') return r.reward_type === 'AvatarItem';

@@ -63,11 +63,17 @@ export async function updateProfile(fields) {
  * Call an Edge Function and normalize errors: failed responses throw an Error
  * carrying the server's JSON body (message, premium_required, ...) so screens
  * can show friendly messages.
+ *
+ * `options.method: 'GET'` sends no body (a read, such as the billing
+ * function's Premium status); `options.timeout` gives up after that many
+ * milliseconds and throws like any other failure.
  */
-export async function invokeFunction(name, body = {}, client = supabase) {
+export async function invokeFunction(name, body = {}, client = supabase, options = {}) {
   // `client` is the app's own unless a caller signed in on a separate,
   // short-lived one (src/api/reauth-client.js) and must call with that session.
-  const { data, error } = await client.functions.invoke(name, { body });
+  const request = options.method === 'GET' ? { method: 'GET' } : { body };
+  if (options.timeout) request.timeout = options.timeout;
+  const { data, error } = await client.functions.invoke(name, request);
   if (error) {
     let details = {};
     try {

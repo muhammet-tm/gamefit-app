@@ -6,6 +6,13 @@
 // prices, sessions, failExpire }. Customers are { id, email, deleted? },
 // subscriptions are { id, customer, status }, Checkout sessions are
 // { id, customer, status }. Left unset, there are none.
+//
+// tests/unit/premium-billing.test.ts runs the billing function on it, with
+// three more optional fields on that `stripe` object:
+//   retrieveError  thrown by subscriptions.retrieve (a 429, a 404)
+//   portalError    thrown by billingPortal.sessions.create
+//   (subscriptions) retrieve answers with the listed subscription of that id
+// Left unset, retrieve answers `canceled` as before (delete-account's check).
 const state = () => globalThis.__deleteAccount;
 const data = () => state().stripe ?? {};
 const missing = (what) => Object.assign(new Error(`No such ${what}`), { code: 'resource_missing' });
@@ -20,7 +27,9 @@ export default class Stripe {
       },
       async retrieve(id) {
         globalThis.__deleteAccount.trace.push(['stripe.subscriptions.retrieve', id]);
-        return { id, status: 'canceled' };
+        if (data().retrieveError) throw data().retrieveError;
+        const listed = (data().subscriptions ?? []).find((s) => s.id === id);
+        return listed ? { ...listed } : { id, status: 'canceled' };
       },
       // Like Stripe without a status filter: every subscription that is not cancelled.
       async list(params) {
@@ -53,6 +62,16 @@ export default class Stripe {
       async list(params) {
         state().trace.push(['stripe.prices.list', params]);
         return { data: data().prices ?? [], has_more: false };
+      },
+    };
+    this.billingPortal = {
+      sessions: {
+        // Like Stripe: no `configuration` means the account's default one.
+        async create(params) {
+          state().trace.push(['stripe.billingPortal.sessions.create', params]);
+          if (data().portalError) throw data().portalError;
+          return { id: 'bps_test_1', url: 'https://billing.stripe.com/p/session/test_1' };
+        },
       },
     };
     this.checkout = {
