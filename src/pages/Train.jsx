@@ -55,7 +55,7 @@ const INTENSITIES = [
 
 export default function Train() {
   const navigate = useNavigate();
-  const { addWorkout, lastWorkoutResult, user } = useGameFit();
+  const { addWorkout, user } = useGameFit();
   const [exerciseType, setExerciseType] = useState('Weight Training');
   const [duration, setDuration] = useState(45);
   const [customDuration, setCustomDuration] = useState('');
@@ -64,9 +64,16 @@ export default function Train() {
   const [phase, setPhase] = useState('setup'); // 'setup' | 'timer' | 'complete'
   const [timeLeft, setTimeLeft] = useState(0);
   const [xpGain, setXpGain] = useState(null);
+  // The server's answer for the workout this screen logged, and nothing else.
+  // The context's lastWorkoutResult outlives the screen, so on a second
+  // workout it showed the first one's XP, coins, streak and badges.
+  const [result, setResult] = useState(null);
   const [saveError, setSaveError] = useState('');
   const [durationError, setDurationError] = useState('');
   const intervalRef = useRef(null);
+  // When the running timer reaches zero, as a Date.now() time. 0 when no timer
+  // is running, which also makes finishWorkout() run once per workout.
+  const endAtRef = useRef(0);
 
   const activeDuration = customDuration ? parseInt(customDuration) : duration;
   const previewXP = calcXP(activeDuration || 0, intensity);
@@ -79,27 +86,37 @@ export default function Train() {
       setDurationError(res.message);
       return;
     }
+    endAtRef.current = Date.now() + res.data * 60 * 1000;
     setTimeLeft(res.data * 60);
     setPhase('timer');
   };
 
+  // The time left is read from the clock, not counted down per tick. A locked
+  // phone or a background tab slows or stops setInterval, and the old count
+  // fell behind by however long that lasted. Every tick, and every return to
+  // the foreground, works it out again from the end time set at start.
   useEffect(() => {
-    if (phase === 'timer') {
-      intervalRef.current = setInterval(() => {
-        setTimeLeft(t => {
-          if (t <= 1) {
-            clearInterval(intervalRef.current);
-            finishWorkout();
-            return 0;
-          }
-          return t - 1;
-        });
-      }, 1000);
-    }
-    return () => clearInterval(intervalRef.current);
+    if (phase !== 'timer') return undefined;
+    const tick = () => {
+      if (!endAtRef.current) return;
+      const left = Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000));
+      setTimeLeft(left);
+      if (left === 0) finishRef.current();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    intervalRef.current = setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(intervalRef.current);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [phase]);
 
   const finishWorkout = () => {
+    if (!endAtRef.current) return; // already finished or cancelled
+    endAtRef.current = 0;
     clearInterval(intervalRef.current);
     const xp = calcXP(activeDuration, intensity);
     const coins = calcCoins(xp);
@@ -108,10 +125,17 @@ export default function Train() {
     addWorkout({
       exercise_type: exerciseType, duration_min: activeDuration,
       intensity_level: intensity, notes, xp_earned: xp, coins_earned: coins,
-    }).catch(err => setSaveError(err.message || 'Could not save your workout. Please try again.'));
+    }).then(
+      res => setResult(res),
+      err => setSaveError(err.message || 'Could not save your workout. Please try again.'),
+    );
     setXpGain({ xp, coins });
     setPhase('complete');
   };
+  // The timer calls the current render's finishWorkout, not the one from the
+  // render that started it, so a long session logs with the current context.
+  const finishRef = useRef(finishWorkout);
+  finishRef.current = finishWorkout;
 
   const formatTime = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   const totalSecs = (activeDuration || 1) * 60;
@@ -153,7 +177,7 @@ export default function Train() {
             className="gf-cta flex items-center gap-2 px-6 py-4 rounded-2xl font-heading font-black text-lg">
             <Check size={20} /> Finish Early
           </button>
-          <button onClick={() => { clearInterval(intervalRef.current); setPhase('setup'); }}
+          <button onClick={() => { endAtRef.current = 0; clearInterval(intervalRef.current); setPhase('setup'); }}
             className="flex items-center gap-2 px-6 py-4 rounded-2xl font-heading font-black text-lg"
             style={{ backgroundColor: '#28282C', color: '#A1A1AA', border: '1px solid #2E2E33' }}>
             <Square size={20} /> Cancel
@@ -164,17 +188,19 @@ export default function Train() {
   }
 
   if (phase === 'complete' && xpGain) {
-    // prefer the server-confirmed numbers once they arrive
-    const confirmed = lastWorkoutResult?.workout;
+    // prefer the server-confirmed numbers once they arrive; until then the
+    // screen shows the preview and says it is saving
+    const pending = !result && !saveError;
+    const confirmed = result?.workout;
     const shownXP = confirmed?.xp_earned ?? xpGain.xp;
     const shownCoins = confirmed?.coins_earned ?? xpGain.coins;
-    const streak = lastWorkoutResult?.user?.current_streak ?? user.current_streak;
-    const newBadges = (lastWorkoutResult?.new_badges || [])
+    const streak = result?.user?.current_streak ?? user.current_streak;
+    const newBadges = (result?.new_badges || [])
       .map(id => BADGES.find(b => b.id === id))
       .filter(Boolean);
     return (
       <CompletionScreen
-        xp={shownXP} coins={shownCoins} streak={streak}
+        xp={shownXP} coins={shownCoins} streak={streak} pending={pending}
         newBadges={newBadges} saveError={saveError}
         duration={activeDuration} exerciseType={exerciseType}
         user={user} onDone={() => navigate('/dashboard')}
@@ -316,7 +342,7 @@ export default function Train() {
   );
 }
 
-function CompletionScreen({ xp, coins, streak, newBadges, saveError, duration, exerciseType, user, onDone }) {
+function CompletionScreen({ xp, coins, streak, pending, newBadges, saveError, duration, exerciseType, user, onDone }) {
   const xpShown = useCountUp(xp, 900, !saveError);
   const coinsShown = useCountUp(coins, 900, !saveError);
 
@@ -341,12 +367,13 @@ function CompletionScreen({ xp, coins, streak, newBadges, saveError, duration, e
   });
 
   useEffect(() => {
-    if (saveError || REDUCED_MOTION) return;
+    // Celebrate once the server has saved it, not before.
+    if (pending || saveError || REDUCED_MOTION) return;
     // two quick bursts in the Ignition colors
     confetti({ particleCount: 70, spread: 75, origin: { y: 0.3 }, colors: ['#E53E3E', '#FF6B00', '#F4B044'] });
     const t = setTimeout(() => confetti({ particleCount: 40, spread: 100, origin: { y: 0.25 }, colors: ['#F4B044', '#F5F5F4', '#FF6B00'] }), 350);
     return () => clearTimeout(t);
-  }, [saveError]);
+  }, [pending, saveError]);
 
   return (
     <main className="min-h-screen flex flex-col items-center justify-center px-6 py-10"
@@ -354,8 +381,8 @@ function CompletionScreen({ xp, coins, streak, newBadges, saveError, duration, e
       <motion.div className="w-full max-w-sm" initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}>
 
-        <h1 className="text-center font-heading text-base font-semibold" style={{ color: '#A1A1AA' }}>
-          {saveError ? 'Not Saved' : 'Workout Complete!'}
+        <h1 className="text-center font-heading text-base font-semibold" style={{ color: '#A1A1AA' }} aria-live="polite">
+          {saveError ? 'Not Saved' : pending ? 'Saving workout…' : 'Workout Complete!'}
         </h1>
         <div className="mt-3 flex flex-wrap justify-center gap-2">
           <span className="flex items-center gap-1.5 rounded-full px-3 py-1.5 font-body text-sm font-medium"
@@ -424,7 +451,9 @@ function CompletionScreen({ xp, coins, streak, newBadges, saveError, duration, e
               <div className="rounded-2xl px-4 py-4" style={{ backgroundColor: '#1E1E21', border: '1px solid #2E2E33' }}>
                 <p className="flex items-center gap-1.5 font-mono text-[26px] font-bold leading-none tabular-nums">
                   <Flame size={22} color="#FF6B00" fill="#FF6B00" aria-hidden="true" />
-                  {streak}
+                  {/* Until the server answers, the only count held is the one
+                      from before this workout. */}
+                  {pending ? '…' : streak}
                 </p>
                 <p className="mt-2 font-body text-xs" style={{ color: '#A1A1AA' }}>day streak</p>
               </div>

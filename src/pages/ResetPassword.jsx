@@ -6,11 +6,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Lock, Loader2, AlertTriangle } from "lucide-react";
 import AuthLayout from "@/components/AuthLayout";
+import { isRecentRecoverySession } from "@/lib/reauth";
 
 export default function ResetPassword() {
   // Supabase's reset email opens this page with a recovery session already
-  // established by the client library — no token in the URL to parse.
+  // established by the client library — no token in the URL to parse. Only
+  // that session may set a new password here: an ordinary signed-in session
+  // (someone holding an unlocked phone) gets the invalid-link screen.
   const [hasSession, setHasSession] = useState(null);
+  // Signed in, but not through a reset link: said plainly instead of "invalid link".
+  const [signedIn, setSignedIn] = useState(false);
 
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -18,9 +23,15 @@ export default function ResetPassword() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setHasSession(!!data.session));
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN") setHasSession(true);
+    supabase.auth.getSession().then(({ data }) => {
+      setSignedIn(!!data.session);
+      setHasSession(isRecentRecoverySession(data.session));
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN") {
+        setSignedIn(!!session);
+        setHasSession(isRecentRecoverySession(session));
+      }
     });
     return () => subscription.unsubscribe();
   }, []);
@@ -50,6 +61,26 @@ export default function ResetPassword() {
   };
 
   if (hasSession === null) return null;
+
+  if (!hasSession && signedIn) {
+    return (
+      <AuthLayout
+        icon={AlertTriangle}
+        title="Use a reset link"
+        subtitle="This page only opens from a password reset email"
+        footer={
+          <Link to="/profile" className="font-medium hover:underline" style={{ color: 'var(--gf-ember-text)' }}>
+            Back to your profile
+          </Link>
+        }
+      >
+        <p className="text-sm text-foreground text-center">
+          You are signed in, so a reset link for another account, or an old one, cannot be used here. To set a new
+          password, sign out, choose Forgot password on the sign-in screen, and open the new link from your email.
+        </p>
+      </AuthLayout>
+    );
+  }
 
   if (!hasSession) {
     return (

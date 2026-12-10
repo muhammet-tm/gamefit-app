@@ -1238,6 +1238,7 @@ export type GuardAction =
   | 'reward_claims_removed'  // sentences removed, correction note added
   | 'adult_line_added'       // under-18: the parent/guardian/coach sentence was appended
   | 'progression_note_added' // a progressed plan still missed its targets: they were appended as a note
+  | 'first_answer_kept'      // the first plan broke no safety rule and the retry was no better, so the first went out
   | 'disclaimer_added';      // the disclaimer was appended
 
 export interface FinalAnswer {
@@ -1276,14 +1277,34 @@ export async function finalizeCoachReply(
 
   if (findings.length > 0) {
     actions.push('regenerated');
-    const second = await regenerate({
-      ...request, system: `${request.system}${correctionFor(findings, context.injury, context.progression)}`,
-    });
+    // A retry that throws (a network error, a malformed reply) counts as a
+    // failed retry: the first answer is finished as it is, instead of the
+    // whole request failing (review of 10 December 2026).
+    let second: ModelAnswer;
+    try {
+      second = await regenerate({
+        ...request, system: `${request.system}${correctionFor(findings, context.injury, context.progression)}`,
+      });
+    } catch {
+      second = { ok: false, text: '' };
+    }
     let remaining = findings;
     if (second.ok) {
-      text = second.text;
-      retryFindings = review(text);
-      remaining = retryFindings;
+      retryFindings = review(second.text);
+      // When the only thing wrong with the first answer was the progression
+      // targets, it broke no safety rule. The retry replaces it only if it
+      // breaks none either and misses fewer targets; otherwise a safe plan
+      // would be swapped for a fixed safe text, or for one no closer to the
+      // targets (review of 10 December 2026).
+      const isProgression = (f: Finding) => f.kind === 'progression_target';
+      const keepFirst = findings.every(isProgression) &&
+        (!retryFindings.every(isProgression) || retryFindings.length >= findings.length);
+      if (keepFirst) {
+        actions.push('first_answer_kept');
+      } else {
+        text = second.text;
+        remaining = retryFindings;
+      }
     } else {
       actions.push('regeneration_failed');
     }

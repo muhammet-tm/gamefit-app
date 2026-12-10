@@ -97,7 +97,9 @@ export default function Register() {
       const { error: err } = await supabase.auth.resend({
         type: "signup",
         email,
-        options: { captchaToken },
+        // Same landing page as the first email: the sign-in link guard
+        // (src/api/session-url-guard.js) accepts a confirmation only on /login.
+        options: { captchaToken, emailRedirectTo: `${window.location.origin}/login?verified=1` },
       });
       if (err) throw err;
       toast({

@@ -69,6 +69,14 @@ const ADAPTATION_WORKOUT_ROWS = 200;
 // Time budget for the two reads together. Past it the answer goes out
 // unadapted rather than late.
 const ADAPTATION_TIMEOUT_MS = 3000;
+/**
+ * The longest one model call may take (security audit of 10 December 2026).
+ * Without it a stalled call ran into the platform's wall-clock limit, which
+ * kills the function before the catch at the end can hand the credit back.
+ * An answer is at most 2,048 tokens, well inside a minute; two calls (the
+ * first and the one retry) stay inside the 150-second limit.
+ */
+const MODEL_TIMEOUT_MS = 60_000;
 
 /**
  * The adaptive feedback loop: the user's recent difficulty ratings and recent
@@ -331,6 +339,9 @@ Deno.serve(withCors(async (req) => {
           'content-type': 'application/json',
         },
         body: JSON.stringify(request),
+        // A timeout throws: on the first call the catch at the end refunds the
+        // credit; on the retry finalizeCoachReply treats it as a failed retry.
+        signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
       });
       return { ok: response.ok, status: response.status, data: response.ok ? await response.json() : null };
     };

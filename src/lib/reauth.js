@@ -83,3 +83,58 @@ export function reauthErrorMessage(error) {
   if (error?.message === 'Invalid login credentials') return 'Wrong password. Please try again.';
   return error?.message || 'Could not sign you in. Please try again.';
 }
+
+// ------------------------------------------------- setting a new password
+
+/**
+ * How long after the reset link is opened the new-password form stays open.
+ * The link itself expires on the server (an hour by default); this bounds the
+ * session the link created, which otherwise keeps refreshing for days.
+ */
+export const RECOVERY_WINDOW_MINUTES = 30;
+
+/** The payload of a JWT, or null. The signature is not checked here: Auth checks it on every call. */
+function jwtPayload(accessToken) {
+  const part = typeof accessToken === 'string' ? accessToken.split('.')[1] : undefined;
+  if (!part) return null;
+  try {
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')));
+    return payload && typeof payload === 'object' ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when this session came from a password-reset link opened in the last
+ * RECOVERY_WINDOW_MINUTES (review of 10 December 2026).
+ *
+ * /reset-password used to show its form to any signed-in session, so whoever
+ * held an unlocked phone could set a new password without knowing the old one
+ * and lock the owner out. A reset link is proof of the mailbox: Supabase marks
+ * the session it creates with a `recovery` entry in the token's `amr` claim,
+ * with the time the link was opened. Any other session is turned away here.
+ *
+ * This closes the path through the app's screen. A caller holding the raw
+ * token can still call Auth directly; Supabase's "Secure password change"
+ * setting is the server half (owner step 2b in the revision notes).
+ */
+export function isRecentRecoverySession(session, nowSeconds = Math.floor(Date.now() / 1000)) {
+  const payload = jwtPayload(session?.access_token);
+  const amr = payload?.amr;
+  if (!Array.isArray(amr)) return false;
+  const opened = amr
+    .filter((entry) => entry && entry.method === 'recovery')
+    .map((entry) => entry.timestamp)
+    .filter((t) => typeof t === 'number' && Number.isFinite(t) && t > 0);
+  if (!opened.length) return false;
+  // Measured on the server's clock where possible: `iat` (when Auth issued
+  // this token) against the time the link was opened, both server times. A
+  // phone whose clock is minutes slow would otherwise turn every reset link
+  // away. A session that has refreshed since carries a later iat, so a
+  // recovery session kept for days still fails.
+  const reference = typeof payload.iat === 'number' && Number.isFinite(payload.iat) ? payload.iat : nowSeconds;
+  const age = reference - Math.max(...opened);
+  return age >= -60 && age <= RECOVERY_WINDOW_MINUTES * 60;
+}

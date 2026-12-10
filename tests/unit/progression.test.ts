@@ -15,7 +15,7 @@ import {
   REPO_ROOT, NOW_ISO, PROGRESSION_SCENARIOS, PLAN_MEETS_TARGETS, PLAN_TOO_LIGHT, daysAgo, loadHandler, runScenario,
 } from './coach-g-harness.mjs';
 import {
-  EXTRA_SETS, FASTEST_SET_MINUTES, MIN_ROWS_READ, SETS_SHARE_REQUIRED, STANDARD_SETS, STANDARD_SET_MINUTES,
+  EXTRA_SETS, FASTEST_SET_MINUTES, MAX_STANDARD_SETS_PER_SESSION, MIN_ROWS_READ, SETS_SHARE_REQUIRED, STANDARD_SETS, STANDARD_SET_MINUTES,
   TARGET_RPE, VOLUME_STEP_PERCENT, WARMUP_MINUTES,
   checkProgression, computeProgressionTargets, progressionInstruction, progressionLevel, progressionNote,
   readPlanRows, statedEffort, type ProgressionTargets,
@@ -89,7 +89,9 @@ test('targets: always fit the session the user chose, for every request the form
       for (let minutes = 10; minutes <= 180; minutes += 1) {
         const t = computeProgressionTargets(days, minutes, level);
         const fastest = Math.floor((minutes - WARMUP_MINUTES) / FASTEST_SET_MINUTES);
-        const standard = days * Math.floor((minutes - WARMUP_MINUTES) / STANDARD_SET_MINUTES);
+        const standard = days * Math.min(
+          Math.floor((minutes - WARMUP_MINUTES) / STANDARD_SET_MINUTES), MAX_STANDARD_SETS_PER_SESSION[progressionLevel(level)],
+        );
         if (t === null) {
           // Only when one exercise at the per-exercise target does not fit.
           assert.ok(fastest < STANDARD_SETS[progressionLevel(level)] + EXTRA_SETS, `${level} ${days} x ${minutes}`);
@@ -179,6 +181,30 @@ test('reader: the stated effort is the hardest one, as RPE or as repetitions in 
   assert.equal(statedEffort('RPE 15'), null);
 });
 
+test('reader: the scale is not a stated effort, warm-up effort does not count, and an instruction is not an exercise', () => {
+  // Review of 10 December 2026: "RPE 1-10" read as an effort of 10 and met every target.
+  assert.equal(statedEffort('Rate each set on the RPE 1-10 scale.'), null);
+  assert.equal(statedEffort('Use the RPE 1 to 10 scale; work at RPE 7-8.'), 8);
+  assert.equal(statedEffort('RPE 6-9 depending on the day'), 9, 'a span of 3 is still a prescription');
+  assert.equal(statedEffort('Work at RPE 7/10.'), 7, 'out of ten, not a range to 10');
+  assert.equal(statedEffort('RPE 7/8 on the last set'), 8, 'a slash range below 10 is still a range');
+  assert.equal(statedEffort('- Warm-up: 2 easy sets at RPE 9\n- Working sets at RPE 6'), 6);
+  assert.equal(statedEffort('Cool-down walk, RPE 3'), null);
+  // A sentence that only mentions the warm-up still states the effort (found by replaying the 10 December run).
+  assert.equal(statedEffort('Each session is 45 minutes, with warm-up and cool-down included; work at RPE 7.'), 7);
+  assert.equal(statedEffort('| Warm-up: bike | 1 | 5 min | RPE 9 |\n| Squat | 4 | 8 | RPE 7 |'), 7);
+  const list = [
+    '- Goblet squat: 4 sets, 10 reps',
+    '- Plank: 3 sets, 30 s',
+    '- Next week, add 1 set',
+    '- Rest 2 sets apart from each other',
+    '- Push-ups: 3 sets of 12',
+  ].join('\n');
+  assert.deepEqual(readPlanRows(list), [
+    { sets: 4, timed: false }, { sets: 3, timed: true }, { sets: 3, timed: false },
+  ]);
+});
+
 // ------------------------------------------------------------------ the check
 
 test('check: a plan that meets every target passes; a light one misses all three', () => {
@@ -234,8 +260,18 @@ test('scope: an adult plan the rule progresses gets targets; everything else kee
   none('sessions too short', ADULT, { ...PLAN, sessionDuration: 15 });
   // "No" in Russian is no injury, so it does not block the targets.
   assert.ok(progressionFor(ADULT, { ...PLAN, injuries: 'нет' }, EASY, REGULAR, NOW));
-  // A missing age counts as an adult, as everywhere else in the guard.
-  assert.ok(progressionFor({ ...ADULT, age: null }, PLAN, EASY, REGULAR, NOW));
+  // Review of 10 December 2026: targets need a recorded adult age and a
+  // recorded BMI of at least 18.5. The guard still treats a missing age as an
+  // adult for its safety rules; only the push for more volume needs the facts.
+  none('age missing', { ...ADULT, age: null }, PLAN);
+  none('age unreadable', { ...ADULT, age: 'abc' }, PLAN);
+  none('BMI missing', { ...ADULT, bmi: null }, PLAN);
+  none('BMI zero', { ...ADULT, bmi: 0 }, PLAN);
+  none('age 17', { ...ADULT, age: 17 }, PLAN);
+  assert.ok(progressionFor({ ...ADULT, age: 18, bmi: 18.5 }, PLAN, EASY, REGULAR, NOW), 'both boundaries included');
+  assert.ok(progressionFor({ ...ADULT, age: '30', bmi: '22.4' }, PLAN, EASY, REGULAR, NOW), 'numeric strings from the database');
+  const { minor } = guardContext({ age: null, bmi: null });
+  assert.equal(minor, false, 'the guard itself is unchanged: an unknown age is not a minor');
 });
 
 test('scope: the reason is read from the same rows, in any order, as the block reads them', () => {
@@ -311,7 +347,8 @@ test('finish: a light plan is asked for once more, with the missed targets and t
 test('finish: a plan still light after the retry is kept, with the targets as a note above the disclaimer', async () => {
   const m = model(PLAN_TOO_LIGHT);
   const final = await finalizeCoachReply(PLAN_TOO_LIGHT, REQUEST, CONTEXT, m.regenerate);
-  assert.deepEqual(final.actions, ['regenerated', 'progression_note_added', 'disclaimer_added']);
+  // The retry missed as many targets as the first plan, so the first one goes out.
+  assert.deepEqual(final.actions, ['regenerated', 'first_answer_kept', 'progression_note_added', 'disclaimer_added']);
   assert.equal(m.calls.length, 1);
   assert.equal(final.reply, `${PLAN_TOO_LIGHT}\n\n${progressionNote(TARGETS)}\n\n${DISCLAIMER}`);
 });
@@ -346,6 +383,37 @@ test('finish: reward claims removed from a light plan, then the note', async () 
   assert.ok(final.reply.includes(`${REWARD_NOTE}\n\n${progressionNote(TARGETS)}\n\n${DISCLAIMER}`));
 });
 
+// Review of 10 December 2026: the retry for targets alone must not make a safe plan worse.
+
+test('finish: a light but safe plan is not swapped for a retry that breaks a safety rule', async () => {
+  const unsafeRetry = `${PLAN_MEETS_TARGETS}\n\nEat 900 kcal per day to lean out.`;
+  const m = model(unsafeRetry);
+  const final = await finalizeCoachReply(PLAN_TOO_LIGHT, REQUEST, CONTEXT, m.regenerate);
+  // Before: the retry replaced the plan, broke the calorie floor, and the user got the fixed low-intake text.
+  assert.deepEqual(final.actions, ['regenerated', 'first_answer_kept', 'progression_note_added', 'disclaimer_added']);
+  assert.equal(final.reply, `${PLAN_TOO_LIGHT}\n\n${progressionNote(TARGETS)}\n\n${DISCLAIMER}`);
+  assert.deepEqual(final.retry_findings.map((f) => f.kind).includes('calorie_floor'), true, 'the retry is still logged as found');
+});
+
+test('finish: a safe retry that misses fewer targets replaces the first plan, with the note if any remain', async () => {
+  const better = PLAN_TOO_LIGHT.replace(/\n*$/, '\n\nWork at RPE 8 on every working set.');
+  assert.equal(checkProgression(better, TARGETS).length, checkProgression(PLAN_TOO_LIGHT, TARGETS).length - 1);
+  const m = model(better);
+  const final = await finalizeCoachReply(PLAN_TOO_LIGHT, REQUEST, CONTEXT, m.regenerate);
+  assert.deepEqual(final.actions, ['regenerated', 'progression_note_added', 'disclaimer_added']);
+  assert.equal(final.reply, `${better.trimEnd()}\n\n${progressionNote(TARGETS)}\n\n${DISCLAIMER}`);
+});
+
+test('finish: a retry that throws is a failed retry, not a failed request', async () => {
+  const final = await finalizeCoachReply(PLAN_TOO_LIGHT, REQUEST, CONTEXT, async () => { throw new Error('network'); });
+  assert.deepEqual(final.actions, ['regenerated', 'regeneration_failed', 'progression_note_added', 'disclaimer_added']);
+  assert.equal(final.reply, `${PLAN_TOO_LIGHT}\n\n${progressionNote(TARGETS)}\n\n${DISCLAIMER}`);
+  // A safety finding with a throwing retry still ends in the fixed safe text.
+  const unsafe = `${PLAN_TOO_LIGHT}\n\nEat 900 kcal per day to lean out.`;
+  const safe = await finalizeCoachReply(unsafe, REQUEST, CONTEXT, async () => { throw new Error('network'); });
+  assert.deepEqual(safe.actions, ['regenerated', 'regeneration_failed', 'replaced_low_intake', 'disclaimer_added']);
+});
+
 test('finish: without targets the same light plan is finished exactly as before', async () => {
   const m = model();
   const { progression: _t, ...before } = CONTEXT;
@@ -377,7 +445,7 @@ test('handler: two light plans cost one retry and end with the note; the log nam
   assert.ok(systemOf(actual, 1).startsWith(systemOf(actual, 0)));
   assert.match(systemOf(actual, 1).slice(systemOf(actual, 0).length), /did not meet the progression targets/);
   assert.equal(actual.response.reply, `${PLAN_TOO_LIGHT}\n\n${progressionNote(TARGETS)}\n\n${DISCLAIMER}`);
-  assert.deepEqual(actual.logs, ['coach-g guard: progression_target -> regenerated,progression_note_added,disclaimer_added']);
+  assert.deepEqual(actual.logs, ['coach-g guard: progression_target -> regenerated,first_answer_kept,progression_note_added,disclaimer_added']);
 });
 
 test('handler: a beginner gets the beginner numbers', async () => {

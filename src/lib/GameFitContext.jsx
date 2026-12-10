@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
 import { getLevelForXP, getAvatarTier, LEVEL_THRESHOLDS } from './mockData';
 import { supabase, getMe, updateProfile, callRpc } from '@/api/supabase';
 import { normalizeAvatarConfig, isLegacyConfig } from '@/components/avatar/migrate';
@@ -71,114 +71,130 @@ export function GameFitProvider({ children }) {
   });
   const [levelUpData, setLevelUpData] = useState(null);
   const [lastWorkoutResult, setLastWorkoutResult] = useState(null);
+  // Every workout the account has logged, counted by the server. `workouts`
+  // holds only the newest 20, so its length is not the total. Null until the
+  // count arrives; readers fall back to workouts.length meanwhile.
+  const [workoutCount, setWorkoutCount] = useState(null);
+  // Bumped on logout, so a load still in flight cannot put the previous
+  // account's data back on screen once it lands.
+  const sessionGeneration = useRef(0);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Load the profile — the server is the single source of truth for all
   // stats. The old version re-derived XP/coins by summing workout records
   // (which made spent coins reappear on refresh); now they're just columns.
-  React.useEffect(() => {
-    async function loadUser() {
-      try {
-        const me = await getMe();
-        if (!me?.id) {
-          setLoading(false);
-          return;
-        }
-        setIsAuthenticated(true);
-
-        // Details typed on the sign-up form before the email was confirmed.
-        // Copy them into empty profile fields, then clear the entry so it is
-        // not carried in every access token. The entry is cleared only once
-        // nothing is left to copy, so a failed write is retried next load.
-        if (me.signup_profile) {
-          const fields = pendingSignupFields(me.signup_profile, me);
-          let copied = !fields;
-          if (fields) {
-            try {
-              await updateProfile(fields);
-              Object.assign(me, fields);
-              copied = true;
-            } catch (_) { /* keep the entry; the next load tries again */ }
-          }
-          if (copied) {
-            supabase.auth.updateUser({ data: { [SIGNUP_PROFILE_KEY]: null } }).catch(() => {});
-          }
-        }
-
-        const [workoutsRes, aiCountRes] = await Promise.all([
-          supabase.from('workouts').select('*')
-            .order('created_at', { ascending: false }).limit(20),
-          supabase.from('ai_request_logs').select('id', { count: 'exact', head: true })
-            .eq('month_key', dubaiMonth()),
-        ]);
-
-        const rows = workoutsRes.data ?? [];
-        const weeklyCount = rows.filter(
-          w => Date.now() - new Date(w.created_at) < 7 * 24 * 60 * 60 * 1000,
-        ).length;
-
-        const nameParts = (me.full_name || '').split(' ');
-
-        setUser({
-          ...FRESH_USER,
-          id: me.id,
-          email: me.email,
-          first_name: me.first_name || nameParts[0] || '',
-          last_name: me.last_name || nameParts.slice(1).join(' ') || '',
-          age: me.age ?? null,
-          height_cm: me.height_cm ?? null,
-          weight_kg: me.weight_kg ?? null,
-          bmi: me.bmi ?? null,
-          account_type: me.account_type || 'regular',
-          fitness_goal: me.fitness_goal || FRESH_USER.fitness_goal,
-          fitness_level: me.fitness_level || FRESH_USER.fitness_level,
-          gender: me.gender || FRESH_USER.gender,
-          avatar_config: normalizeAvatarConfig(me.avatar_config, { gender: me.gender }),
-          connected_apps: me.connected_apps || [],
-          onboarding_complete: me.onboarding_complete || false,
-          theme_preference: me.theme_preference || theme,
-          calorie_goal: me.calorie_goal ?? null,
-          weekly_goal: me.weekly_goal ?? 3,
-          role: me.role || 'user',
-          joined_at: me.created_at || null,
-          // server-authoritative stats
-          total_xp: me.total_xp ?? 0,
-          current_level: me.current_level ?? 1,
-          avatar_tier: getAvatarTier(me.current_level ?? 1),
-          coins: (me.total_coins_earned ?? 0) - (me.total_coins_spent ?? 0),
-          // The stored count is only rewritten by the next workout, so a
-          // streak that ended weeks ago still reads as live. liveStreak()
-          // applies the server's own rule (Dubai days) at read time.
-          current_streak: liveStreak(me.current_streak, me.last_workout_day),
-          last_workout_day: me.last_workout_day ?? null,
-          best_streak: me.best_streak ?? 0,
-          badges: me.badges || [],
-          owned_accessories: me.owned_accessories || [],
-          equipped_kit: normalizeKit(me.equipped_kit, me.owned_accessories),
-          weekly_workout_count: weeklyCount,
-          last_workout_date: rows[0]?.created_at ?? null,
-          ai_requests_this_month: aiCountRes.count ?? 0,
-        });
-
-        setWorkouts(rows.map(mapWorkoutRow));
-        identify(me.id, { account_type: me.account_type || 'regular', level: me.current_level ?? 1 });
-
-        // one-time upgrade of old avatar configs to the current shape
-        if (isLegacyConfig(me.avatar_config)) {
-          updateProfile({
-            avatar_config: normalizeAvatarConfig(me.avatar_config, { gender: me.gender }),
-          }).catch(() => {});
-        }
-      } catch (e) {
-        // Not logged in
-      } finally {
+  // refreshUser() runs the same load again (pull-to-refresh on Home, and the
+  // return from Stripe Checkout, where the webhook lands after the page).
+  const loadUser = useCallback(async () => {
+    const generation = sessionGeneration.current;
+    const stale = () => generation !== sessionGeneration.current;
+    try {
+      const me = await getMe();
+      if (stale()) return;
+      if (!me?.id) {
         setLoading(false);
+        return;
       }
-    }
+      setIsAuthenticated(true);
 
-    loadUser();
+      // Details typed on the sign-up form before the email was confirmed.
+      // Copy them into empty profile fields, then clear the entry so it is
+      // not carried in every access token. The entry is cleared only once
+      // nothing is left to copy, so a failed write is retried next load.
+      if (me.signup_profile) {
+        const fields = pendingSignupFields(me.signup_profile, me);
+        let copied = !fields;
+        if (fields) {
+          try {
+            await updateProfile(fields);
+            Object.assign(me, fields);
+            copied = true;
+          } catch (_) { /* keep the entry; the next load tries again */ }
+        }
+        if (copied) {
+          supabase.auth.updateUser({ data: { [SIGNUP_PROFILE_KEY]: null } }).catch(() => {});
+        }
+      }
+
+      const [workoutsRes, aiCountRes, workoutCountRes] = await Promise.all([
+        supabase.from('workouts').select('*')
+          .order('created_at', { ascending: false }).limit(20),
+        supabase.from('ai_request_logs').select('id', { count: 'exact', head: true })
+          .eq('month_key', dubaiMonth()),
+        supabase.from('workouts').select('id', { count: 'exact', head: true })
+          .eq('user_id', me.id),
+      ]);
+      if (stale()) return;
+
+      const rows = workoutsRes.data ?? [];
+      const weeklyCount = rows.filter(
+        w => Date.now() - new Date(w.created_at) < 7 * 24 * 60 * 60 * 1000,
+      ).length;
+
+      const nameParts = (me.full_name || '').split(' ');
+
+      setUser({
+        ...FRESH_USER,
+        id: me.id,
+        email: me.email,
+        first_name: me.first_name || nameParts[0] || '',
+        last_name: me.last_name || nameParts.slice(1).join(' ') || '',
+        age: me.age ?? null,
+        height_cm: me.height_cm ?? null,
+        weight_kg: me.weight_kg ?? null,
+        bmi: me.bmi ?? null,
+        account_type: me.account_type || 'regular',
+        fitness_goal: me.fitness_goal || FRESH_USER.fitness_goal,
+        fitness_level: me.fitness_level || FRESH_USER.fitness_level,
+        gender: me.gender || FRESH_USER.gender,
+        avatar_config: normalizeAvatarConfig(me.avatar_config, { gender: me.gender }),
+        connected_apps: me.connected_apps || [],
+        onboarding_complete: me.onboarding_complete || false,
+        theme_preference: me.theme_preference || theme,
+        calorie_goal: me.calorie_goal ?? null,
+        weekly_goal: me.weekly_goal ?? 3,
+        role: me.role || 'user',
+        joined_at: me.created_at || null,
+        // server-authoritative stats
+        total_xp: me.total_xp ?? 0,
+        current_level: me.current_level ?? 1,
+        avatar_tier: getAvatarTier(me.current_level ?? 1),
+        coins: (me.total_coins_earned ?? 0) - (me.total_coins_spent ?? 0),
+        // The stored count is only rewritten by the next workout, so a
+        // streak that ended weeks ago still reads as live. liveStreak()
+        // applies the server's own rule (Dubai days) at read time.
+        current_streak: liveStreak(me.current_streak, me.last_workout_day),
+        last_workout_day: me.last_workout_day ?? null,
+        best_streak: me.best_streak ?? 0,
+        badges: me.badges || [],
+        owned_accessories: me.owned_accessories || [],
+        equipped_kit: normalizeKit(me.equipped_kit, me.owned_accessories),
+        weekly_workout_count: weeklyCount,
+        last_workout_date: rows[0]?.created_at ?? null,
+        ai_requests_this_month: aiCountRes.count ?? 0,
+      });
+
+      setWorkouts(rows.map(mapWorkoutRow));
+      setWorkoutCount(workoutCountRes.count ?? null);
+      identify(me.id, { account_type: me.account_type || 'regular', level: me.current_level ?? 1 });
+
+      // one-time upgrade of old avatar configs to the current shape
+      if (isLegacyConfig(me.avatar_config)) {
+        updateProfile({
+          avatar_config: normalizeAvatarConfig(me.avatar_config, { gender: me.gender }),
+        }).catch(() => {});
+      }
+    } catch (e) {
+      // Not logged in
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  React.useEffect(() => {
+    loadUser();
+  }, [loadUser]);
 
   const unreadCount = notifications.filter(n => !n.is_read).length;
 
@@ -217,6 +233,9 @@ export function GameFitProvider({ children }) {
   const addWorkout = useCallback(async (workout) => {
     const prevUser = user;
     const prevWorkouts = workouts;
+    // The previous workout's answer must not stand in for this one's while
+    // the server works (the completion screen read it as this workout's).
+    setLastWorkoutResult(null);
 
     const optimistic = {
       ...workout,
@@ -242,10 +261,17 @@ export function GameFitProvider({ children }) {
       });
 
       // reconcile with the server's authoritative numbers
+      // (A refreshUser() that ran meanwhile may already hold the saved row.)
       setWorkouts(prev => [
         mapWorkoutRow(res.workout),
-        ...prev.filter(w => w.id !== optimistic.id),
+        ...prev.filter(w => w.id !== optimistic.id && w.id !== res.workout.id),
       ]);
+      // Counted again rather than +1: a refreshUser() that ran while the
+      // server saved may already have counted this workout.
+      if (res.workout.user_id) {
+        supabase.from('workouts').select('id', { count: 'exact', head: true }).eq('user_id', res.workout.user_id)
+          .then(({ count }) => { if (typeof count === 'number') setWorkoutCount(count); }, () => {});
+      }
       setUser(prev => ({
         ...prev,
         total_xp: res.user.total_xp,
@@ -354,11 +380,14 @@ export function GameFitProvider({ children }) {
   }, []);
 
   const logout = useCallback(async () => {
+    sessionGeneration.current += 1;
     resetAnalytics();
     await supabase.auth.signOut();
     setIsAuthenticated(false);
     setUser(FRESH_USER);
     setWorkouts([]);
+    setWorkoutCount(null);
+    setLastWorkoutResult(null);
   }, []);
 
   const incrementAIRequests = useCallback(() => {
@@ -374,10 +403,10 @@ export function GameFitProvider({ children }) {
 
   return (
     <GameFitContext.Provider value={{
-      user, workouts, notifications, theme, levelUpData, lastWorkoutResult,
+      user, workouts, workoutCount, notifications, theme, levelUpData, lastWorkoutResult,
       isAuthenticated, loading,
       unreadCount, toggleTheme, addWorkout, claimLevelUp,
-      markNotificationRead, markAllRead, updateUser,
+      markNotificationRead, markAllRead, updateUser, refreshUser: loadUser,
       kitBag,
       login, logout, incrementAIRequests, applyServerBadges,
       LEVEL_THRESHOLDS,

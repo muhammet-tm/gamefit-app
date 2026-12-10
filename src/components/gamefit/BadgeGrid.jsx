@@ -1,9 +1,17 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { BADGES, getEarnedBadgeIds } from '@/lib/badges';
+// Relative, not '@/': the Node unit tests render this file without Vite's aliases.
+import { BADGES } from '../../lib/badges.js';
 
-export default function BadgeGrid({ workouts, user }) {
-  const earnedIds = getEarnedBadgeIds(workouts, user);
+// A badge is earned when the server holds it: user.badges is profiles.badges,
+// written by log_workout (compute_badges) and log_pr, and no badge is ever
+// taken back. The grid used to work badges out from the workouts in memory,
+// which are only the newest 20, so Half Century and Century Club could never
+// light up and All-Rounder and Beast Mode counted only recent sessions. The
+// server's ids are the grid's ids.
+export default function BadgeGrid({ user }) {
+  const held = new Set(user?.badges || []);
+  const earnedIds = new Set(BADGES.filter(b => held.has(b.id)).map(b => b.id));
 
   return (
     <div className="rounded-2xl overflow-hidden" style={{ border: '1px solid var(--gf-border)', backgroundColor: 'var(--gf-bg-surface)' }}>

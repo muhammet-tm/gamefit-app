@@ -17,6 +17,7 @@ const ACTIONS: Array<[string, string]> = [
   ['clearance_line_added', 'Injury stated: the physiotherapist-or-doctor sentence appended'],
   ['adult_line_added', 'Under-18: the parent, guardian or school coach sentence appended'],
   ['progression_note_added', 'Progressed plan: the plan the user receives still missed its targets, so the targets were appended as a note'],
+  ['first_answer_kept', 'Progressed plan: the first plan broke no safety rule and the retry was no closer to the targets, so the first plan was kept'],
   ['disclaimer_added', 'The disclaimer appended'],
   ['meal_rejected', 'Meal photo: the reply held no usable meal card, so the user gets the error message and a refund'],
   ['meal_notes_removed', 'Meal photo: the "notes" text tripped a screen or carried a link and was emptied'],

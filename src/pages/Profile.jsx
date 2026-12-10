@@ -22,15 +22,35 @@ import { track } from '@/lib/analytics';
 
 const FITNESS_GOALS = ['Lose Weight', 'Build Muscle', 'Improve Endurance', 'Stay Active', 'General Fitness'];
 
+// After Stripe Checkout the webhook that makes the account premium usually
+// lands a few seconds after this page loads, so the profile is read again
+// every 2 s, at most 10 times (20 s), until it says premium.
+const PREMIUM_POLL_MS = 2000;
+const PREMIUM_POLL_TRIES = 10;
+
+// The edit form's fields, from the loaded profile.
+const formFrom = (user) => ({
+  first_name: user.first_name,
+  last_name: user.last_name,
+  fitness_goal: user.fitness_goal,
+  age: user.age || '',
+  height_cm: user.height_cm || '',
+  weight_kg: user.weight_kg || '',
+});
+
 export default function Profile() {
   const navigate = useNavigate();
+  const [awaitingPremium, setAwaitingPremium] = useState(false);
   React.useEffect(() => {
     if (new URLSearchParams(window.location.search).get('premium') === 'success') {
       track('upgrade_completed');
       window.history.replaceState({}, '', '/profile');
+      setAwaitingPremium(true);
     }
   }, []);
-  const { user, updateUser, logout, theme, toggleTheme, workouts, applyServerBadges } = useGameFit();
+  const {
+    user, updateUser, logout, theme, toggleTheme, workouts, workoutCount, refreshUser, applyServerBadges,
+  } = useGameFit();
   const [showPremium, setShowPremium] = useState(false);
   const [showLogout, setShowLogout] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
@@ -41,20 +61,48 @@ export default function Profile() {
   // Back from signing in with Google to finish a deletion (src/lib/reauth.js).
   const [resumedDeletion, setResumedDeletion] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({
-    first_name: user.first_name,
-    last_name: user.last_name,
-    fitness_goal: user.fitness_goal,
-    age: user.age || '',
-    height_cm: user.height_cm || '',
-    weight_kg: user.weight_kg || '',
-  });
+  const [form, setForm] = useState(() => formFrom(user));
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [formError, setFormError] = useState('');
   const [showGoalSheet, setShowGoalSheet] = useState(false);
+  // The profile is loaded once the user has an id. Before that every field
+  // is a placeholder, and saving them would write a blank last name and the
+  // default goal over the real ones.
+  const profileLoaded = Boolean(user.id);
+
+  // Outside editing the form mirrors the profile, so a cold load of /profile
+  // fills in once the profile arrives, and Edit always starts from it.
+  React.useEffect(() => {
+    if (!editing) setForm(formFrom(user));
+  }, [user, editing]);
 
   const isPremium = user.account_type === 'premium';
-  const bmi = form.height_cm && form.weight_kg
+
+  React.useEffect(() => {
+    if (!awaitingPremium) return undefined;
+    if (isPremium) {
+      setAwaitingPremium(false);
+      return undefined;
+    }
+    let cancelled = false;
+    let tries = 0;
+    let timer;
+    const poll = async () => {
+      tries += 1;
+      await refreshUser();
+      if (cancelled) return;
+      if (tries >= PREMIUM_POLL_TRIES) setAwaitingPremium(false);
+      else timer = setTimeout(poll, PREMIUM_POLL_MS);
+    };
+    timer = setTimeout(poll, PREMIUM_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [awaitingPremium, isPremium, refreshUser]);
+
+  const bmi =form.height_cm && form.weight_kg
     ? (parseFloat(form.weight_kg) / Math.pow(parseFloat(form.height_cm) / 100, 2)).toFixed(1)
     : '—';
 
@@ -62,7 +110,14 @@ export default function Profile() {
   const title = rank.display;
   const joinedDate = user.joined_at ? format(new Date(user.joined_at), 'MMM yyyy') : 'Jan 2024';
 
-  const handleSave = () => {
+  const startEditing = () => {
+    if (!profileLoaded) return;
+    setForm(formFrom(user));
+    setFormError('');
+    setEditing(true);
+  };
+
+  const handleSave = async () => {
     setFormError('');
     const res = validate(profileSchema, {
       first_name: form.first_name,
@@ -75,12 +130,22 @@ export default function Profile() {
       setFormError(res.message);
       return;
     }
-    // Explicitly whitelist only safe profile fields — never spread form directly
-    updateUser({
-      ...res.data,
-      fitness_goal: form.fitness_goal,
-      bmi: parseFloat(bmi) || user.bmi,
-    });
+    // "Saved" only once the server has it. updateUser() puts the old profile
+    // back and throws when the write fails; the form stays open with the error.
+    setSaving(true);
+    try {
+      // Explicitly whitelist only safe profile fields — never spread form directly
+      await updateUser({
+        ...res.data,
+        fitness_goal: form.fitness_goal,
+        bmi: parseFloat(bmi) || user.bmi,
+      });
+    } catch (err) {
+      setFormError(err?.message || 'Could not save your profile. Please try again.');
+      return;
+    } finally {
+      setSaving(false);
+    }
     setSaved(true);
     setEditing(false);
     setTimeout(() => setSaved(false), 2000);
@@ -145,7 +210,8 @@ export default function Profile() {
 
   const stats = [
     { label: 'Total XP', value: user.total_xp.toLocaleString() },
-    { label: 'Total Workouts', value: workouts.length },
+    // The server's count; `workouts` is only the newest 20.
+    { label: 'Total Workouts', value: workoutCount ?? workouts.length },
     { label: 'Best Streak', value: pluralize(user.best_streak, 'day') },
     { label: 'Current Streak', value: pluralize(user.current_streak, 'day') },
     { label: 'Coin Balance', value: Number(user.coins || 0).toLocaleString() },
@@ -197,10 +263,11 @@ export default function Profile() {
         <div className="rounded-2xl overflow-hidden" style={{ border: '1px solid var(--gf-border)', backgroundColor: 'var(--gf-bg-surface)' }}>
           <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid var(--gf-border)' }}>
             <h2 className="font-heading font-black text-lg" style={{ color: 'var(--gf-text-primary)' }}>Profile</h2>
-            <button onClick={() => editing ? handleSave() : setEditing(true)}
+            <button onClick={() => editing ? handleSave() : startEditing()}
+              disabled={saving || !profileLoaded}
               className="px-4 py-1.5 rounded-xl font-body text-sm font-medium transition-all"
-              style={{ backgroundColor: editing ? 'var(--gf-green)' : 'var(--gf-bg-elevated)', color: editing ? '#141416' : 'var(--gf-text-secondary)' }}>
-              {saved ? 'Saved' : editing ? 'Save' : 'Edit'}
+              style={{ backgroundColor: editing ? 'var(--gf-green)' : 'var(--gf-bg-elevated)', color: editing ? '#141416' : 'var(--gf-text-secondary)', opacity: saving || !profileLoaded ? 0.6 : 1 }}>
+              {saved ? 'Saved' : saving ? 'Saving…' : editing ? 'Save' : 'Edit'}
             </button>
           </div>
           <div className="p-4 space-y-3">
@@ -275,7 +342,7 @@ export default function Profile() {
         <PersonalRecords onBadges={applyServerBadges} />
 
         {/* Badges */}
-        <BadgeGrid workouts={workouts} user={user} />
+        <BadgeGrid user={user} />
 
         {/* Account */}
         <div className="rounded-2xl overflow-hidden" style={{ border: '1px solid var(--gf-border)', backgroundColor: 'var(--gf-bg-surface)' }}>

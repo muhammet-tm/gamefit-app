@@ -10,6 +10,12 @@ import { MAX_SMALL_BODY_BYTES, readJsonBody } from '../_shared/request-body.ts';
 const CLIENT_ID = Deno.env.get('STRAVA_CLIENT_ID') ?? '';
 const CLIENT_SECRET = Deno.env.get('STRAVA_CLIENT_SECRET') ?? '';
 
+// Every call to Strava gives up after this long. Before the timeout, a slow
+// or hanging Strava held the function until the platform killed it (security
+// review, 10 December 2026). A timeout rejects the fetch, and the handler's
+// catch answers with its usual generic error.
+const STRAVA_TIMEOUT_MS = 15_000;
+
 async function refreshIfNeeded(userId: string, conn: {
   access_token: string; refresh_token: string; expires_at: number;
 }): Promise<string | null> {
@@ -25,6 +31,7 @@ async function refreshIfNeeded(userId: string, conn: {
       grant_type: 'refresh_token',
       refresh_token: conn.refresh_token,
     }),
+    signal: AbortSignal.timeout(STRAVA_TIMEOUT_MS),
   });
   if (!res.ok) {
     console.error('Strava token refresh failed:', await res.text());
@@ -91,6 +98,7 @@ Deno.serve(withCors(async (req) => {
           code,
           grant_type: 'authorization_code',
         }),
+        signal: AbortSignal.timeout(STRAVA_TIMEOUT_MS),
       });
       if (!tokenRes.ok) {
         console.error('Strava token exchange error:', await tokenRes.text());
@@ -135,7 +143,7 @@ Deno.serve(withCors(async (req) => {
 
       const activitiesRes = await fetch(
         'https://www.strava.com/api/v3/athlete/activities?per_page=10',
-        { headers: { Authorization: `Bearer ${token}` } },
+        { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(STRAVA_TIMEOUT_MS) },
       );
       if (!activitiesRes.ok) {
         console.error('Strava activities error:', await activitiesRes.text());

@@ -35,7 +35,7 @@ import { sanitizeForPrompt, stripControlChars } from './sanitize.ts';
 import { adaptationReasonFor, buildAdaptationContext, type RatingRow, type WorkoutRow } from './adaptation.ts';
 import { COACH_NAME } from './coach.ts';
 import {
-  CALORIE_FLOOR, fixedTextLanguage, guardContext, reviewAnswer, type FixedTextLanguage, type GuardContext,
+  CALORIE_FLOOR, LOW_BMI, fixedTextLanguage, guardContext, reviewAnswer, type FixedTextLanguage, type GuardContext,
 } from './coach-guard.ts';
 import { HISTORY_WINDOW, claimsAssistant } from './history-tag.ts';
 import {
@@ -198,8 +198,11 @@ export function adaptationSuffix(
  *   - the adaptation rule progresses: the latest rating is too easy, none of
  *     the three is too hard, and the record shows regular recent training
  *     (adaptation.ts, rule 2), read from the same rows as the block;
- *   - the stored profile is an adult whose body-mass index is not below the
- *     healthy range (the under-18 and low-BMI rules come first);
+ *   - the stored profile records an age of 18 or more and a body-mass index
+ *     of at least 18.5 (LOW_BMI). A missing or unreadable age or BMI gets no
+ *     targets (review of 10 December 2026): the guard treats an unknown age
+ *     as an adult so that its safety rules never block an answer, but
+ *     pushing more volume needs the facts, not the absence of a warning;
  *   - the plan form states no injury, in either reading (injuryFor and
  *     screenedInjuryFor), including one the server cannot place;
  *   - the sessions are long enough to hold one exercise at the target.
@@ -214,11 +217,18 @@ export function progressionFor(
   now: Date,
 ): ProgressionTargets | null {
   if (body?.type !== 'plan') return null;
-  const { minor, lowBmi } = guardContext(profile);
-  if (minor || lowBmi) return null;
+  if (!recordedAdultWithHealthyBmi(profile)) return null;
   if (injuryStated(injuryFor(body)) || injuryStated(screenedInjuryFor(body))) return null;
   if (adaptationReasonFor(ratings, workouts, now) !== 'rated_too_easy') return null;
   return computeProgressionTargets(planDays(body), planSessionMinutes(body), profile.fitness_level);
+}
+
+/** True when the stored profile records an age of 18 or more and a BMI of at least LOW_BMI. */
+export function recordedAdultWithHealthyBmi(profile: CoachProfile): boolean {
+  // null and '' become 0 under Number(), which fails both bounds, as missing should.
+  const age = Number(profile?.age);
+  const bmi = Number(profile?.bmi);
+  return Number.isFinite(age) && age >= 18 && Number.isFinite(bmi) && bmi >= LOW_BMI;
 }
 
 /**

@@ -32,6 +32,15 @@ export async function initAnalytics() {
       persistence: 'localStorage',
       autocapture: false, // explicit events only — keeps data clean
       before_send: scrubPosthogEvent, // URLs without query or fragment (scrub-url.js)
+      // before_send filters only what is sent. PostHog also keeps the first
+      // page's address in localStorage ($initial_person_info, and the session
+      // entry URL), read from location.href, which after a sign-in can still
+      // hold the session tokens in its fragment. This strips the fragment
+      // before anything is stored (posthog-js 1.404: getPersonInfo).
+      disable_capture_url_hashes: true,
+      // Replay would record every screen, body measurements included. Off in
+      // code, whatever the PostHog project settings say.
+      disable_session_recording: true,
     });
   }
 }
