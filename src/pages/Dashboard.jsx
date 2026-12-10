@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Bell, Sun, Moon, Dumbbell, Bot, ShoppingBag, Trophy, Droplet, MessageCircle } from 'lucide-react';
@@ -23,12 +23,22 @@ import { formatDistanceToNow } from 'date-fns';
 import { pluralize } from '@/lib/plural';
 import CoachPup from '@/components/brand/CoachPup';
 import { COACH_NAME, coachMoment } from '@/lib/coach';
+import { shouldOpenOnboarding, markOnboardingOpened } from '@/lib/onboardingGate';
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { user, workouts, unreadCount, theme, toggleTheme } = useGameFit();
+  const { user, workouts, unreadCount, theme, toggleTheme, loading, isAuthenticated } = useGameFit();
   const [showNotifs, setShowNotifs] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Every sign-in path lands here, so this is where a new account is handed
+  // to the wizard (see src/lib/onboardingGate.js).
+  useEffect(() => {
+    const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
+    if (!shouldOpenOnboarding({ loading, isAuthenticated, user }, storage)) return;
+    markOnboardingOpened(user.id, storage);
+    navigate('/onboarding', { replace: true });
+  }, [loading, isAuthenticated, user, navigate]);
 
   const handlePullRefresh = async () => {
     setRefreshing(true);

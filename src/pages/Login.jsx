@@ -6,6 +6,7 @@ import { useGameFit } from '@/lib/GameFitContext';
 import { supabase, updateProfile } from '@/api/supabase';
 import { track } from '@/lib/analytics';
 import { signInWithGoogle } from '@/lib/platform';
+import { SIGNUP_PROFILE_KEY, signupProfileMetadata } from '@/lib/signupProfile';
 import GoogleIcon from '@/components/GoogleIcon';
 import Turnstile from '@/components/Turnstile';
 import { Wordmark } from '@/components/brand/Logo';
@@ -67,7 +68,13 @@ export default function Login() {
           password: form.password,
           options: {
             captchaToken,
-            data: { full_name: `${form.firstName} ${form.lastName}`.trim() },
+            // The profile row cannot be written before the email is
+            // confirmed (no session yet), so the details travel with the
+            // account and the first signed-in load copies them across.
+            data: {
+              full_name: `${form.firstName} ${form.lastName}`.trim(),
+              [SIGNUP_PROFILE_KEY]: signupProfileMetadata(form),
+            },
             // Where the confirmation email's link lands. Must be in the
             // project's auth redirect allow-list (see LAUNCH_CHECKLIST).
             emailRedirectTo: `${window.location.origin}/login?verified=1`,

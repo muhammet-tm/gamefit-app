@@ -43,6 +43,9 @@ export async function getMe() {
       user.user_metadata?.full_name ||
       user.user_metadata?.name ||
       '',
+    // Sign-up details waiting to be copied into the profile (see
+    // src/lib/signupProfile.js). Null once they have been copied.
+    signup_profile: user.user_metadata?.signup_profile ?? null,
   };
 }
 

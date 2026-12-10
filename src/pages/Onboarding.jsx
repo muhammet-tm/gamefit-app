@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -192,13 +192,21 @@ const TOTAL_STEPS = 10;
 
 export default function Onboarding() {
   const navigate = useNavigate();
-  const { updateUser } = useGameFit();
+  const { user, loading, updateUser } = useGameFit();
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
 
   // All profile state
   const [gender, setGender] = useState(null);
   const [age, setAge] = useState(22);
+  // Start from the age given at sign-up. The profile may still be loading
+  // when this screen mounts, so adopt it when it arrives, unless the picker
+  // has been moved already. Without this the default of 22 overwrote it.
+  const ageTouched = useRef(false);
+  const pickAge = (value) => { ageTouched.current = true; setAge(value); };
+  useEffect(() => {
+    if (!loading && !ageTouched.current && user.age != null) setAge(user.age);
+  }, [loading, user.age]);
   const [weightKg, setWeightKg] = useState(70);
   const [heightCm, setHeightCm] = useState(170);
   const [fitnessGoal, setFitnessGoal] = useState(null);
@@ -350,7 +358,7 @@ export default function Onboarding() {
       pose: 'listen',
       content: (
         <div className="w-full flex flex-col items-center">
-          <ScrollPicker value={age} onChange={setAge} min={16} max={100} unit="yrs" label="Age" />
+          <ScrollPicker value={age} onChange={pickAge} min={16} max={100} unit="yrs" label="Age" />
         </div>
       ),
     },
@@ -524,7 +532,10 @@ export default function Onboarding() {
           {!saving && !isLast && <ChevronRight size={22} />}
         </button>
         {isLast && (
-          <button onClick={() => navigate('/dashboard', { replace: true })}
+          // Skips only the app connection, not the save. This used to go
+          // straight to the dashboard, which dropped every answer above and
+          // left onboarding_complete false.
+          <button onClick={finish} disabled={saving}
             className="w-full py-3 font-body text-sm" style={{ color: '#A1A1AA' }}>
             Continue without connecting
           </button>
