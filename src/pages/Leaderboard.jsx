@@ -141,9 +141,10 @@ export default function Leaderboard() {
   const rest = entries.slice(3);
   const inList = myEntry && myEntry.rank <= entries.length;
   // A share of the board on screen. total_players comes with the answer for
-  // this board and period: the weekly count of players ranked this week
-  // since 20261211150001_weekly_board_total.sql. Before that migration the
-  // weekly board sent the all-time count, so its "Top N%" was too flattering.
+  // this board and period. The weekly board still sends the all-time count,
+  // so its "Top N%" is too flattering, until the held migration
+  // 20261211150001_weekly_board_total.sql (branch
+  // feat/weekly-board-total-2026-12-11) makes it count this week's players.
   // The share is only shown on the pinned row, which appears when the list
   // stops before the player (50 entries), so the client cannot count the
   // board itself.
