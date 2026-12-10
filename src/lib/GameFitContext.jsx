@@ -5,6 +5,7 @@ import { normalizeAvatarConfig, isLegacyConfig } from '@/components/avatar/migra
 import { normalizeKit } from '@/components/avatar/kitbag';
 import { track, identify, resetAnalytics } from '@/lib/analytics';
 import { dubaiMonth, liveStreak } from '@/lib/activityDay';
+import { SIGNUP_PROFILE_KEY, pendingSignupFields } from '@/lib/signupProfile';
 
 const GameFitContext = createContext(null);
 
@@ -85,6 +86,25 @@ export function GameFitProvider({ children }) {
           return;
         }
         setIsAuthenticated(true);
+
+        // Details typed on the sign-up form before the email was confirmed.
+        // Copy them into empty profile fields, then clear the entry so it is
+        // not carried in every access token. The entry is cleared only once
+        // nothing is left to copy, so a failed write is retried next load.
+        if (me.signup_profile) {
+          const fields = pendingSignupFields(me.signup_profile, me);
+          let copied = !fields;
+          if (fields) {
+            try {
+              await updateProfile(fields);
+              Object.assign(me, fields);
+              copied = true;
+            } catch (_) { /* keep the entry; the next load tries again */ }
+          }
+          if (copied) {
+            supabase.auth.updateUser({ data: { [SIGNUP_PROFILE_KEY]: null } }).catch(() => {});
+          }
+        }
 
         const [workoutsRes, aiCountRes] = await Promise.all([
           supabase.from('workouts').select('*')
