@@ -45,12 +45,13 @@ const unfriend = (user, friend) => call(user, 'public.remove_friend($1::uuid)', 
 const board = (user, scope = 'alltime') => call(user, 'public.get_friends_leaderboard($1)', [scope]);
 const names = (b) => b.entries.map((e) => e.display_name);
 
-/** Start every test from no invites, no friendships and no usage. */
+/** Start every test from no invites, no friendships, no usage and no blocks. */
 async function reset() {
   await db.exec(`
     delete from public.friend_invites;
     delete from public.friendships;
     delete from public.friend_invite_usage;
+    delete from public.friend_blocks;
   `);
 }
 
@@ -592,7 +593,8 @@ describe('what a board says about a player', () => {
   });
 
   it('applies both rules on the global board', async () => {
-    await db.query(`update public.profiles set first_name = $2 where id = $1`, [U.dana.id, 'D'.repeat(300)]);
+    // 100 characters: the longest first name a profile may hold since 20261211120001.
+    await db.query(`update public.profiles set first_name = $2 where id = $1`, [U.dana.id, 'D'.repeat(100)]);
     const global = await call(U.aisha, `public.get_leaderboard('alltime', 50)`);
     const byId = Object.fromEntries(global.entries.map((e) => [e.user_id, e.display_name]));
     assert.equal(byId[U.fatima.id], 'Fatima M.');

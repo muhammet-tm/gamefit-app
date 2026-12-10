@@ -60,7 +60,9 @@ const SUPABASE_SHIM = `
   create table storage.objects (
     id uuid primary key default gen_random_uuid(),
     bucket_id text,
-    name text
+    name text,
+    -- As on the hosted table. The daily photo cap of 20261211120001 counts by it.
+    created_at timestamptz default now()
   );
   alter table storage.objects enable row level security;
   create function storage.foldername(name text) returns text[]

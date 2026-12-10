@@ -89,8 +89,8 @@ const q = (v) => (v === null ? 'null' : `'${v}'`);
  * without an entry here). `owners` are the columns that name a user, `design`
  * is what A may do to A's own rows, read from the migrations:
  * 20260706120002_security.sql, 20260718150001, 20260807150001,
- * 20261111120001, 20261111130001, 20261128120001, 20261129120001 and
- * 20261130120002.
+ * 20261111120001, 20261111130001, 20261128120001, 20261129120001,
+ * 20261130120002, 20261211120002 and 20261211120004.
  */
 const TABLES = [
   {
@@ -243,6 +243,24 @@ const TABLES = [
     design: { select: PRIVILEGE, update: PRIVILEGE, delete: PRIVILEGE, insert: PRIVILEGE },
   },
   {
+    // Who declined whose invite (20261211120002). Only invite_friend and
+    // respond_to_friend_invite touch it; a block must stay invisible to the
+    // person blocked, so no client role has any privilege on it.
+    name: 'friend_blocks',
+    owners: ['blocker', 'blocked'],
+    updates: [{ key: 'update', set: `created_at = now() - interval '1 year'` }],
+    insert: (t) => `insert into public.friend_blocks (blocker, blocked) values ('${t.id}', '${C.id}')`,
+    design: { select: PRIVILEGE, update: PRIVILEGE, delete: PRIVILEGE, insert: PRIVILEGE },
+  },
+  {
+    // Recent calls to Strava, for the per-user limit (20261211120004). Service role only.
+    name: 'strava_api_calls',
+    owners: ['user_id'],
+    updates: [{ key: 'update', set: `called_at = now() - interval '1 day'` }],
+    insert: (t) => `insert into public.strava_api_calls (user_id) values ('${t.id}')`,
+    design: { select: PRIVILEGE, update: PRIVILEGE, delete: PRIVILEGE, insert: PRIVILEGE },
+  },
+  {
     name: 'stripe_webhook_events',
     owners: ['user_id'],
     updates: [{ key: 'update', set: `outcome = 'stale'` }],
@@ -260,7 +278,9 @@ for (const t of TABLES) {
 // The meal-photos bucket (20260706120004_storage.sql). Objects live under
 // <user id>/<file>, and the policies allow insert, select and delete in one's
 // own folder. There is no update policy, so nobody's object can be renamed or
-// moved, not even its owner's.
+// moved, not even its owner's. Since 20261211120001 an upload must be exactly
+// one file directly in one's own folder, within a daily and a total count;
+// those rules are tested in held-migrations-2026-12-11.test.mjs.
 const BUCKET = 'meal-photos';
 const STORAGE_OPS = [
   {
@@ -485,6 +505,10 @@ const seedUser = (u, p) => `
     values ('evt_seed_${u.tag}', '${p.event}', now() - interval '30 days', 'applied', '${u.id}',
             ${q(p.customer)}, ${q(p.subscription)});
   insert into storage.objects (id, bucket_id, name) values ('${row(u, 9)}', '${BUCKET}', '${u.id}/meal.jpg');
+  insert into public.strava_api_calls (id, user_id) values ('${row(u, 10)}', '${u.id}');
+  -- A and B have each blocked D. The rows are written directly: the matrix is
+  -- about who may touch them, not about how a block comes about.
+  insert into public.friend_blocks (blocker, blocked) values ('${u.id}', '${D.id}');
 `;
 
 before(async () => {
@@ -645,6 +669,7 @@ const DEFINER_FUNCTIONS = {
   compute_badges: 'p_user_id (user id)',
   consume_ai_credit: 'p_user_id (user id)',
   consume_meal_refund: 'p_user_id (user id)',
+  consume_strava_call: 'p_user_id (user id)',
   invite_friend: 'p_email (an account email)',
   remove_friend: 'p_friend_id (user id)',
   respond_to_friend_invite: 'p_invite_id (row id)',
@@ -657,6 +682,7 @@ const DEFINER_FUNCTIONS = {
   kit_bag: null,
   log_pr: null,
   log_workout: null,
+  meal_photo_upload_allowed: null,
   record_app_open: null,
   retention_active_days: null,
   retention_cohorts: null,
@@ -684,6 +710,11 @@ const FN_WITH_ID = [
   {
     fn: 'consume_meal_refund', what: "B's user id: use up one of B's meal-photo refunds",
     sql: `select public.consume_meal_refund('${B.id}', 1000) as r`, expect: PRIVILEGE,
+    control: { role: 'service_role' },
+  },
+  {
+    fn: 'consume_strava_call', what: "B's user id: use up one of B's Strava calls",
+    sql: `select public.consume_strava_call('${B.id}') as r`, expect: PRIVILEGE,
     control: { role: 'service_role' },
   },
   {
@@ -746,6 +777,12 @@ const FN_NO_ID = [
   { fn: 'log_pr', what: 'log a personal record', sql: `select public.log_pr('Deadlift', 100, 5) as r`, expect: OWN_DATA },
   { fn: 'kit_bag', what: 'unequip a slot', sql: `select public.kit_bag('unequip', null, 'floor') as r`, expect: OWN_DATA },
   { fn: 'record_app_open', what: 'record an app open', sql: 'select public.record_app_open() as r', expect: OWN_DATA },
+  {
+    // Asked by the upload policy; called directly it answers only for the caller.
+    fn: 'meal_photo_upload_allowed', what: 'ask whether one more meal photo may be uploaded',
+    sql: 'select public.meal_photo_upload_allowed() as r', expect: OWN_DATA,
+    check: (r) => assert.equal(r, true),
+  },
   {
     fn: 'get_workout_stats', what: 'read workout stats', sql: 'select public.get_workout_stats() as r', expect: OWN_DATA,
     // A has one Running workout, B one Swimming workout.

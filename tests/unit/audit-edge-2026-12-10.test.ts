@@ -14,6 +14,10 @@
 //   4. delete-account reads its body with the small size cap.
 //   5. delete-account walks nested folders of the meal-photo bucket.
 //   6. strava-auth gives up on Strava after 15 seconds.
+//   7. strava-auth asks the database before every call to Strava and answers
+//      429 past 10 calls per user in 15 minutes (held migrations of
+//      11 December 2026; the count itself is tested in
+//      held-migrations-2026-12-11.test.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -84,6 +88,7 @@ type Call = {
   stripe?: Record<string, unknown>;
   storageObjects?: string[];
   storageError?: { message: string } | null;
+  rpcResult?: { data: unknown; error: { message: string } | null };
   authorization?: string | null;
   body?: unknown;
   rawBody?: string;
@@ -104,6 +109,7 @@ async function call(name: Fn, opts: Call = {}) {
     stripe: opts.stripe,
     storageObjects: opts.storageObjects,
     storageError: opts.storageError ?? null,
+    rpcResult: opts.rpcResult,
     authorization: opts.authorization,
   };
   (globalThis as Record<string, unknown>).__deleteAccount = state;
@@ -476,4 +482,105 @@ test('strava-auth: every call to Strava carries a 15-second timeout, and a timeo
     signals.timeout = realTimeout;
     globalThis.fetch = realFetch;
   }
+});
+
+// ===================================================== 7. Strava per-user limit
+
+const THROTTLED = { error: 'Too many Strava requests. Please wait a few minutes and try again.' };
+
+/** The three paths that call Strava: a code exchange, a token refresh, an activity list. */
+const stravaCases = (): [string, Call][] => {
+  const later = nowSeconds() + 3600;
+  return [
+    ['exchange', { body: { action: 'exchange', code: 'abc' } }],
+    ['refresh', { body: { action: 'activities' }, profile: { access_token: 'a', refresh_token: 'r', expires_at: 0 } }],
+    ['activities', { body: { action: 'activities' }, profile: { access_token: 'a', refresh_token: 'r', expires_at: later } }],
+  ];
+};
+
+/** Run `fn` with fetch replaced; each call to it is also recorded in the fake's trace, so its order against rpc() shows. */
+async function withStrava(answer: (url: string) => Promise<Response>, fn: () => Promise<void>) {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((url: string) => {
+    ((globalThis as Record<string, unknown>).__deleteAccount as { trace: Trace }).trace.push(['fetch', String(url)]);
+    return answer(String(url));
+  }) as typeof fetch;
+  try {
+    await fn();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+const strava = (trace: Trace) => trace.filter(([what]) => what === 'rpc' || what === 'fetch');
+const ASK = ['rpc', 'consume_strava_call', { p_user_id: USER }];
+
+test('strava-auth: the limit is asked immediately before every call to Strava', () => {
+  const src = source('supabase/functions/strava-auth/index.ts');
+  const fetches = src.match(/\bfetch\(/g) ?? [];
+  const guarded = src.match(/await takeStravaCall\((?:userId|user\.id)\);\r?\n\s*(?:const \w+ = )?await fetch\(/g) ?? [];
+  assert.equal(fetches.length, 3);
+  assert.equal(guarded.length, fetches.length);
+  assert.match(src, /\.rpc\('consume_strava_call', \{ p_user_id: userId \}\)/);
+});
+
+test('strava-auth: over the limit, 429 with a plain message, and Strava is not called', async () => {
+  await withStrava(() => Promise.reject(new Error('Strava must not be called')), async () => {
+    for (const [label, opts] of stravaCases()) {
+      const res = await call('strava-auth', { ...opts, rpcResult: { data: false, error: null } });
+      assert.equal(res.status, 429, label);
+      assert.deepEqual(res.body, THROTTLED, label);
+      assert.deepEqual(strava(res.trace), [ASK], label);
+      assert.ok(!res.logs.some((l) => l.startsWith('strava-auth error:')), label);
+    }
+  });
+});
+
+test('strava-auth: when the limit cannot be read, Strava is not called and the answer is the generic error', async () => {
+  await withStrava(() => Promise.reject(new Error('Strava must not be called')), async () => {
+    for (const [label, opts] of stravaCases()) {
+      const res = await call('strava-auth', { ...opts, rpcResult: { data: null, error: { message: 'database unavailable' } } });
+      assert.equal(res.status, 500, label);
+      assert.deepEqual(res.body, { error: 'Something went wrong. Please try again.' }, label);
+      assert.deepEqual(strava(res.trace), [ASK], label);
+      assert.ok(res.logs.some((l) => l === 'strava-auth error: consume_strava_call failed: database unavailable'), label);
+    }
+  });
+});
+
+test('strava-auth: under the limit, every call to Strava takes one slot just before it is made', async () => {
+  const later = nowSeconds() + 3600;
+  const reply = (status: number, body: unknown) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+  await withStrava((url) => {
+    if (url === 'https://www.strava.com/oauth/token') {
+      return reply(200, { access_token: 'fresh', refresh_token: 'fresh-r', expires_at: later });
+    }
+    return reply(200, [{ id: 1 }]);
+  }, async () => {
+    // A valid token: one slot, then the activity list.
+    const [, , activities] = stravaCases();
+    let res = await call('strava-auth', activities[1]);
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, { activities: [{ id: 1 }] });
+    assert.deepEqual(strava(res.trace).map(([what]) => what), ['rpc', 'fetch']);
+
+    // An expired token: one slot for the refresh and one for the list, each
+    // taken right before its own call.
+    const [, refresh] = stravaCases();
+    res = await call('strava-auth', refresh[1]);
+    assert.equal(res.status, 200);
+    assert.deepEqual(strava(res.trace), [
+      ASK, ['fetch', 'https://www.strava.com/oauth/token'],
+      ASK, ['fetch', 'https://www.strava.com/api/v3/athlete/activities?per_page=10'],
+    ]);
+  });
+
+  // An exchange Strava refuses still used its one slot.
+  await withStrava(() => reply(400, { message: 'Bad Request' }), async () => {
+    const [exchange] = stravaCases();
+    const res = await call('strava-auth', exchange[1]);
+    assert.equal(res.status, 502);
+    assert.deepEqual(strava(res.trace), [ASK, ['fetch', 'https://www.strava.com/oauth/token']]);
+  });
 });

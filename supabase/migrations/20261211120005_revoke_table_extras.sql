@@ -1,0 +1,31 @@
+-- anon and authenticated lose TRUNCATE, REFERENCES and TRIGGER on every
+-- table in the public schema (held item of the 10 December 2026 audit of
+-- b961c4f; drafted 11 December 2026 for the owner's review).
+--
+-- Why: a Supabase project's default privileges give every API role ALL on
+-- each new table, and several migrations here revoked only what they meant
+-- to, or revoked from anon only. No client path uses any of the three.
+-- PostgREST issues SELECT, INSERT, UPDATE and DELETE only, so TRUNCATE is
+-- not reachable today, but TRUNCATE ignores row-level security: a role
+-- holding it could empty a table it cannot even read, if any future path
+-- (another API, a newly exposed schema) ever let it run one. REFERENCES and
+-- TRIGGER let a role add foreign keys and triggers to a table, which only
+-- the table's owner does here.
+--
+-- Nothing in the app, the Edge Functions (they use the service role, which
+-- this does not touch) or the tests uses these privileges for these roles.
+--
+-- This file runs last of its date so that it also covers the tables added
+-- by 20261211120002 and 20261211120004 (which revoke everything already).
+-- It does not change the default privileges, so a table created by a later
+-- migration gets all three back unless that migration revokes them.
+--
+-- Before applying: nothing to check. The statement is idempotent.
+--
+-- ROLLBACK: not recommended, and there is no exact one-line inverse. A
+-- blanket "grant ... on all tables" would also give these privileges on
+-- tables that never had them (friend_invites, friendships and others revoked
+-- everything when they were created). If one table ever needs one of them
+-- back for one role, grant it on that table only.
+
+revoke truncate, references, trigger on all tables in schema public from anon, authenticated;
