@@ -2411,7 +2411,8 @@ Held for the owner (each needs a product decision): a Stripe billing portal
 (no way to cancel today); Premium shown from the server's live check rather
 than `account_type`; streak calendar in Dubai days; CSP pinned to the
 project's Supabase origin with a report endpoint, and a meta CSP for the
-native shells; Stripe live keys before public traffic.
+native shells; Stripe live keys before public traffic. All of these were
+done in Phase 28 except the Stripe live keys.
 
 ### The five migrations of 11 December 2026 (applied, merge `4592baf`)
 
@@ -2456,6 +2457,113 @@ migrations removed), the authorization matrix at 260 cases (was 234). PGlite
 is one connection, so the race fixes are checked by where the lock sits, not
 by reproducing the race. The book chapter's Table 5 reports the dated
 1 December run (81 and 69 cases) and stays true after this lands.
+
+## Phase 28: product items of 11 December 2026 (merged to `main` as `1a7f8bf`, `4566412` and `dc630e6`)
+
+These close the items Phase 27 held for the owner, except the Stripe live
+keys, and the remaining findings of the app audit of 10 December. CI passed
+in every job on `1a7f8bf` and `4566412`.
+
+### CSP pinned, reported, and in the native shells (`1a7f8bf`)
+
+`vercel.json` is the only place the content security policy is written.
+`scripts/csp-policy.mjs` reads it for the Vite plugin, the end-to-end header
+server and the tests. Supabase is pinned to
+`https://bigqoiekozxfgiznoedm.supabase.co` in img-src and connect-src. There
+is no wildcard and no `wss:`, because the app uses no realtime; if realtime is
+ever added, add that one project's `wss://` origin. Every build fails when
+`VITE_SUPABASE_URL` is a different project, so change `vercel.json` and
+`SUPABASE_ORIGIN` together. Violations go to the Edge Function `csp-report`
+through report-uri, report-to and a `Reporting-Endpoints` header. It runs
+with `verify_jwt = false`, stores nothing, logs one redacted line per
+violation and answers 204. A new route word must be added to
+`KNOWN_PATH_SEGMENTS`, or its unit test fails.
+
+The apps must be built with `npm run build:native`, never a plain
+`npm run build`. That command writes the same policy into `index.html` as a
+meta element, minus frame-ancestors, report-uri, report-to and sandbox. Keep
+`<head>` literal, with no attributes, in `index.html`: Capacitor Android
+inserts its inline bridge script right after it, and the meta element must
+come after the bridge, or Android blocks it. `tests/csp.spec.js` serves the
+production build with every `vercel.json` header from a second Playwright
+server on E2E_PORT + 10; it swaps the report URL for a local sink and skips
+against deployed URLs. When the PostHog key is set, allow its assets host in
+script-src or disable its external script loading.
+
+Checked live after the merge: the header is served with `X-Vercel-Cache:
+MISS`, a POST to `csp-report` answers 204, and `/`, `/login`, `/register` and
+`/privacy` raise no violation at phone and desktop sizes. An image from
+another Supabase project was blocked and reported, as intended. In the in-app
+browser pane the service worker does not register ("unknown error when
+fetching the script") although `/sw.js` serves 200 with a JavaScript type and
+no policy violation is raised; this is the pane, not the policy.
+
+### Premium billing (`4566412`)
+
+Subscribers can now cancel: Profile's "Manage subscription" opens the Stripe
+Customer Portal through the `billing` Edge Function (POST
+`{action:'portal'}`), which uses Stripe's default portal configuration, the
+caller's own stored customer, and a return URL from the Origin allowlist. It
+never creates or changes a portal configuration. If none is saved it answers
+503 `portal_not_configured`, and the fix is to save the portal settings in the
+Stripe dashboard, once per mode. The store apps show only the sentence
+"Manage your subscription on the GameFit website." (no button, no link).
+
+Premium is decided in `supabase/functions/_shared/premium.ts`: Stripe's
+definitive answer wins, positive answers are cached for 5 minutes per
+isolate, and when Stripe cannot answer (429, 5xx, network) the
+webhook-written `account_type` decides instead of "not Premium". Every screen
+that shows Premium uses `usePremium()` (`src/hooks/usePremium.js`, rules in
+`src/lib/premiumStatus.js`), which reads GET `/functions/v1/billing` and falls
+back to `account_type` for display only. Do not reintroduce
+`account_type === 'premium'` in a screen. Known gap: a past-due account keeps
+`account_type = 'premium'`, so during a Stripe outage it is treated as
+Premium. The function is live (401 without a session). Testing note: in
+Playwright WebKit, `route.fulfill` delivers 2xx but not 4xx or 5xx answers
+even same-origin, so stubbed error paths stay Chromium-only.
+
+### App audit findings of 10 December (`dc630e6`)
+
+Every day-based display now uses Dubai days. `src/lib/activityDay.js`
+(`dubaiDay`, `dubaiHour`, `dubaiWeekStart`, `trainingDaysThisWeek`,
+`addTrainingDay`) and `src/lib/streakCalendar.js` are the only calendar
+helpers to use, and new UI must not read `getDate()`, `getHours()`, or other
+device time-zone fields. "This week" counts distinct Dubai days since Monday
+00:00 Dubai time. The streak calendar and the coach line ("ends at midnight
+UAE time") follow the server's day.
+
+The splash waits for the profile to load, up to 8 s (`src/lib/startRoute.js`).
+/login sends a signed-in visitor on unless router state says `signedOut`,
+which Profile's sign-out sets. Do not remove that state, or a slow sign-out
+bounces the user back into the app. Onboarding redirects on every visit until
+`onboarding_complete` is true, a failed save keeps the wizard on its last
+step, and the leaderboard tells an unranked user why they are missing. The
+server still ranks only onboarded users. Theme: `gf_theme` in localStorage
+wins, a profile saying 'light' carries across devices, and a profile saying
+'dark' is ignored because it is the column default. Finish Early logs whole
+minutes trained (`src/lib/workoutTimer.js`), and below 1 minute it logs
+nothing. The calorie goal is limited to 800 to 8,000 kcal
+(`calorieGoalSchema`), the database's own CHECK.
+
+Held for the owner: migration `20261211150001_weekly_board_total.sql` makes
+`get_leaderboard` return the board's own total, so the weekly "Top N%" stops
+dividing by the all-time count. It was taken off the merged branch (commit
+`b65909d`) and lives on the local branch `feat/weekly-board-total-2026-12-11`,
+which reverts that commit and brings back its 8 PGlite tests. Run the
+read-only check in its header before applying; the expected answers are c1 1,
+c2 `7d548dcbdd00d4a86d412624abf81494`, c3 true, c4
+`{"search_path=public, pg_temp"}`, c5 true, c6 false.
+
+Testing lessons: Playwright's `page.clock.install()` also fakes
+`requestAnimationFrame`, which leaves Framer Motion fade-ins at opacity 0 even
+after `resume()` or `runFor()` while `toBeVisible` still passes; for
+screenshots, shift `Date.now` with an init script instead. The captcha tests
+depend on Cloudflare's network, so a full local run with six workers usually
+leaves a few of them flaky or failed; `npx playwright test --last-failed`
+reruns only those, and they pass at lower concurrency. CI's mobile-safari job
+once failed in `playwright install --with-deps` (`Unable to locate package
+fonts-unifont`) before any test ran, and a rerun of the failed job passed:
+read which step failed before reading the tests.
 
 ## Sibling project: the marketing site (started 2026-08-08)
 
@@ -2513,6 +2621,10 @@ From `LAUNCH_CHECKLIST.md` / `docs/STORE_SUBMISSION.md`, in rough order:
    nutrition labels, data safety form — link to `/delete-account`).
 4. **Pre-launch cleanup**: delete the QA test account and its data from
    Supabase before going public.
+5. **Billing and builds (Phase 28)**: save the Stripe Customer Portal
+   settings in test mode now and in live mode with the live keys; build the
+   native shells only with `npm run build:native`; approve or decline the
+   weekly board migration on `feat/weekly-board-total-2026-12-11`.
 
 No new unrequested work is queued — the next session should pick up from
 whichever of the above the user has acted on, or from a fresh instruction.
