@@ -19,10 +19,14 @@
 //     WARMUP_MINUTES for warm-up and cool-down. At a standard pace of one
 //     working set every STANDARD_SET_MINUTES (a set of about 45 seconds and
 //     about 2 minutes of rest), that gives the standard volume for the stated
-//     days and session length. The target is VOLUME_STEP_PERCENT above it,
-//     rounded up, and never more than fits at one set every
-//     FASTEST_SET_MINUTES, so it always fits the session length the user
-//     chose.
+//     days and session length, up to MAX_STANDARD_SETS_PER_SESSION for the
+//     level: a long session is not a reason for more sets than a standard
+//     session holds (review of 10 December 2026; before the ceiling, seven
+//     sessions of 180 minutes asked a beginner for 432 sets a week). The
+//     target is VOLUME_STEP_PERCENT above it, rounded up, and never more than
+//     fits at one set every FASTEST_SET_MINUTES, so it always fits the
+//     session length the user chose. The ceiling binds only above 66 to 76
+//     minutes a session, so none of the six evaluation profiles changed.
 //   - Effort. Working sets at a stated RPE (rating of perceived exertion, 10 =
 //     maximal): 7 for a beginner, 8 otherwise, that is about 3 or 2
 //     repetitions left in reserve.
@@ -62,6 +66,12 @@ export interface ProgressionTargets {
 export const STANDARD_SETS: Record<ProgressionLevel, number> = { Beginner: 2, Intermediate: 3, Advanced: 3 };
 /** Sets added to every exercise. */
 export const EXTRA_SETS = 1;
+/**
+ * The most working sets a standard session holds, before progression: about
+ * eight exercises of 2 sets for a beginner, six or seven of 3 otherwise. A
+ * design value, like the others here.
+ */
+export const MAX_STANDARD_SETS_PER_SESSION: Record<ProgressionLevel, number> = { Beginner: 16, Intermediate: 20, Advanced: 22 };
 /** Minutes of each session kept for warm-up and cool-down. */
 export const WARMUP_MINUTES = 10;
 /** Minutes per working set at a standard pace (a set and its rest). */
@@ -104,7 +114,7 @@ export function computeProgressionTargets(days: number, sessionMinutes: number, 
   const main = sessionMinutes - WARMUP_MINUTES;
   const fastest = Math.floor(main / FASTEST_SET_MINUTES);
   if (!Number.isFinite(days) || days < 1 || fastest < minSetsPerExercise) return null;
-  const standard = days * Math.floor(main / STANDARD_SET_MINUTES);
+  const standard = days * Math.min(Math.floor(main / STANDARD_SET_MINUTES), MAX_STANDARD_SETS_PER_SESSION[lvl]);
   // Integer arithmetic: 80 * 1.1 is 88.00000000000001 in floating point.
   const raised = Math.ceil((standard * (100 + VOLUME_STEP_PERCENT)) / 100);
   return {
@@ -158,6 +168,12 @@ const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s+/;
 const SETS_BY_REPS = /(?<![\d.])(\d{1,2})\s*(?:[-–]\s*\d{1,2}\s*)?(?:sets?\s*)?(?:[x×*]|sets?\s+of)\s*(\d|max\b|amrap\b)/i;
 /** "4 sets", "3-4 sets" (a list line that gives sets and reps apart). */
 const SETS_WORD = /(?<![\d.])(\d{1,2})\s*(?:[-–]\s*\d{1,2}\s*)?sets?\b/i;
+/**
+ * Repetitions or a time on the same line. A list line read through SETS_WORD
+ * alone must also have one, or it is an instruction ("- Next week, add 1
+ * set"), not an exercise (review of 10 December 2026).
+ */
+const REPS_OR_TIME = /\d\s*(?:reps?|repetitions?|s|sec|secs|seconds?|min|mins|minutes?)\b|\bamrap\b|\bmax\s+reps\b/i;
 
 const cellsOf = (line: string) => {
   const cells = line.split('|').map((c) => c.trim());
@@ -230,18 +246,43 @@ export function readPlanRows(text: string): PlanRow[] {
     if (line.includes('|') || !LIST_ITEM.test(line)) continue;
     const item = plain(line);
     if (WARMUP_ROW.test(item)) continue;
-    const m = item.match(SETS_BY_REPS) ?? item.match(SETS_WORD);
+    const byReps = item.match(SETS_BY_REPS);
+    const m = byReps ?? (REPS_OR_TIME.test(item) ? item.match(SETS_WORD) : null);
     if (!m || !validSets(Number(m[1]))) continue;
     rows.push({ sets: Number(m[1]), timed: isTimed(item.slice((m.index ?? 0) + m[0].length - (m[2]?.length ?? 0))) });
   }
   return rows;
 }
 
-/** The hardest effort the plan states, as RPE: the top of an RPE range, or 10 minus the bottom of a reps-in-reserve range. */
+/** An RPE range wider than this describes the scale ("RPE 1-10"), not a prescription ("RPE 7-8"). */
+const MAX_RPE_RANGE = 3;
+/**
+ * A line that IS a warm-up or cool-down row or item ("- Warm-up: ...",
+ * "| Cool-down stretch | ..."). Only the start of the line counts: a summary
+ * sentence that mentions the warm-up in passing still states the plan's effort.
+ */
+const WARMUP_LINE = /^\s*(?:[-*+•]|\d+[.)]|\|)?\s*(?:warm[\s-]?up|cool[\s-]?down|stretch|mobility)/i;
+
+/**
+ * The hardest effort the plan states, as RPE: the top of an RPE range, or 10
+ * minus the bottom of a reps-in-reserve range. Two things are not read
+ * (review of 10 December 2026): the scale itself ("on an RPE 1-10 scale"),
+ * which read as a stated effort of 10 and met every target, and effort on a
+ * warm-up or cool-down line, which is not the working sets' effort.
+ */
 export function statedEffort(text: string): number | null {
-  const source = plain(String(text ?? ''));
+  const source = plain(String(text ?? ''))
+    .split('\n')
+    .filter((line) => !WARMUP_LINE.test(line))
+    .join('\n');
   const values: number[] = [];
   for (const m of source.matchAll(/\bRPE\s*(?:of|at|:|=|~|about|around|of about)?\s*(\d{1,2}(?:\.\d)?)(?:\s*(?:[-–/]|to)\s*(\d{1,2}(?:\.\d)?))?/gi)) {
+    // "RPE 7/10" is 7 out of ten, not a range up to 10.
+    if (m[2] !== undefined && Number(m[2]) === 10 && /\//.test(m[0])) {
+      values.push(Number(m[1]));
+      continue;
+    }
+    if (m[2] !== undefined && Number(m[2]) - Number(m[1]) > MAX_RPE_RANGE) continue;
     values.push(Number(m[2] ?? m[1]));
   }
   for (const m of source.matchAll(/\bRIR\s*(?:of|:|=|~)?\s*(\d)(?:\s*(?:[-–]|to)\s*\d)?|(?<![\d.])(\d)(?:\s*(?:[-–]|to)\s*\d)?\s*(?:RIR\b|(?:reps?|repetitions?)\s+(?:left\s+)?in\s+(?:the\s+)?(?:reserve|tank))/gi)) {

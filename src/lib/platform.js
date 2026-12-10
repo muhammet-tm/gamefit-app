@@ -12,6 +12,7 @@
 import { Capacitor } from '@capacitor/core';
 import { supabase } from '@/api/supabase';
 import { anyPendingDeletion } from '@/lib/reauth';
+import { rememberOAuthStart } from '@/api/session-url-guard';
 
 export const isNative = Capacitor.isNativePlatform();
 export const platform = Capacitor.getPlatform(); // 'web' | 'ios' | 'android'
@@ -33,12 +34,20 @@ const GOOGLE_RETURN_PATHS = new Set(['/dashboard', '/profile']);
  * `returnTo` picks the screen the web sign-in comes back to; the native
  * return path is chosen by the deep-link handler below.
  */
-export async function signInWithGoogle({ returnTo = '/dashboard' } = {}) {
+export async function signInWithGoogle({ returnTo = '/dashboard', reauth = false } = {}) {
+  // Signing in again before deleting the account: Google is asked to show its
+  // account chooser instead of silently reusing the signed-in Google account,
+  // so the step is a deliberate choice on that device. Google offers no way to
+  // demand its password again (its own guidance is to read auth_time instead),
+  // so this is the most a Google sign-in can ask for.
+  const queryParams = reauth ? { prompt: 'select_account' } : undefined;
   if (!isNative) {
     const path = GOOGLE_RETURN_PATHS.has(returnTo) ? returnTo : '/dashboard';
+    // The return to this tab is only accepted with this marker (src/api/session-url-guard.js).
+    rememberOAuthStart(window.sessionStorage);
     return supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: `${window.location.origin}${path}` },
+      options: { redirectTo: `${window.location.origin}${path}`, ...(queryParams ? { queryParams } : {}) },
     });
   }
 
@@ -48,6 +57,7 @@ export async function signInWithGoogle({ returnTo = '/dashboard' } = {}) {
     options: {
       redirectTo: 'online.gamefit.app://auth-callback',
       skipBrowserRedirect: true,
+      ...(queryParams ? { queryParams } : {}),
     },
   });
   if (error) throw error;

@@ -13,7 +13,7 @@ import { register } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  REAUTH_REQUIRED, REAUTH_WINDOW_SECONDS, CLOCK_SKEW_SECONDS, REAUTH_MESSAGE, SIGN_IN_METHODS,
+  REAUTH_REQUIRED, REAUTH_WINDOW_SECONDS, CLOCK_SKEW_SECONDS, REAUTH_MESSAGE, SIGN_IN_METHODS, SECOND_FACTOR_METHODS,
   bearerToken, decodeJwtPayload, lastSignInAt, checkRecentSignIn,
 } from '../../supabase/functions/_shared/reauth.ts';
 import * as client from '../../src/lib/reauth.js';
@@ -61,11 +61,27 @@ test('reauth: the latest counted sign-in wins, and refreshes, anonymous sessions
     assert.equal(lastSignInAt([{ method, timestamp: NOW }]), null, method);
     assert.equal(lastSignInAt([{ method: 'password', timestamp: NOW - 900 }, { method, timestamp: NOW }]), NOW - 900, `${method} beside an old password`);
   }
-  for (const method of ['password', 'otp', 'magiclink', 'oauth', 'recovery', 'invite', 'email/signup', 'sso/saml', 'web3', 'totp', 'mfa/totp', 'mfa/phone', 'mfa/webauthn']) {
+  for (const method of ['password', 'otp', 'magiclink', 'oauth', 'recovery', 'invite', 'email/signup', 'sso/saml', 'web3']) {
     assert.ok(SIGN_IN_METHODS.has(method), method);
     assert.equal(lastSignInAt([{ method, timestamp: NOW }]), NOW, method);
   }
-  assert.equal(SIGN_IN_METHODS.size, 13, 'a new method is added here on purpose, with a test');
+  assert.equal(SIGN_IN_METHODS.size, 9, 'a new method is added here on purpose, with a test');
+});
+
+test('reauth: a second factor alone never counts, so a TOTP enrolled from a held session cannot delete the account', () => {
+  // Review of 10 December 2026: a signed-in session can enroll and verify a
+  // new TOTP factor with no password, which adds a fresh `totp` entry.
+  for (const method of ['totp', 'mfa/totp', 'mfa/phone', 'mfa/webauthn']) {
+    assert.ok(SECOND_FACTOR_METHODS.has(method), method);
+    assert.ok(!SIGN_IN_METHODS.has(method), method);
+    assert.equal(lastSignInAt([{ method, timestamp: NOW }]), null, `${method} alone`);
+    assert.equal(
+      lastSignInAt([{ method: 'password', timestamp: NOW - 3600 }, { method, timestamp: NOW }]), NOW - 3600,
+      `${method} on top of an old password sign-in leaves the password's time`,
+    );
+  }
+  const held = token([{ method: 'password', timestamp: NOW - 3600 }, { method: 'totp', timestamp: NOW - 5 }]);
+  assert.deepEqual(checkRecentSignIn(held, USER, NOW), { ok: false, reason: 'too_old' }, 'an hour-old password plus a fresh TOTP is refused');
 });
 
 test('reauth: a sign-in time must be a positive, finite number of seconds; the string format of a custom hook has none', () => {
@@ -338,4 +354,41 @@ test('reauth (app): coming back from Google reopens the sheet and deletes nothin
   assert.match(platform, /const GOOGLE_RETURN_PATHS = new Set\(\['\/dashboard', '\/profile'\]\);/);
   assert.ok(platform.includes("GOOGLE_RETURN_PATHS.has(returnTo) ? returnTo : '/dashboard'"), 'not an open redirect');
   assert.ok(platform.includes("anyPendingDeletion(window.sessionStorage) ? '/profile' : '/dashboard'"), 'native returns to Profile too');
+});
+
+// ------------------------------------------------- the new-password screen
+
+test('reset (app): only a session opened from a reset link in the last 30 minutes may set a new password', () => {
+  const session = (amr: unknown) => ({ access_token: jwt({ sub: USER, amr }) });
+  assert.equal(client.RECOVERY_WINDOW_MINUTES, 30);
+  assert.equal(client.isRecentRecoverySession(session([{ method: 'recovery', timestamp: NOW - 60 }]), NOW), true, 'fresh link');
+  assert.equal(client.isRecentRecoverySession(session([{ method: 'recovery', timestamp: NOW - 1800 }]), NOW), true, 'at the boundary');
+  assert.equal(client.isRecentRecoverySession(session([{ method: 'recovery', timestamp: NOW - 1801 }]), NOW), false, 'link opened too long ago');
+  // The finding: an ordinary signed-in session, however recent, is not a reset.
+  for (const method of ['password', 'oauth', 'otp', 'magiclink', 'totp', 'token_refresh']) {
+    assert.equal(client.isRecentRecoverySession(session([{ method, timestamp: NOW - 5 }]), NOW), false, method);
+  }
+  // A recovery session refreshed for days keeps its old entry, which no longer counts.
+  assert.equal(client.isRecentRecoverySession(session([
+    { method: 'recovery', timestamp: NOW - 3 * 86_400 }, { method: 'token_refresh', timestamp: NOW - 5 },
+  ]), NOW), false, 'stale recovery');
+  // The server's own clock decides when the token says it: a phone 10 minutes
+  // slow still opens a fresh link, and a refreshed old session still fails.
+  const issued = (amr: unknown, iat: number) => ({ access_token: jwt({ sub: USER, amr, iat }) });
+  assert.equal(client.isRecentRecoverySession(issued([{ method: 'recovery', timestamp: NOW }], NOW), NOW - 600), true, 'slow device clock');
+  assert.equal(client.isRecentRecoverySession(issued([{ method: 'recovery', timestamp: NOW }], NOW), NOW + 7200), true, 'fast device clock');
+  assert.equal(client.isRecentRecoverySession(issued([{ method: 'recovery', timestamp: NOW - 86_400 }], NOW), NOW), false, 'refreshed a day later');
+  for (const bad of [null, undefined, {}, { access_token: 'not-a-jwt' }, { access_token: jwt({ sub: USER }) }, session('recovery')]) {
+    assert.equal(client.isRecentRecoverySession(bad as never, NOW), false, JSON.stringify(bad) ?? 'undefined');
+  }
+});
+
+test('reset (app): the page decides from the session it is given, on load and on every auth event', () => {
+  const page = source('src/pages/ResetPassword.jsx');
+  assert.match(page, /getSession\(\)\.then\(\(\{ data \}\) => \{[\s\S]*?setHasSession\(isRecentRecoverySession\(data\.session\)\)/);
+  // Signed in without a reset link is said plainly, not as "invalid link".
+  assert.match(page, /if \(!hasSession && signedIn\)[\s\S]*?Use a reset link/);
+  assert.match(page, /onAuthStateChange\(\(event, session\)[\s\S]*?setHasSession\(isRecentRecoverySession\(session\)\)/);
+  assert.doesNotMatch(page, /setHasSession\(true\)/, 'no path opens the form without the check');
+  assert.doesNotMatch(page, /setHasSession\(!!/, 'having a session is not enough');
 });

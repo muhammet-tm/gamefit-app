@@ -23,6 +23,13 @@
 // delete the account. Anything unknown is left out too, so a new method has
 // to be added here on purpose before it can delete an account.
 //
+// Second factors do not count either (review of 10 December 2026). Supabase
+// lets a signed-in session enroll a new TOTP factor and verify it at once,
+// with no password, and the verification adds a fresh `totp` entry to the same
+// session. Counting it let whoever held the session (a shared or stolen
+// phone) delete the account without knowing the password. A second factor can
+// only ever be required in addition to a first-factor sign-in, never instead.
+//
 // Every doubt refuses: no token, a token that does not decode, a token for
 // another user, no usable time, a time too old, or a time further in the
 // future than ordinary clock drift explains.
@@ -42,7 +49,7 @@ export const CLOCK_SKEW_SECONDS = 60;
 export const REAUTH_MESSAGE =
   'For your security, please sign in again before deleting your account. Deleting needs a sign-in from the last 10 minutes.';
 
-/** The AMR methods that are a person proving who they are. */
+/** The AMR methods that are a person proving who they are with a first factor. */
 export const SIGN_IN_METHODS: ReadonlySet<string> = new Set([
   'password',
   'otp',
@@ -53,6 +60,10 @@ export const SIGN_IN_METHODS: ReadonlySet<string> = new Set([
   'email/signup',
   'sso/saml',
   'web3',
+]);
+
+/** Second-factor methods: never a sign-in on their own (see the note at the top). */
+export const SECOND_FACTOR_METHODS: ReadonlySet<string> = new Set([
   'totp',
   'mfa/totp',
   'mfa/phone',

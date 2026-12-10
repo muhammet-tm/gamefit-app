@@ -86,7 +86,7 @@ export default function ReauthPrompt({ userId, onDeleted, onCancel }) {
   const continueWithGoogle = () => {
     setError('');
     rememberPendingDeletion(window.sessionStorage, userId);
-    signInWithGoogle({ returnTo: '/profile' }).catch((err) => {
+    signInWithGoogle({ returnTo: '/profile', reauth: true }).catch((err) => {
       clearPendingDeletion(window.sessionStorage);
       setError(err.message || 'Could not open Google sign-in. Please try again.');
     });

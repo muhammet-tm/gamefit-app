@@ -64,7 +64,10 @@ test('the functions without a Supabase JWT read their bodies through the cap, be
 
 test('create-checkout refuses an account whose bound subscription is live, before creating a session', () => {
   const checkout = source('supabase/functions/create-checkout/index.ts');
-  const check = checkout.indexOf('verifyPremium(profile, stripe)');
+  // Since 10 December 2026 the check covers every subscription of the stored
+  // customer and of any customer with the account's email, not only the bound
+  // one (tests/unit/audit-edge-2026-12-10.test.ts runs it).
+  const check = checkout.indexOf('await liveSubscriptionStatus(stripe, customers)');
   assert.ok(check > 0 && check < checkout.indexOf('stripe.checkout.sessions.create'));
   assert.match(checkout, /json\(\{ error: 'You already have an active Premium subscription\.' \}, 409\)/);
 });

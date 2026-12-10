@@ -3,6 +3,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { Capacitor } from '@capacitor/core';
 import { supabaseClientOptions } from './supabase-options.js';
+import { defaultAuthStorageKey, makeSessionUrlGuard } from './session-url-guard.js';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -13,10 +14,11 @@ if (!url || !anonKey) {
   );
 }
 
-// PKCE in the native shells only; the web keeps the default flow, unchanged.
-// The reasons for both halves are in ./supabase-options.js.
+// PKCE in the native shells only; the web keeps the default flow, with a guard
+// on which sign-in links it accepts. The reasons are in ./supabase-options.js.
+const isNative = Capacitor.isNativePlatform();
 export const supabase = createClient(
-  url, anonKey, supabaseClientOptions(Capacitor.isNativePlatform()),
+  url, anonKey, supabaseClientOptions(isNative, isNative ? undefined : makeSessionUrlGuard({ storageKey: defaultAuthStorageKey(url) })),
 );
 
 /**

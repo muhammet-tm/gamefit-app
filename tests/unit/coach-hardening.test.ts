@@ -473,7 +473,9 @@ test('fix 6: PKCE in the native shells, and no options at all on the web', () =>
   // undefined, not {}: createClient(url, key, undefined) is the call the web app always made.
   assert.equal(supabaseClientOptions(false), undefined);
   const source = read('src/api/supabase.js');
-  assert.match(source, /createClient\(\s*url, anonKey, supabaseClientOptions\(Capacitor\.isNativePlatform\(\)\),?\s*\)/);
+  // The web half gained a guard on sign-in links (tests/unit/session-url-guard.test.ts).
+  assert.match(source, /const isNative = Capacitor\.isNativePlatform\(\);/);
+  assert.match(source, /createClient\(\s*url, anonKey, supabaseClientOptions\(isNative, isNative \? undefined : makeSessionUrlGuard\(/);
   assert.equal(source.split('createClient(').length - 1, 1, 'one client');
   assert.ok(!/flowType/.test(source), 'the flow is decided in supabase-options.js only');
   // The native handler exchanges a code, which is what PKCE returns.

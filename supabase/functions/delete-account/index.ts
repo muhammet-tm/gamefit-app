@@ -8,9 +8,73 @@
 // Nothing happens unless the caller signed in within the last 10 minutes
 // (10 December 2026, _shared/reauth.ts).
 import Stripe from 'npm:stripe@14.21.0';
-import { withCors, json, getUser, getProfile, serviceClient } from '../_shared/helpers.ts';
+import { withCors, json, getUser, serviceClient } from '../_shared/helpers.ts';
 import { endSubscription } from '../_shared/stripe-cancel.ts';
 import { checkRecentSignIn, REAUTH_MESSAGE, REAUTH_REQUIRED } from '../_shared/reauth.ts';
+import { MAX_SMALL_BODY_BYTES, readJsonBody } from '../_shared/request-body.ts';
+
+/**
+ * The caller's profile, or null when the account has no profile row. Throws
+ * when the read itself fails.
+ *
+ * Deliberately not the shared helper of the same name in helpers.ts, which
+ * answers null for both. Here the difference decides whether a subscription
+ * is cancelled: a profile read that timed out used to look like "no
+ * subscription", so the account was deleted while Stripe kept billing it
+ * (security review, 10 December 2026).
+ */
+async function getProfile(userId: string): Promise<{ stripe_subscription_id: string | null } | null> {
+  const { data, error } = await serviceClient()
+    .from('profiles')
+    .select('stripe_subscription_id')
+    .eq('id', userId)
+    .maybeSingle();
+  if (error) throw new Error(`profile read failed: ${error.message}`);
+  return data;
+}
+
+type Bucket = ReturnType<ReturnType<typeof serviceClient>['storage']['from']>;
+
+const PHOTO_PAGE = 100;
+/** Folder levels walked below the user's own folder. */
+const PHOTO_MAX_DEPTH = 5;
+const PHOTO_MAX_OBJECTS = 10_000;
+
+/**
+ * Every object path under `root`, walking into folders. `complete` is false
+ * when a limit stopped the walk, so something may be left.
+ *
+ * The storage policy checks only the first folder of a path, so a client can
+ * store `<uid>/a/b.jpg`. A flat list of `<uid>` returns `a` as a folder entry
+ * (its `id` is null), and removing `<uid>/a` removes nothing, so the photo
+ * outlived the account (security review, 10 December 2026).
+ */
+async function objectPaths(bucket: Bucket, root: string): Promise<{ paths: string[]; complete: boolean }> {
+  const paths: string[] = [];
+  const folders = [{ prefix: root, depth: 0 }];
+  let complete = true;
+  while (folders.length > 0) {
+    const { prefix, depth } = folders.pop()!;
+    for (let offset = 0; ; offset += PHOTO_PAGE) {
+      const { data, error } = await bucket.list(prefix, { limit: PHOTO_PAGE, offset });
+      if (error) throw error;
+      const entries = data ?? [];
+      for (const entry of entries) {
+        const path = `${prefix}/${entry.name}`;
+        if (entry.id !== null) {
+          paths.push(path);
+          if (paths.length >= PHOTO_MAX_OBJECTS) return { paths, complete: false };
+        } else if (depth < PHOTO_MAX_DEPTH) {
+          folders.push({ prefix: path, depth: depth + 1 });
+        } else {
+          complete = false;
+        }
+      }
+      if (entries.length < PHOTO_PAGE) break;
+    }
+  }
+  return { paths, complete };
+}
 
 Deno.serve(withCors(async (req) => {
 
@@ -18,7 +82,12 @@ Deno.serve(withCors(async (req) => {
     const user = await getUser(req);
     if (!user) return json({ error: 'Unauthorized' }, 401);
 
-    const { confirm } = await req.json().catch(() => ({}));
+    // Read with the same small cap as the other functions; the body is one
+    // word. A body that is missing or not JSON still means "not confirmed".
+    const read = await readJsonBody(req, MAX_SMALL_BODY_BYTES).catch(() => null);
+    if (read?.tooLarge) return json({ error: 'This request is too large.' }, 413);
+    const body = read && !read.tooLarge ? read.value : null;
+    const confirm = body && typeof body === 'object' ? (body as { confirm?: unknown }).confirm : undefined;
     if (confirm !== 'DELETE') {
       return json({ error: 'Confirmation required' }, 400);
     }
@@ -36,7 +105,17 @@ Deno.serve(withCors(async (req) => {
       return json({ error: REAUTH_MESSAGE, code: REAUTH_REQUIRED }, 403);
     }
 
-    const profile = await getProfile(user.id);
+    // Only "no profile row" means "no subscription". A read that failed says
+    // nothing about the subscription, so nothing is touched.
+    let profile: Awaited<ReturnType<typeof getProfile>>;
+    try {
+      profile = await getProfile(user.id);
+    } catch (e) {
+      console.error('delete-account: profile not read, nothing deleted:', (e as Error).message);
+      return json({
+        error: 'Your account could not be checked right now, so nothing was deleted. Please try again in a few minutes.',
+      }, 503);
+    }
 
     // End the subscription first, so billing stops. If that cannot be
     // established, nothing is deleted: the profile holds the only copy of the
@@ -64,35 +143,26 @@ Deno.serve(withCors(async (req) => {
     // remainder. A premium account can analyse up to 30 meals a day, so the
     // threshold is reachable in under a week of normal use.
     //
+    // It also used to list only the top level of the user's folder; nested
+    // folders are now walked (objectPaths above), within fixed limits.
+    //
     // Deletion is still best effort: if storage is unavailable we proceed, on
     // the grounds that half-erasing is better than refusing to erase. Anything
     // left behind is logged loudly rather than swallowed.
     try {
       const storage = serviceClient().storage.from('meal-photos');
-      const PAGE = 100;
-      let offset = 0;
+      // Listed in full first, then removed: removing while listing would
+      // shift the pages under the walk.
+      const { paths, complete } = await objectPaths(storage, user.id);
       let removed = 0;
-      for (;;) {
-        const { data: files, error: listError } = await storage.list(user.id, {
-          limit: PAGE,
-          offset,
-        });
-        if (listError) throw listError;
-        if (!files?.length) break;
-        const { error: removeError } = await storage.remove(
-          files.map((f) => `${user.id}/${f.name}`),
-        );
+      for (let i = 0; i < paths.length; i += PHOTO_PAGE) {
+        const batch = paths.slice(i, i + PHOTO_PAGE);
+        const { error: removeError } = await storage.remove(batch);
         if (removeError) throw removeError;
-        removed += files.length;
-        // A full page means there may be more. Removing the page shifts the
-        // window, so the offset deliberately stays at 0 rather than advancing.
-        if (files.length < PAGE) break;
-        offset = 0;
-        // Guard against a pathological loop if a remove silently no-ops.
-        if (removed > 10_000) {
-          console.warn(`Photo cleanup stopped at ${removed} files for ${user.id}`);
-          break;
-        }
+        removed += batch.length;
+      }
+      if (!complete) {
+        console.warn(`Photo cleanup stopped at a limit for ${user.id} after ${removed} file(s); some may remain`);
       }
       console.log(`Removed ${removed} meal photo(s) for ${user.id}`);
     } catch (e) {

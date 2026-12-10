@@ -22,13 +22,22 @@
  * the link, and with PKCE what it receives is a code that is useless without
  * the verifier stored inside this app.
  *
- * Web. Left exactly as it was: no options at all, the default flow. With PKCE
- * the verifier lives in the browser that started the flow, so an email
- * confirmation or password-reset link opened in a different browser or on a
- * different device (which is what people do: sign up on a laptop, open the
- * mail on a phone) would fail to exchange. The implicit flow has no such
- * requirement, and the web app's existing links depend on it.
+ * Web. The default flow. With PKCE the verifier lives in the browser that
+ * started the flow, so an email confirmation or password-reset link opened in
+ * a different browser or on a different device (which is what people do: sign
+ * up on a laptop, open the mail on a phone) would fail to exchange. The
+ * implicit flow has no such requirement, and the web app's existing links
+ * depend on it.
+ *
+ * The implicit flow does accept a session from any link, though, so the web
+ * client is given `detectSessionInUrl`: the guard in ./session-url-guard.js,
+ * which decides which links may sign this browser in (security audit of 10
+ * December 2026). Nothing else about the web client changes.
+ *
+ * @param {boolean} isNative
+ * @param {((url: URL, params: Record<string, string>) => boolean) | undefined} detectSessionInUrl
  */
-export function supabaseClientOptions(isNative) {
-  return isNative ? { auth: { flowType: 'pkce' } } : undefined;
+export function supabaseClientOptions(isNative, detectSessionInUrl) {
+  if (isNative) return { auth: { flowType: 'pkce' } };
+  return detectSessionInUrl ? { auth: { detectSessionInUrl } } : undefined;
 }

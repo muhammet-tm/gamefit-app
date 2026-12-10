@@ -2264,9 +2264,11 @@ no finding. This phase fixes its hardening notes that need no migration:
   Link or pricing table opened with `?client_reference_id=<someone's id>` has
   no per-session metadata, so it binds nobody.
 - **One live subscription per account.** `create-checkout` answers 409 when
-  `verifyPremium` finds the bound subscription active or trialing (a live
-  Stripe lookup, as in `coach-g`). If the profile cannot be read, checkout
-  proceeds as before.
+  the account's stored Stripe customer, or any customer with its email, has a
+  subscription that is active, trialing, past_due, incomplete or unpaid, and
+  reuses the stored customer (`customer:`) instead of creating a new one. If
+  the profile cannot be read it answers 503 and starts nothing (changed in
+  phase 27; it used to proceed).
 - **No tokens in monitoring or analytics.** The web client uses the implicit
   flow, so after a sign-in the URL fragment holds session tokens.
   `src/lib/scrub-url.js` strips the query and fragment from every URL Sentry
@@ -2317,6 +2319,61 @@ completed after its account was deleted is not cancelled, the hosted
 failed-run Playwright reports from before 520dea2 may hold QA credentials
 until about 12 December 2026 (delete them and change the QA password if the
 E2E secrets were set then).
+
+## Phase 27: review and audit fixes (branch `fix/review-2026-12-10`, 10 December 2026)
+
+Seven findings from the chapter-revision code review plus a four-part audit
+(database, Edge Functions, frontend and config, app logic) of `b961c4f`.
+Code-only fixes are in this branch; the database findings need migrations and
+were held for the owner's decision (listed at the end).
+
+- **Re-authentication.** `_shared/reauth.ts`: second factors (`totp`,
+  `mfa/*`) never count as a recent sign-in; a held session could enroll TOTP
+  with no password and delete the account. `/reset-password` opens its form
+  only for a session whose `amr` has a `recovery` entry from the last 30
+  minutes (`isRecentRecoverySession` in `src/lib/reauth.js`); the server half
+  is the hosted "Secure password change" setting. Google re-auth asks for the
+  account chooser (`prompt: 'select_account'`); Google offers no forced
+  password prompt.
+- **Login CSRF.** `src/api/session-url-guard.js` is the web client's
+  `detectSessionInUrl`. A URL fragment with tokens is accepted only if it does
+  not replace a different stored user, an email link lands on its own path
+  (recovery on `/reset-password`, others on `/login`), and a Google return
+  (`/dashboard`, `/profile`) finds the marker `signInWithGoogle` sets in
+  sessionStorage. Refused fragments are wiped from the address bar. Residual:
+  a signed-out browser can still be signed in by a crafted confirmation link;
+  closing it needs `token_hash` email templates (owner, dashboard).
+- **Progression.** Targets need a recorded age >= 18 and BMI >= 18.5
+  (`recordedAdultWithHealthyBmi`); standard sets per session are capped by
+  level (16/20/22), which changes none of the six evaluation profiles; the
+  plan reader ignores RPE scale ranges, warm-up lines' effort, and list lines
+  with a set count but no reps or time; the one retry keeps a safety-clean
+  first plan unless the retry is clean and misses fewer targets (new action
+  `first_answer_kept`); a throwing retry is a failed retry; each Anthropic
+  call times out after 60 s so the refund path runs. Replaying the 198 logged
+  answers of the 10 December adaptability run: no reader decision changed in
+  264 checks; the retry rule would have kept the first plan in 3 of 11
+  retries.
+- **Edge Functions.** `create-checkout` (above; price filter licensed +
+  interval_count 1); `delete-account` reads the profile with an error check
+  (503 before any change), caps the body, and removes nested photo folders;
+  `strava-auth` fetches time out after 15 s.
+- **App.** Completion screen uses its own save result; the workout timer runs
+  on the wall clock; badges come from `user.badges` and the total from an
+  exact count; Profile awaits its save and fills the form from the loaded
+  user; premium is polled after checkout; pull-to-refresh reloads; level 10
+  shows a full ring; PostHog `disable_capture_url_hashes` and
+  `disable_session_recording`; Android `allowBackup="false"`.
+
+Held for the owner (each needs a migration or a product decision): per-user
+row and size limits on `meal_logs`, `coach_feedback`, profile text columns and
+photo count; a decline-blocks-reinvite table for friends; locks in `log_pr`
+and `respond_to_friend_invite`; revoke `log_pr` from anon and TRUNCATE etc.
+from client roles; a one-segment storage insert policy; a per-user Strava
+throttle; a Stripe billing portal (no way to cancel today); Premium shown from
+the server's live check rather than `account_type`; streak calendar in Dubai
+days; CSP pinned to the project's Supabase origin with a report endpoint, and
+a meta CSP for the native shells; Stripe live keys before public traffic.
 
 ## Sibling project: the marketing site (started 2026-08-08)
 

@@ -27,7 +27,7 @@ import { shouldOpenOnboarding, markOnboardingOpened } from '@/lib/onboardingGate
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { user, workouts, unreadCount, theme, toggleTheme, loading, isAuthenticated } = useGameFit();
+  const { user, workouts, unreadCount, theme, toggleTheme, loading, isAuthenticated, refreshUser } = useGameFit();
   const [showNotifs, setShowNotifs] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -40,10 +40,15 @@ export default function Dashboard() {
     navigate('/onboarding', { replace: true });
   }, [loading, isAuthenticated, user, navigate]);
 
+  // Reads the profile and recent workouts from the server again. It used to
+  // wait 1.5 s and reload nothing.
   const handlePullRefresh = async () => {
     setRefreshing(true);
-    await new Promise(r => setTimeout(r, 1500));
-    setRefreshing(false);
+    try {
+      await refreshUser();
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const level = user.current_level;
@@ -51,8 +56,13 @@ export default function Dashboard() {
   const nextLevelXP = getNextLevelXP(level);
   const rank = getRank(level);
   const title = rank.display;
-  const nextTitle = level >= 10 ? rank.display : getRank(level + 1).display;
+  // Level 10 is the top rank and has no next threshold: getNextLevelXP(10) is
+  // its own floor, which drew an empty ring (0 of 0) over "0 XP past the top
+  // rank". There the ring is full and the figure is the XP earned past it.
+  const maxed = level >= 10;
+  const nextTitle = maxed ? rank.display : getRank(level + 1).display;
   const xpToGo = Math.max(nextLevelXP - user.total_xp, 0);
+  const xpPastTop = Math.max(user.total_xp - currentLevelXP, 0);
 
   // One primary action, then three quiet ones. These used to be four equally
   // weighted cards in four different accent colours, which is a colour with no
@@ -115,9 +125,11 @@ export default function Dashboard() {
           initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.42 }}
         >
           <XPRing
-            value={user.total_xp - currentLevelXP}
-            max={nextLevelXP - currentLevelXP}
-            label={`${user.total_xp.toLocaleString()} XP. ${xpToGo.toLocaleString()} XP to ${nextTitle}`}
+            value={maxed ? 1 : user.total_xp - currentLevelXP}
+            max={maxed ? 1 : nextLevelXP - currentLevelXP}
+            label={maxed
+              ? `${user.total_xp.toLocaleString()} XP. Top rank reached`
+              : `${user.total_xp.toLocaleString()} XP. ${xpToGo.toLocaleString()} XP to ${nextTitle}`}
           >
             {/* The ring is a readout, not a link, so the avatar keeps its
                 own tap reaction without a competing target. The athlete
@@ -142,10 +154,10 @@ export default function Dashboard() {
           <p className="mt-1 flex items-baseline gap-2">
             <span className="font-heading text-5xl font-extrabold leading-none tabular-nums tracking-[-0.03em]"
               style={{ color: 'var(--gf-text-primary)' }}>
-              {xpToGo.toLocaleString()}
+              {(maxed ? xpPastTop : xpToGo).toLocaleString()}
             </span>
             <span className="font-body text-sm" style={{ color: 'var(--gf-text-secondary)' }}>
-              {level >= 10 ? 'XP past the top rank' : `XP to ${nextTitle}`}
+              {maxed ? 'XP past the top rank' : `XP to ${nextTitle}`}
             </span>
           </p>
           <p className="mt-1 font-mono text-xs tabular-nums" style={{ color: 'var(--gf-text-secondary)' }}>
