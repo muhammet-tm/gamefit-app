@@ -334,3 +334,50 @@ test('17: Finish Early below the shortest workout logs nothing and says so', asy
   const finish = between(train, 'const finishWorkout = () => {', '\n  };');
   assert.match(finish, /const xp = calcXP\(minutes, intensity\);/);
 });
+
+// ================================================== 7. calendar in Dubai days
+
+test('7: the calendar month runs from Dubai midnight to Dubai midnight', async () => {
+  const { dubaiMonthWindow, dubaiToday, monthGrid } = await import('../../src/lib/streakCalendar.js');
+  const [start, end] = dubaiMonthWindow(2026, 11); // December 2026
+  assert.equal(start.toISOString(), '2026-11-30T20:00:00.000Z');
+  assert.equal(end.toISOString(), '2026-12-31T20:00:00.000Z');
+  // 21:00 UTC on 30 November is already 1 December in Dubai.
+  assert.deepEqual(dubaiToday(new Date('2026-11-30T21:00:00Z')), { year: 2026, month: 11, day: 1 });
+  assert.deepEqual(dubaiToday(new Date('2026-11-30T19:59:00Z')), { year: 2026, month: 10, day: 30 });
+  assert.deepEqual(monthGrid(2026, 11), { daysInMonth: 31, firstWeekday: 1, label: 'December 2026' });
+  assert.equal(monthGrid(2028, 1).daysInMonth, 29);
+});
+
+test('7: a workout lights the Dubai day the server counted, not the device\'s', async () => {
+  const { activeDubaiDays } = await import('../../src/lib/streakCalendar.js');
+  const days = activeDubaiDays([
+    '2026-12-04T21:30:00Z', // 01:30 on 5 December in Dubai (the 4th in UTC and in London)
+    '2026-12-10T19:00:00Z', // 23:00 on 10 December in Dubai
+    '2026-11-30T20:30:00Z', // 00:30 on 1 December in Dubai
+    '2026-12-31T20:30:00Z', // 1 January 2027 in Dubai: not this month
+    'not a date',
+  ], 2026, 11);
+  assert.deepEqual([...days].sort((a, b) => a - b), [1, 5, 10]);
+});
+
+test('7: the month arrows stop at the current Dubai month', async () => {
+  const { shiftMonth } = await import('../../src/lib/streakCalendar.js');
+  const now = new Date('2026-12-11T08:00:00Z');
+  assert.deepEqual(shiftMonth({ year: 2026, month: 11 }, 1, now), { year: 2026, month: 11 });
+  assert.deepEqual(shiftMonth({ year: 2026, month: 11 }, -1, now), { year: 2026, month: 10 });
+  assert.deepEqual(shiftMonth({ year: 2026, month: 0 }, -1, now), { year: 2025, month: 11 });
+  assert.deepEqual(shiftMonth({ year: 2026, month: 10 }, 1, now), { year: 2026, month: 11 });
+  // At 21:00 UTC on 31 December it is already January in Dubai.
+  assert.deepEqual(shiftMonth({ year: 2026, month: 11 }, 1, new Date('2026-12-31T21:00:00Z')), { year: 2027, month: 0 });
+});
+
+test('7: the calendar and the coach read Dubai days, not the device\'s', () => {
+  const cal = source('src/components/gamefit/StreakCalendar.jsx');
+  assert.doesNotMatch(cal, /getDate\(\)|getMonth\(\)|getFullYear\(\)|getDay\(\)/, 'no device-time-zone calendar fields');
+  assert.match(cal, /dubaiMonthWindow\(view\.year, view\.month\)/);
+  assert.match(cal, /activeDubaiDays\(/);
+  const coach = source('src/lib/coach.js');
+  assert.doesNotMatch(coach, /getHours\(\)|getDate\(\)/);
+  assert.match(coach, /ends at midnight UAE time/);
+});

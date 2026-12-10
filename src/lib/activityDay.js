@@ -39,6 +39,11 @@ export function dubaiMonth(date = new Date()) {
 // Asia/Dubai is UTC+4 all year: the UAE keeps no daylight saving time.
 const DUBAI_OFFSET_MS = 4 * 3_600_000;
 
+/** The hour of the day (0 to 23) in Dubai at the given instant. */
+export function dubaiHour(date = new Date()) {
+  return new Date(date.getTime() + DUBAI_OFFSET_MS).getUTCHours();
+}
+
 /**
  * The instant the current Dubai week began: Monday 00:00 in Dubai, which is
  * Sunday 20:00 UTC. The weekly leaderboard counts from the same instant

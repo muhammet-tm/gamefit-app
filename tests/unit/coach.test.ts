@@ -9,11 +9,14 @@ import { COACH_NAME, coachMoment, completionLine } from '../../src/lib/coach.js'
 import { POSES, POSE_NAMES } from '../../src/components/brand/pupRig.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-// A fixed evening and a fixed morning, local time, so the streak rule is testable.
-const EVENING = new Date(2026, 10, 15, 20, 0);
-const MORNING = new Date(2026, 10, 15, 9, 0);
-const TODAY = new Date(2026, 10, 15, 7, 30).toISOString();
-const YESTERDAY = new Date(2026, 10, 14, 18, 0).toISOString();
+// A fixed evening and a fixed morning in Dubai (UTC+4), whatever time zone
+// the tests run in. Since 11 December 2026 the coach's days and evening are
+// Dubai's, the calendar the server counts the streak in; they were the
+// device's own (finding 7 of the 10 December 2026 app audit).
+const EVENING = new Date('2026-11-15T16:00:00Z'); // 20:00 in Dubai
+const MORNING = new Date('2026-11-15T05:00:00Z'); // 09:00 in Dubai
+const TODAY = '2026-11-15T03:30:00Z';              // 07:30 in Dubai
+const YESTERDAY = '2026-11-14T14:00:00Z';          // 18:00 in Dubai, 14 November
 
 test('a new player is waved at and pointed to the first workout', () => {
   const m = coachMoment({}, MORNING);
@@ -40,6 +43,20 @@ test('a live streak is only flagged as at risk in the evening', () => {
   assert.equal(evening.pose, 'worried');
   assert.match(evening.line, /4-day streak/);
   assert.equal(coachMoment(user, MORNING).pose, 'point');
+});
+
+test('the streak warning names UAE midnight, and the evening and the day are Dubai\'s', () => {
+  const user = { last_workout_date: YESTERDAY, weekly_workout_count: 1, weekly_goal: 3, current_streak: 4 };
+  assert.equal(coachMoment(user, EVENING).line, 'Your 4-day streak ends at midnight UAE time. Ten minutes keeps it alive.');
+  // 17:59 and 18:00 in Dubai, whatever the device's clock says.
+  assert.equal(coachMoment(user, new Date('2026-11-15T13:59:00Z')).pose, 'point');
+  assert.equal(coachMoment(user, new Date('2026-11-15T14:00:00Z')).pose, 'worried');
+  // A workout at 21:30 UTC on the 14th was on the 15th in Dubai: today, not yesterday.
+  const lateUtc = { ...user, last_workout_date: '2026-11-14T21:30:00Z' };
+  assert.equal(coachMoment(lateUtc, MORNING).pose, 'thumbsUp');
+  // And one at 19:30 UTC on the 14th was still the 14th in Dubai.
+  const earlyUtc = { ...user, last_workout_date: '2026-11-14T19:30:00Z' };
+  assert.equal(coachMoment(earlyUtc, MORNING).pose, 'point');
 });
 
 test('the remaining count is spelled out, with a singular for the last one', () => {

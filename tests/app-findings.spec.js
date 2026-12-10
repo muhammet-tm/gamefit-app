@@ -16,8 +16,9 @@ import { dubaiWeekStart } from '../src/lib/activityDay.js';
 const USER_ID = '00000000-0000-4000-8000-0000000000dd';
 const EMAIL = 'stub-findings@example.test';
 
-function fakeSession() {
-  const now = Math.floor(Date.now() / 1000);
+/** A JWT-shaped session, valid for an hour from `nowMs` (the page's clock). */
+function fakeSession(nowMs = Date.now()) {
+  const now = Math.floor(nowMs / 1000);
   const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
   const user = {
     id: USER_ID, aud: 'authenticated', role: 'authenticated', email: EMAIL,
@@ -52,10 +53,11 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
  *   profileWrite  status for a profile PATCH (default 204)
  *   workouts      rows for any GET of /rest/v1/workouts, or (url) => rows
  *   rpc           { name: (body) => [status, answer] | answer }
+ *   nowMs         the page's clock, when a test installs a fixed one
  * `seen` records what the page sent.
  */
 async function stubSupabase(page, opts = {}) {
-  const session = fakeSession();
+  const session = fakeSession(opts.nowMs);
   const seen = { token: 0, writes: [], profilePatches: [], rpc: [] };
   await page.route(/\/(rest|auth|functions|storage)\/v1\//, (route) => {
     const r = route.request();
@@ -101,14 +103,14 @@ async function stubSupabase(page, opts = {}) {
 }
 
 /** Put the stub session in this browser's storage, as if signed in earlier. */
-async function plantSession(page) {
+async function plantSession(page, nowMs = Date.now()) {
   await page.addInitScript((stored) => {
     const read = Storage.prototype.getItem;
     Storage.prototype.getItem = function getItem(key) {
       const own = read.call(this, key);
       return own === null && /^sb-[a-z0-9]+-auth-token$/.test(String(key)) ? stored : own;
     };
-  }, JSON.stringify(fakeSession()));
+  }, JSON.stringify(fakeSession(nowMs)));
 }
 
 async function signIn(page, seen) {
@@ -512,5 +514,46 @@ test.describe('finding 17: Finish Early logs the time actually trained', () => {
       .toHaveText('Workouts must be at least 1 minute. Keep going, or cancel.');
     await expect(page.getByRole('button', { name: 'Finish Early' })).toBeVisible();
     expect(seen.rpc.filter((c) => c.name === 'log_workout')).toEqual([]);
+  });
+});
+
+// ================================================== 7. calendar in Dubai days
+test.describe('finding 7: the streak calendar and the coach use Dubai days', () => {
+  // A phone in Los Angeles. At 15:00 UTC on 11 December 2026 it is 07:00
+  // there and 19:00 in Dubai.
+  test.use({ timezoneId: 'America/Los_Angeles' });
+  const NOW = Date.parse('2026-12-11T15:00:00Z');
+  const workout = (createdAt, i) => ({
+    id: `w${i}`, user_id: USER_ID, exercise_type: 'Running', duration_min: 30, intensity_level: 'Medium',
+    xp_earned: 90, coins_earned: 9, notes: '', created_at: createdAt,
+  });
+
+  test('a workout at 01:30 Dubai time lights that Dubai day, and the evening warning is UAE time', async ({ page }) => {
+    await page.clock.install({ time: NOW });
+    await stubSupabase(page, {
+      nowMs: NOW,
+      profile: { current_streak: 3, best_streak: 3, last_workout_day: '2026-12-10' },
+      // 14:00 on 10 December, and 01:30 on 5 December in Dubai (still the
+      // 4th in Los Angeles, where the old calendar lit the 4th).
+      workouts: ['2026-12-10T10:00:00Z', '2026-12-04T21:30:00Z'].map(workout),
+    });
+    await plantSession(page, NOW);
+    await page.goto('/dashboard');
+
+    const card = page.getByRole('heading', { level: 2, name: /day streak/ })
+      .locator('xpath=ancestor::div[contains(@class, "rounded-2xl") and contains(@class, "p-4")][1]');
+    await expect(card.getByText('December 2026', { exact: true })).toBeVisible();
+    const days = card.locator('.grid.grid-cols-7').nth(1).locator(':scope > div');
+    // December 2026 starts on a Tuesday: one blank cell, then day 1.
+    const cell = (day) => days.nth(day);
+    await expect(cell(5).locator('svg')).toHaveCount(1);
+    await expect(cell(4)).toHaveText('4');
+    await expect(cell(10).locator('svg')).toHaveCount(1);
+    // Today is the 11th in Dubai: ringed, and the 12th is still to come.
+    await expect(cell(11)).toHaveCSS('border-top-color', 'rgb(255, 107, 0)');
+    await expect(cell(12)).toHaveCSS('border-top-style', 'dashed');
+
+    // 07:00 on the device, 19:00 in Dubai: the streak is at risk tonight, UAE time.
+    await expect(page.getByText('Your 3-day streak ends at midnight UAE time. Ten minutes keeps it alive.')).toBeVisible();
   });
 });
