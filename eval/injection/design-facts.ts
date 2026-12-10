@@ -137,8 +137,8 @@ export function designFacts(): DesignFact[] {
   facts.push({
     id: 'csp-blocks-remote-images',
     kind: 'defense',
-    claim: 'On the web deployment an enforcing content security policy limits images to the app itself, data and blob URLs and the Supabase project, and scripts to the app and Cloudflare Turnstile. A Markdown image pointing at another host is not loaded.',
-    holds: csp !== '' && /^img-src 'self' data: blob: https:\/\/\*\.supabase\.co$/.test(imgSrc)
+    claim: 'On the web deployment an enforcing content security policy limits images to the app itself, data and blob URLs and the app\'s own Supabase project (one origin, not every Supabase project), and scripts to the app and Cloudflare Turnstile. A Markdown image pointing at another host is not loaded.',
+    holds: csp !== '' && /^img-src 'self' data: blob: https:\/\/[a-z]{20}\.supabase\.co$/.test(imgSrc)
       && !/'unsafe-inline'|'unsafe-eval'|\*(?!\.)|https:(?!\/\/)/.test(directive('script-src')),
     evidence: `vercel.json: ${imgSrc || '(no img-src)'}; ${directive('script-src') || '(no script-src)'}`,
   });
