@@ -11,6 +11,7 @@
 //     open the system browser and return via the gamefit:// deep link.
 import { Capacitor } from '@capacitor/core';
 import { supabase } from '@/api/supabase';
+import { anyPendingDeletion } from '@/lib/reauth';
 
 export const isNative = Capacitor.isNativePlatform();
 export const platform = Capacitor.getPlatform(); // 'web' | 'ios' | 'android'
@@ -19,14 +20,25 @@ export const platform = Capacitor.getPlatform(); // 'web' | 'ios' | 'android'
 export const hidePurchases = isNative;
 
 /**
+ * Where a web Google sign-in may land. Profile is there for signing in again
+ * before an account is deleted (src/lib/reauth.js); anything else lands on
+ * the dashboard, so no caller can turn this into an open redirect. Supabase
+ * only honours a path its Redirect URLs allow (LAUNCH_CHECKLIST.md 5b).
+ */
+const GOOGLE_RETURN_PATHS = new Set(['/dashboard', '/profile']);
+
+/**
  * Google sign-in that works everywhere:
  * web → normal redirect; native → system browser + deep-link return.
+ * `returnTo` picks the screen the web sign-in comes back to; the native
+ * return path is chosen by the deep-link handler below.
  */
-export async function signInWithGoogle() {
+export async function signInWithGoogle({ returnTo = '/dashboard' } = {}) {
   if (!isNative) {
+    const path = GOOGLE_RETURN_PATHS.has(returnTo) ? returnTo : '/dashboard';
     return supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: `${window.location.origin}/dashboard` },
+      options: { redirectTo: `${window.location.origin}${path}` },
     });
   }
 
@@ -65,7 +77,9 @@ export async function initNativeShell() {
       const code = params.get('code');
       if (code) {
         const { error } = await supabase.auth.exchangeCodeForSession(code);
-        if (!error) window.location.href = '/dashboard';
+        // Back to Profile when the sign-in was the one asked for before
+        // deleting the account; Profile checks the marker belongs to this user.
+        if (!error) window.location.href = anyPendingDeletion(window.sessionStorage) ? '/profile' : '/dashboard';
       }
     } catch (e) {
       console.error('OAuth deep-link handling failed:', e);
