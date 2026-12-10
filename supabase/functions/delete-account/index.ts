@@ -5,9 +5,12 @@
 // The profiles row and all child rows (workouts, meal_logs, ai_request_logs,
 // coin_transactions, strava_connections) cascade from auth.users. An active
 // Stripe subscription is cancelled first so nobody keeps getting charged.
+// Nothing happens unless the caller signed in within the last 10 minutes
+// (10 December 2026, _shared/reauth.ts).
 import Stripe from 'npm:stripe@14.21.0';
 import { withCors, json, getUser, getProfile, serviceClient } from '../_shared/helpers.ts';
 import { endSubscription } from '../_shared/stripe-cancel.ts';
+import { checkRecentSignIn, REAUTH_MESSAGE, REAUTH_REQUIRED } from '../_shared/reauth.ts';
 
 Deno.serve(withCors(async (req) => {
 
@@ -18,6 +21,19 @@ Deno.serve(withCors(async (req) => {
     const { confirm } = await req.json().catch(() => ({}));
     if (confirm !== 'DELETE') {
       return json({ error: 'Confirmation required' }, 400);
+    }
+
+    // A recent sign-in, before anything is touched: deleting cannot be undone,
+    // so a session left open on a shared or stolen phone is not enough. The
+    // access token's amr claim says when this session was signed in; it has
+    // to be within the last 10 minutes. getUser() above sent this same header
+    // to Supabase Auth, which verified it, so reading its payload is safe.
+    // The app answers REAUTH_REQUIRED by asking for the password (or Google)
+    // and trying again. See _shared/reauth.ts.
+    const recent = checkRecentSignIn(req.headers.get('Authorization'), user.id, Date.now() / 1000);
+    if (!recent.ok) {
+      console.warn(`delete-account: recent sign-in required (${recent.reason}), nothing deleted`);
+      return json({ error: REAUTH_MESSAGE, code: REAUTH_REQUIRED }, 403);
     }
 
     const profile = await getProfile(user.id);
