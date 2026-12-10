@@ -6,26 +6,22 @@
 // person who confirmed their email by link and then signed in skipped the
 // wizard entirely and met a profile of defaults.
 //
-// The redirect happens once per browser session and per account. Onboarding
-// saves optimistically and reverts on a failed write, so a gate that fired on
-// every visit would bounce someone whose save had failed straight back to
-// step one, with their answers gone.
-
-const KEY_PREFIX = 'gf_onboarding_prompted:';
+// The redirect happens on every visit to the dashboard until onboarding is
+// complete (app audit of 10 December 2026, finding 15). It used to happen
+// once per browser session, because the wizard swallowed a failed save and
+// went on to the dashboard: a gate that fired every time would have sent the
+// person back to step one with their answers gone. The wizard now stays on
+// its last step, with the answers, until the save succeeds, so the once-only
+// rule only served to leave an unfinished account off the global and weekly
+// boards (which rank onboarded players only) for the rest of the session.
 
 /** True when the dashboard should hand over to /onboarding now. */
-export function shouldOpenOnboarding({ loading, isAuthenticated, user }, storage) {
+export function shouldOpenOnboarding({ loading, isAuthenticated, user }) {
   if (loading || !isAuthenticated || !user?.id) return false;
-  if (user.onboarding_complete) return false;
-  try {
-    if (storage?.getItem(KEY_PREFIX + user.id)) return false;
-  } catch (_) { /* storage unavailable: still redirect, once per page load */ }
-  return true;
-}
-
-/** Records that this session already offered the wizard to this account. */
-export function markOnboardingOpened(userId, storage) {
-  try {
-    storage?.setItem(KEY_PREFIX + userId, '1');
-  } catch (_) { /* private mode or quota: the redirect may repeat once */ }
+  // joined_at is the profile row's created_at, which is never null. Without
+  // it the profile did not load, and a profile that did not load says
+  // nothing about onboarding: an onboarded player must not be sent to the
+  // wizard, whose last step would overwrite their answers.
+  if (!user.joined_at) return false;
+  return !user.onboarding_complete;
 }

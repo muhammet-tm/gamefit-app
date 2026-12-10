@@ -206,3 +206,54 @@ test('14: the weekly "Top N%" divides by the total that came with the weekly ans
   const sql = source('supabase/migrations/20261211150001_weekly_board_total.sql');
   assert.match(sql, /'total_players', coalesce\(v_total, 0\)/);
 });
+
+// ============================================== 15. missing from the boards
+
+test('15: the dashboard keeps sending an unfinished account to onboarding, but not on a failed profile load', async () => {
+  const { shouldOpenOnboarding } = await import('../../src/lib/onboardingGate.js');
+  const user = { id: 'u1', onboarding_complete: false, joined_at: '2026-12-01T00:00:00Z' };
+  const state = { loading: false, isAuthenticated: true, user };
+  assert.equal(shouldOpenOnboarding(state), true);
+  assert.equal(shouldOpenOnboarding(state), true, 'no once-per-session memory');
+  assert.equal(shouldOpenOnboarding({ ...state, user: { ...user, joined_at: null } }), false);
+  assert.equal(shouldOpenOnboarding({ ...state, user: { ...user, onboarding_complete: true } }), false);
+  const dashboard = source('src/pages/Dashboard.jsx');
+  assert.doesNotMatch(dashboard, /markOnboardingOpened|sessionStorage/);
+  assert.match(dashboard, /if \(!shouldOpenOnboarding\(\{ loading, isAuthenticated, user \}\)\) return;/);
+});
+
+test('15: a failed onboarding save is said, and the wizard stays on its last step', () => {
+  const page = source('src/pages/Onboarding.jsx');
+  const save = between(page, 'const saveProfile = async () => {', '\n  };');
+  assert.match(save, /await updateUser\(profileData\);\s*\n\s*return true;/);
+  assert.match(save, /catch \(_\) \{\s*\n\s*return false;/);
+  assert.doesNotMatch(save, /keep going/);
+  const finish = between(page, 'const finish = async () => {', '\n  };');
+  assert.match(finish, /if \(!saved\) \{\s*\n\s*setSaveError\(SAVE_FAILED\);\s*\n\s*return;\s*\n\s*\}\s*\n\s*navigate\('\/dashboard', \{ replace: true \}\);/);
+  const strava = between(page, 'const connectStrava = async () => {', '\n  };');
+  assert.match(strava, /if \(!\(await saveProfile\(\)\)\) \{/);
+  assert.match(page, /<p role="alert"[^>]*>\s*\n?\s*\{saveError\}/);
+});
+
+test('15: the leaderboard says why the player is missing from the global board', async () => {
+  const { boardAbsence, ABSENCE_COPY } = await import('../../src/lib/leaderboardView.js');
+  const done = { onboarding_complete: true, joined_at: '2026-12-01T00:00:00Z' };
+  const open = { onboarding_complete: false, joined_at: '2026-12-01T00:00:00Z' };
+  const base = { view: 'global', scope: 'alltime', settled: true, me: null, entriesCount: 12, user: done };
+  assert.equal(boardAbsence(base), 'alltime');
+  assert.equal(boardAbsence({ ...base, scope: 'weekly' }), 'weekly');
+  assert.equal(boardAbsence({ ...base, user: open }), 'onboarding');
+  assert.equal(boardAbsence({ ...base, user: open, scope: 'weekly', entriesCount: 0 }), 'onboarding');
+  // Nothing to explain: on the board, or on the friends board, or not loaded yet.
+  assert.equal(boardAbsence({ ...base, me: { rank: 3 } }), null);
+  assert.equal(boardAbsence({ ...base, view: 'friends' }), null);
+  assert.equal(boardAbsence({ ...base, settled: false }), null);
+  // An empty board already says "log a workout".
+  assert.equal(boardAbsence({ ...base, entriesCount: 0 }), null);
+  // A profile that did not load proves nothing about onboarding.
+  assert.equal(boardAbsence({ ...base, user: { onboarding_complete: false, joined_at: null } }), null);
+  assert.equal(ABSENCE_COPY.onboarding.action, 'Finish setting up');
+  const page = source('src/pages/Leaderboard.jsx');
+  assert.match(page, /boardAbsence\(\{ view, scope, settled: !showLoading && !error, me: myEntry, entriesCount: entries\.length, user \}\)/);
+  assert.match(page, /<Link to="\/onboarding"/);
+});

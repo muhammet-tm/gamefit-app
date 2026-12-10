@@ -360,3 +360,69 @@ test.describe('finding 14: the weekly "Top N%" is a share of this week\'s player
     await expect(page.getByText('#60 · Top 75%')).toBeVisible();
   });
 });
+
+// ============================================== 15. missing from the boards
+test.describe('finding 15: an unfinished account is not left off the boards in silence', () => {
+  async function walkToLastStep(page) {
+    await page.getByRole('button', { name: /^MALE/ }).click();
+    const next = page.getByRole('button', { name: /NEXT/ });
+    await next.click();
+    await page.getByRole('radiogroup', { name: 'Choose your athlete' }).getByRole('radio').first().click();
+    await next.click(); // athlete
+    await next.click(); // age
+    await next.click(); // weight
+    await next.click(); // height
+    await page.getByRole('button', { name: /Lose weight and get lean/ }).click();
+    await next.click();
+    await page.getByRole('button', { name: /I've never worked out/ }).click();
+    await next.click();
+    await page.getByRole('button', { name: /3 days \/ week/ }).click();
+    await next.click();
+    await next.click(); // meet your athlete
+    await expect(page.getByRole('button', { name: "Let's Go!" })).toBeVisible();
+  }
+
+  test('a failed save keeps the wizard on its last step and says so; trying again finishes', async ({ page }) => {
+    const opts = { profile: { onboarding_complete: false }, profileWrite: 400 };
+    const seen = await stubSupabase(page, opts);
+    await plantSession(page);
+    await page.goto('/dashboard');
+    await page.waitForURL(/\/onboarding$/, { timeout: 15_000 });
+    await walkToLastStep(page);
+
+    await page.getByRole('button', { name: "Let's Go!" }).click();
+    await expect(page.getByRole('alert')).toHaveText('Your answers were not saved. Check your connection and try again.');
+    expect(path(page)).toBe('/onboarding');
+    expect(seen.profilePatches.at(-1)).toMatchObject({ onboarding_complete: true, weekly_goal: 3 });
+
+    opts.profileWrite = 204;
+    await page.getByRole('button', { name: "Let's Go!" }).click();
+    await page.waitForURL(/\/dashboard$/, { timeout: 15_000 });
+    await expect(page.getByRole('heading', { level: 1, name: /Welcome back/ })).toBeVisible();
+  });
+
+  test('the leaderboard tells an unfinished account why it is not on the board', async ({ page }) => {
+    await stubSupabase(page, {
+      profile: { onboarding_complete: false },
+      rpc: { get_leaderboard: () => ({ entries: fullBoard().slice(0, 5), me: null, total_players: 5 }) },
+    });
+    await plantSession(page);
+    await page.goto('/leaderboard');
+    const note = page.getByRole('region', { name: 'You are not on the board yet' });
+    await expect(note).toContainText('finished setting up their profile');
+    await note.getByRole('link', { name: 'Finish setting up' }).click();
+    await page.waitForURL(/\/onboarding$/);
+  });
+
+  test('an onboarded player with no workout this week is told how to join the weekly board', async ({ page }) => {
+    await stubSupabase(page, {
+      rpc: { get_leaderboard: () => ({ entries: fullBoard().slice(0, 5), me: null, total_players: 5 }) },
+    });
+    await plantSession(page);
+    await page.goto('/leaderboard');
+    await expect(page.getByRole('region', { name: 'You are not on the board yet' })).toContainText('Log your first workout');
+    await page.getByRole('button', { name: 'This Week' }).click();
+    await expect(page.getByRole('region', { name: "You are not on this week's board yet" }))
+      .toContainText('Log a workout this week to join it.');
+  });
+});
