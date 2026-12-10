@@ -195,6 +195,7 @@ export default function Onboarding() {
   const { user, loading, updateUser } = useGameFit();
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   // All profile state
   const [gender, setGender] = useState(null);
@@ -247,13 +248,28 @@ export default function Onboarding() {
     };
     try {
       await updateUser(profileData);
-    } catch (_) { /* keep going — profile can be re-saved from the Profile tab */ }
+      return true;
+    } catch (_) {
+      return false;
+    }
   };
+
+  // A failed save used to be swallowed and the wizard went on to the
+  // dashboard, leaving onboarding_complete false: the player was quietly left
+  // off the global and weekly boards, and the wizard did not open again that
+  // session (app audit of 10 December 2026, finding 15). Now the wizard stays
+  // on its last step, with every answer, and says so.
+  const SAVE_FAILED = 'Your answers were not saved. Check your connection and try again.';
 
   const finish = async () => {
     setSaving(true);
-    await saveProfile();
+    setSaveError('');
+    const saved = await saveProfile();
     setSaving(false);
+    if (!saved) {
+      setSaveError(SAVE_FAILED);
+      return;
+    }
     navigate('/dashboard', { replace: true });
   };
 
@@ -261,7 +277,12 @@ export default function Onboarding() {
   // lost, then hand the browser to Strava (StravaCallback returns to the app).
   const connectStrava = async () => {
     setStravaBusy(true);
-    await saveProfile();
+    setSaveError('');
+    if (!(await saveProfile())) {
+      setStravaBusy(false);
+      setSaveError(SAVE_FAILED);
+      return;
+    }
     try {
       const res = await invokeFunction('strava-auth', { action: 'authorize' });
       if (res?.url) {
@@ -525,6 +546,13 @@ export default function Onboarding() {
 
       {/* CTA */}
       <div className="mt-6 space-y-3">
+        {/* #E5614A is the dark theme's --gf-error: this screen paints the
+            literal charcoal in both themes, where it measures 4.6:1. */}
+        {saveError && (
+          <p role="alert" className="font-body text-sm text-center" style={{ color: '#E5614A' }}>
+            {saveError}
+          </p>
+        )}
         <button onClick={next} disabled={!canProceed() || saving}
           className={`w-full py-4 rounded-2xl font-heading font-black text-xl flex items-center justify-center gap-2 transition-all active:scale-95 ${canProceed() ? 'gf-cta' : ''}`}
           style={canProceed() ? undefined : { backgroundColor: '#2E2E33', color: '#8A8A93' }}>

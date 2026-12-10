@@ -36,6 +36,68 @@ export function dubaiMonth(date = new Date()) {
   return dubaiDay(date).slice(0, 7);
 }
 
+// Asia/Dubai is UTC+4 all year: the UAE keeps no daylight saving time.
+const DUBAI_OFFSET_MS = 4 * 3_600_000;
+
+/** The hour of the day (0 to 23) in Dubai at the given instant. */
+export function dubaiHour(date = new Date()) {
+  return new Date(date.getTime() + DUBAI_OFFSET_MS).getUTCHours();
+}
+
+/**
+ * The instant the current Dubai week began: Monday 00:00 in Dubai, which is
+ * Sunday 20:00 UTC. The weekly leaderboard counts from the same instant
+ * (get_leaderboard: date_trunc('week', now() at time zone 'Asia/Dubai')).
+ */
+export function dubaiWeekStart(now = new Date()) {
+  // Shift by the offset so the UTC fields read Dubai's wall clock.
+  const wall = new Date(now.getTime() + DUBAI_OFFSET_MS);
+  const sinceMonday = (wall.getUTCDay() + 6) % 7;
+  const midnight = Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate() - sinceMonday);
+  return new Date(midnight - DUBAI_OFFSET_MS);
+}
+
+/**
+ * "This week" on the dashboard: the Dubai days this week with at least one
+ * workout (app audit of 10 December 2026, finding 13). It used to count
+ * workouts in a rolling seven days, so it never reset on Monday as the
+ * weekly board does, and two workouts on one day counted as two of the
+ * "days a week" the weekly goal asks for.
+ *
+ * @param {Array<string | Date>} createdAts  workouts.created_at values
+ * @param {Date} now
+ */
+export function trainingDaysThisWeek(createdAts, now = new Date()) {
+  const start = dubaiWeekStart(now).getTime();
+  const days = new Set();
+  for (const at of createdAts ?? []) {
+    const t = new Date(at).getTime();
+    if (Number.isFinite(t) && t >= start) days.add(dubaiDay(new Date(t)));
+  }
+  return days.size;
+}
+
+/**
+ * Whether the newest `pageSize` workouts (newest first) are enough to count
+ * this week. They are unless the page is full and its oldest row is still
+ * inside the week, in which case older workouts this week may be missing.
+ */
+export function pageCoversWeek(createdAts, pageSize, now = new Date()) {
+  const list = createdAts ?? [];
+  if (list.length < pageSize) return true;
+  const oldest = new Date(list[list.length - 1]).getTime();
+  return !(oldest >= dubaiWeekStart(now).getTime());
+}
+
+/**
+ * The week's count after one more workout today: a second workout on the
+ * same Dubai day adds no training day.
+ */
+export function addTrainingDay(weekCount, lastWorkoutDay, now = new Date()) {
+  const n = Number(weekCount) || 0;
+  return lastWorkoutDay === dubaiDay(now) ? n : n + 1;
+}
+
 /** Whole days from one 'YYYY-MM-DD' to another (b minus a), or NaN. */
 function daysBetween(a, b) {
   const parse = (s) => {

@@ -4,11 +4,12 @@ import {
   Lock, Camera, Plus, Trash2, Loader2, Crown, X, Sunrise, Apple, Salad, Cookie,
   UtensilsCrossed, Moon, Flame, Beef, Wheat, Droplet, Pencil, TriangleAlert,
 } from 'lucide-react';
-import { supabase, updateProfile, invokeFunction } from '@/api/supabase';
+import { supabase, invokeFunction } from '@/api/supabase';
 import { usePremium } from '@/hooks/usePremium';
+import { useGameFit } from '@/lib/GameFitContext';
 import ActionSheet, { SelectTrigger } from '@/components/gamefit/ActionSheet';
 import NutritionPlanCard from '@/components/gamefit/NutritionPlanCard';
-import { MEAL_NAME_MAX_LENGTH, MEAL_TYPES, mealEntrySchema, validate } from '@/lib/validation';
+import { MEAL_NAME_MAX_LENGTH, MEAL_TYPES, calorieGoalSchema, mealEntrySchema, validate } from '@/lib/validation';
 import { PHOTO_TYPE, discardMealPhoto, mealPhotoName, prepareMealPhoto } from '@/lib/mealPhoto';
 
 // "today" in the user's timezone (UAE) — not UTC, so late-evening meals
@@ -330,9 +331,16 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
   const [showSnapResult, setShowSnapResult] = useState(null);
   const [snapLoading, setSnapLoading] = useState(false);
   const [snapError, setSnapError] = useState('');
-  const [calorieGoal, setCalorieGoal] = useState(user.calorie_goal || DEFAULT_GOALS.calories);
+  // The goal is read from the profile in the context, not copied into this
+  // tab. The tab is mounted again on every switch between Coach tabs, and a
+  // copy started from the old user.calorie_goal, so a new goal went back to
+  // the old one (app audit of 10 December 2026, finding 10).
+  const { updateUser } = useGameFit();
+  const calorieGoal = user.calorie_goal || DEFAULT_GOALS.calories;
   const [editingGoal, setEditingGoal] = useState(false);
-  const [goalInput, setGoalInput] = useState(calorieGoal);
+  const [goalInput, setGoalInput] = useState(String(calorieGoal));
+  const [goalError, setGoalError] = useState('');
+  const goalSaving = useRef(false);
 
   const handleCloseAddModal = () => {
     setShowAddModal(false);
@@ -401,10 +409,41 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
     setMeals(prev => prev.filter(m => m.id !== id));
   };
 
-  const handleSaveGoal = () => {
-    const g = Number(goalInput);
-    if (g > 0) { setCalorieGoal(g); updateProfile({ calorie_goal: g }).catch(() => {}); }
+  const startEditingGoal = () => {
+    setGoalInput(String(calorieGoal));
+    setGoalError('');
+    setEditingGoal(true);
+  };
+
+  // updateUser shows the new goal at once, writes it to the profile, and puts
+  // the old one back if the write fails; the failure is said, not swallowed.
+  // An empty field changes nothing.
+  const handleSaveGoal = async () => {
+    // Enter closes the field, and closing it can fire its blur as well.
+    if (!editingGoal || goalSaving.current) return;
+    goalSaving.current = true;
     setEditingGoal(false);
+    try {
+      await saveGoal();
+    } finally {
+      goalSaving.current = false;
+    }
+  };
+
+  const saveGoal = async () => {
+    if (String(goalInput).trim() === '') return;
+    const res = validate(calorieGoalSchema, goalInput);
+    if (!res.ok) {
+      setGoalError(res.message);
+      return;
+    }
+    setGoalError('');
+    if (res.data === user.calorie_goal) return;
+    try {
+      await updateUser({ calorie_goal: res.data });
+    } catch (_) {
+      setGoalError('Your goal was not saved. Check your connection and try again.');
+    }
   };
 
   const handleSnapPhoto = async (e) => {
@@ -491,9 +530,11 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
                   onKeyDown={e => e.key === 'Enter' && handleSaveGoal()}
                   autoFocus
                   className="w-20 px-2 py-0.5 rounded-lg font-body text-sm outline-none text-right"
+                  aria-invalid={goalError ? true : undefined}
+                  aria-describedby={goalError ? 'calorie-goal-error' : undefined}
                   style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: '1px solid var(--gf-gold)' }} />
               ) : (
-                <button type="button" onClick={() => setEditingGoal(true)} className="flex items-center gap-1"
+                <button type="button" onClick={startEditingGoal} className="flex items-center gap-1"
                   aria-label={`Edit calorie goal, ${goals.calories.toLocaleString()} kcal`}>
                   <span className="font-heading font-black" style={{ color: 'var(--gf-text-primary)' }}>{goals.calories.toLocaleString()}</span>
                   <Pencil size={11} strokeWidth={2.4} aria-hidden="true" />
@@ -510,6 +551,10 @@ export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIReq
             </div>
           </div>
         </div>
+        {goalError && (
+          <p id="calorie-goal-error" role="alert" className="font-body text-sm mt-3 text-center"
+            style={{ color: 'var(--gf-error)' }}>{goalError}</p>
+        )}
 
         {isPremium ? (
           <div className="flex gap-4 mt-4 pt-4" style={{ borderTop: '1px solid var(--gf-border)' }}>

@@ -10,6 +10,7 @@ import { useGameFit } from '@/lib/GameFitContext';
 import { calcXP, calcCoins, getLevelForXP, getCurrentLevelXP, getNextLevelXP } from '@/lib/mockData';
 import { getRank } from '@/lib/ranks';
 import { validate, workoutDurationSchema } from '@/lib/validation';
+import { minutesTrained } from '@/lib/workoutTimer';
 import { BADGES } from '@/lib/badges';
 import { DISCIPLINE_IDS, disciplineIcon } from '@/lib/disciplines';
 import Icon from '@/components/ui/Icon';
@@ -74,6 +75,11 @@ export default function Train() {
   // When the running timer reaches zero, as a Date.now() time. 0 when no timer
   // is running, which also makes finishWorkout() run once per workout.
   const endAtRef = useRef(0);
+  // When the timer started, and the minutes it was set for: Finish Early
+  // logs the whole minutes trained in between (src/lib/workoutTimer.js).
+  const startedAtRef = useRef(0);
+  const plannedRef = useRef(0);
+  const [earlyNote, setEarlyNote] = useState('');
 
   const activeDuration = customDuration ? parseInt(customDuration) : duration;
   const previewXP = calcXP(activeDuration || 0, intensity);
@@ -86,6 +92,9 @@ export default function Train() {
       setDurationError(res.message);
       return;
     }
+    startedAtRef.current = Date.now();
+    plannedRef.current = res.data;
+    setEarlyNote('');
     endAtRef.current = Date.now() + res.data * 60 * 1000;
     setTimeLeft(res.data * 60);
     setPhase('timer');
@@ -118,19 +127,33 @@ export default function Train() {
     if (!endAtRef.current) return; // already finished or cancelled
     endAtRef.current = 0;
     clearInterval(intervalRef.current);
-    const xp = calcXP(activeDuration, intensity);
+    // The time trained, which is the planned time when the timer ran out.
+    const minutes = minutesTrained(startedAtRef.current, plannedRef.current);
+    const xp = calcXP(minutes, intensity);
     const coins = calcCoins(xp);
     // optimistic preview — the server computes the real numbers and the
     // context reconciles; if it rejects (e.g. daily cap), tell the user
     addWorkout({
-      exercise_type: exerciseType, duration_min: activeDuration,
+      exercise_type: exerciseType, duration_min: minutes,
       intensity_level: intensity, notes, xp_earned: xp, coins_earned: coins,
     }).then(
       res => setResult(res),
       err => setSaveError(err.message || 'Could not save your workout. Please try again.'),
     );
-    setXpGain({ xp, coins });
+    setXpGain({ xp, coins, minutes });
     setPhase('complete');
+  };
+
+  // Below the shortest workout the server takes, nothing is logged: the
+  // timer keeps running and the screen says why.
+  const finishEarly = () => {
+    if (!endAtRef.current) return;
+    const check = validate(workoutDurationSchema, minutesTrained(startedAtRef.current, plannedRef.current));
+    if (!check.ok) {
+      setEarlyNote(`${check.message}. Keep going, or cancel.`);
+      return;
+    }
+    finishWorkout();
   };
   // The timer calls the current render's finishWorkout, not the one from the
   // render that started it, so a long session logs with the current context.
@@ -173,7 +196,7 @@ export default function Train() {
         </div>
 
         <div className="flex gap-4">
-          <button onClick={finishWorkout}
+          <button onClick={finishEarly}
             className="gf-cta flex items-center gap-2 px-6 py-4 rounded-2xl font-heading font-black text-lg">
             <Check size={20} /> Finish Early
           </button>
@@ -183,6 +206,10 @@ export default function Train() {
             <Square size={20} /> Cancel
           </button>
         </div>
+        {/* Gold is 9:1 on this screen's literal charcoal. */}
+        <p role="status" className="font-body text-sm mt-6 text-center min-h-[1.25rem]" style={{ color: '#F4B044' }}>
+          {earlyNote}
+        </p>
       </main>
     );
   }
@@ -202,7 +229,7 @@ export default function Train() {
       <CompletionScreen
         xp={shownXP} coins={shownCoins} streak={streak} pending={pending}
         newBadges={newBadges} saveError={saveError}
-        duration={activeDuration} exerciseType={exerciseType}
+        duration={confirmed?.duration_min ?? xpGain.minutes} exerciseType={exerciseType}
         user={user} onDone={() => navigate('/dashboard')}
       />
     );

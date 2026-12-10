@@ -7,18 +7,10 @@ import { fileURLToPath } from 'node:url';
 import {
   SIGNUP_PROFILE_KEY, signupProfileMetadata, pendingSignupFields,
 } from '../../src/lib/signupProfile.js';
-import { shouldOpenOnboarding, markOnboardingOpened } from '../../src/lib/onboardingGate.js';
+import { shouldOpenOnboarding } from '../../src/lib/onboardingGate.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (file: string) => readFileSync(`${root}${file}`, 'utf-8');
-
-function memoryStorage() {
-  const items = new Map<string, string>();
-  return {
-    getItem: (k: string) => items.get(k) ?? null,
-    setItem: (k: string, v: string) => { items.set(k, String(v)); },
-  };
-}
 
 test('the sign-up metadata keeps only values the form itself accepts', () => {
   assert.deepEqual(
@@ -52,27 +44,25 @@ test('pending details are ignored after onboarding and re-checked before use', (
     { first_name: 'A', fitness_goal: 'y'.repeat(50) });
 });
 
-test('the dashboard opens onboarding once per session for an account that has not finished it', () => {
-  const storage = memoryStorage();
-  const user = { id: 'u1', onboarding_complete: false };
-  assert.equal(shouldOpenOnboarding({ loading: true, isAuthenticated: true, user }, storage), false);
-  assert.equal(shouldOpenOnboarding({ loading: false, isAuthenticated: false, user }, storage), false);
-  assert.equal(shouldOpenOnboarding({ loading: false, isAuthenticated: true, user: { id: null } }, storage), false);
-  assert.equal(shouldOpenOnboarding({ loading: false, isAuthenticated: true, user: { ...user, onboarding_complete: true } }, storage), false);
-  assert.equal(shouldOpenOnboarding({ loading: false, isAuthenticated: true, user }, storage), true);
-  markOnboardingOpened('u1', storage);
-  // A failed save returns to the dashboard: no loop back to step one.
-  assert.equal(shouldOpenOnboarding({ loading: false, isAuthenticated: true, user }, storage), false);
-  // A different account in the same tab still gets the wizard.
-  assert.equal(shouldOpenOnboarding({ loading: false, isAuthenticated: true, user: { id: 'u2' } }, storage), true);
+test('the dashboard opens onboarding on every visit until the account has finished it', () => {
+  // Since 11 December 2026 (finding 15 of the 10 December app audit) there is
+  // no once-per-session rule: the wizard keeps the answers when its save
+  // fails, so the gate can keep sending an unfinished account back.
+  const user = { id: 'u1', onboarding_complete: false, joined_at: '2026-12-10T08:00:00Z' };
+  assert.equal(shouldOpenOnboarding({ loading: true, isAuthenticated: true, user }), false);
+  assert.equal(shouldOpenOnboarding({ loading: false, isAuthenticated: false, user }), false);
+  assert.equal(shouldOpenOnboarding({ loading: false, isAuthenticated: true, user: { id: null } }), false);
+  assert.equal(shouldOpenOnboarding({ loading: false, isAuthenticated: true, user: { ...user, onboarding_complete: true } }), false);
+  assert.equal(shouldOpenOnboarding({ loading: false, isAuthenticated: true, user }), true);
+  // Asked again: still true. A failed save no longer lets the account slip off the boards.
+  assert.equal(shouldOpenOnboarding({ loading: false, isAuthenticated: true, user }), true);
 });
 
-test('a storage that throws does not stop the redirect', () => {
-  const broken = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
-  const state = { loading: false, isAuthenticated: true, user: { id: 'u1' } };
-  assert.equal(shouldOpenOnboarding(state, broken), true);
-  assert.doesNotThrow(() => markOnboardingOpened('u1', broken));
-  assert.equal(shouldOpenOnboarding(state, null), true);
+test('a profile that did not load is not taken for an unfinished onboarding', () => {
+  // joined_at comes from the profile row (created_at, never null). Without it
+  // onboarding_complete is only the default false, not the stored value.
+  const state = { loading: false, isAuthenticated: true, user: { id: 'u1', onboarding_complete: false, joined_at: null } };
+  assert.equal(shouldOpenOnboarding(state), false);
 });
 
 test('the screens are wired to the fix', () => {

@@ -98,7 +98,7 @@ test.describe('a new account signing in after confirming its email', () => {
     await expect(page.getByRole('spinbutton', { name: 'Age' })).toHaveAttribute('aria-valuenow', '27');
   });
 
-  test('is sent to onboarding once per session, so leaving it does not loop', async ({ page }) => {
+  test('is sent back to onboarding until it is finished', async ({ page }) => {
     await stubSupabase(page);
     await page.goto('/login');
     await page.getByRole('textbox', { name: 'Email address' }).fill(EMAIL);
@@ -107,10 +107,12 @@ test.describe('a new account signing in after confirming its email', () => {
     await page.getByRole('button', { name: 'Sign In', exact: true }).click();
     await page.waitForURL(/\/onboarding/, { timeout: 30_000 });
 
-    // A save that failed leaves onboarding_complete false; the dashboard must
-    // still open instead of sending the person back to step one.
+    // Until 11 December 2026 this was once per session, and the dashboard
+    // opened on the second visit, leaving the account off the global and
+    // weekly boards. The wizard now keeps its answers when the save fails
+    // (tests/app-findings.spec.js), so the gate can keep sending it back.
     await page.goto('/dashboard');
-    await expect(page.getByRole('heading', { level: 2, name: /day streak/ })).toBeVisible();
-    await expect(page).toHaveURL(/\/dashboard/);
+    await page.waitForURL(/\/onboarding/, { timeout: 15_000 });
+    await expect(page.getByRole('button', { name: /^MALE/ })).toBeVisible();
   });
 });

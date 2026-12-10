@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Crown, Flag, Globe, Radio, RefreshCw, Users } from 'lucide-react';
 import ScreenHeader from '@/components/gamefit/ScreenHeader';
@@ -14,6 +15,7 @@ import { getRank } from '@/lib/ranks';
 import { normalizeAvatarConfig } from '@/components/avatar/migrate';
 import BottomNav from '@/components/gamefit/BottomNav';
 import FriendsPanel from '@/components/gamefit/FriendsPanel';
+import { ABSENCE_COPY, boardAbsence } from '@/lib/leaderboardView';
 
 // Ignition podium. Each block carries a colored top edge rather than a
 // colored fill, so the rank number and XP inside it stay on the surface
@@ -138,6 +140,14 @@ export default function Leaderboard() {
   const top3 = entries.slice(0, 3);
   const rest = entries.slice(3);
   const inList = myEntry && myEntry.rank <= entries.length;
+  // A share of the board on screen. total_players comes with the answer for
+  // this board and period. The weekly board still sends the all-time count,
+  // so its "Top N%" is too flattering, until the held migration
+  // 20261211150001_weekly_board_total.sql (branch
+  // feat/weekly-board-total-2026-12-11) makes it count this week's players.
+  // The share is only shown on the pinned row, which appears when the list
+  // stops before the player (50 entries), so the client cannot count the
+  // board itself.
   const topPct = myEntry && fresh && data.total_players > 0
     ? Math.max(1, Math.round((myEntry.rank / data.total_players) * 100))
     : null;
@@ -148,6 +158,10 @@ export default function Leaderboard() {
   const friends = isFriends && data.view === 'friends' && data.me
     ? data.entries.filter(e => e.user_id !== data.me.user_id)
     : [];
+  // The player is not on this board: say why, instead of a board with no
+  // trace of them (src/lib/leaderboardView.js).
+  const absence = boardAbsence({ view, scope, settled: !showLoading && !error, me: myEntry, entriesCount: entries.length, user });
+  const absenceCopy = absence ? ABSENCE_COPY[absence] : null;
   const subtitle = scope === 'weekly'
     ? 'This week · resets Monday (UAE time)'
     : isFriends ? 'You and your friends, all-time' : 'All-time rankings';
@@ -329,7 +343,26 @@ export default function Leaderboard() {
           <FriendsPanel friends={friends} ownEmail={user.email} refreshKey={refreshKey} onChanged={load}>
             {board}
           </FriendsPanel>
-        ) : board}
+        ) : (
+          <>
+            {absenceCopy && (
+              <section aria-labelledby="board-absence-title" className="mx-5 mt-5 rounded-2xl px-4 py-4"
+                style={{ backgroundColor: 'var(--gf-bg-surface)', border: '1px solid var(--gf-border)' }}>
+                <h2 id="board-absence-title" className="font-heading font-black text-base mb-1" style={{ color: 'var(--gf-text-primary)' }}>
+                  {absenceCopy.title}
+                </h2>
+                <p className="font-body text-sm" style={{ color: 'var(--gf-text-secondary)' }}>{absenceCopy.body}</p>
+                {absenceCopy.action && (
+                  <Link to="/onboarding" className="mt-3 inline-flex min-h-[40px] items-center rounded-xl px-4 font-heading font-black text-sm"
+                    style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: '1px solid var(--gf-border)' }}>
+                    {absenceCopy.action}
+                  </Link>
+                )}
+              </section>
+            )}
+            {board}
+          </>
+        )}
       </div>
       </main>
       <BottomNav />

@@ -6,6 +6,11 @@ import { normalizeKit } from '@/components/avatar/kitbag';
 import { track, identify, resetAnalytics } from '@/lib/analytics';
 import { dubaiMonth, liveStreak } from '@/lib/activityDay';
 import { SIGNUP_PROFILE_KEY, pendingSignupFields } from '@/lib/signupProfile';
+import { addTrainingDay } from '@/lib/activityDay';
+import { trainingDaysForWeek } from '@/lib/weekTraining';
+import { initialTheme, readStoredTheme, storeTheme, themeAfterLoad } from '@/lib/theme';
+
+const deviceStorage = () => (typeof window !== 'undefined' ? window.localStorage : null);
 
 const GameFitContext = createContext(null);
 
@@ -63,12 +68,13 @@ export function GameFitProvider({ children }) {
   const [user, setUser] = useState(FRESH_USER);
   const [workouts, setWorkouts] = useState([]);
   const [notifications, setNotifications] = useState([]);
-  const [theme, setTheme] = useState(() => {
-    if (typeof window !== 'undefined' && window.matchMedia) {
-      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    }
-    return 'dark';
-  });
+  // The choice stored in this browser, else the device's setting (theme.js).
+  const [theme, setTheme] = useState(() => initialTheme({
+    stored: readStoredTheme(deviceStorage()),
+    prefersDark: typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : undefined,
+  }));
   const [levelUpData, setLevelUpData] = useState(null);
   const [lastWorkoutResult, setLastWorkoutResult] = useState(null);
   // Every workout the account has logged, counted by the server. `workouts`
@@ -128,9 +134,9 @@ export function GameFitProvider({ children }) {
       if (stale()) return;
 
       const rows = workoutsRes.data ?? [];
-      const weeklyCount = rows.filter(
-        w => Date.now() - new Date(w.created_at) < 7 * 24 * 60 * 60 * 1000,
-      ).length;
+      // Training days in this Dubai week, Monday to Sunday (activityDay.js).
+      const weeklyCount = await trainingDaysForWeek(me.id, rows, 20);
+      if (stale()) return;
 
       const nameParts = (me.full_name || '').split(' ');
 
@@ -198,18 +204,33 @@ export function GameFitProvider({ children }) {
 
   const unreadCount = notifications.filter(n => !n.is_read).length;
 
+  // The switch is remembered in this browser and on the profile. A failed
+  // profile write is not undone: the theme is this device's display, and the
+  // browser still holds it.
   const toggleTheme = useCallback(() => {
-    setTheme(t => {
-      const next = t === 'dark' ? 'light' : 'dark';
-      document.documentElement.classList.toggle('dark', next === 'dark');
-      setUser(u => ({ ...u, theme_preference: next }));
-      return next;
-    });
-  }, []);
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    setUser(u => ({ ...u, theme_preference: next }));
+    storeTheme(deviceStorage(), next);
+    if (isAuthenticated) {
+      updateProfile({ theme_preference: next })
+        .catch(err => console.warn('Theme not saved to the profile:', err.message));
+    }
+  }, [theme, isAuthenticated]);
 
   React.useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
+
+  // Once an account has loaded, a choice made on another device applies here.
+  React.useEffect(() => {
+    if (!user.id) return;
+    setTheme(t => themeAfterLoad({
+      stored: readStoredTheme(deviceStorage()), profileTheme: user.theme_preference, current: t,
+    }));
+    // Only when an account loads; later changes come from the switch itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user.id]);
 
   // A phone app is often left open overnight and resumed the next day, so the
   // streak is checked again whenever the app comes back to the foreground.
@@ -248,7 +269,7 @@ export function GameFitProvider({ children }) {
       ...prev,
       total_xp: prev.total_xp + (workout.xp_earned || 0),
       coins: prev.coins + (workout.coins_earned || 0),
-      weekly_workout_count: prev.weekly_workout_count + 1,
+      weekly_workout_count: addTrainingDay(prev.weekly_workout_count, prev.last_workout_day),
       last_workout_date: optimistic.logged_at,
     }));
 

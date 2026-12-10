@@ -49,6 +49,19 @@ export const workoutDurationSchema = z.coerce
   .min(1, 'Workouts must be at least 1 minute')
   .max(600, 'Workouts are capped at 600 minutes (10 hours) per session');
 
+// The daily calorie goal on the Nutrition tab. profiles.calorie_goal has a
+// CHECK of 800 to 8000 (20260706120001_schema.sql), and the tab used to send
+// any positive number and ignore the refusal, so a goal of 500 looked saved
+// until the next visit (app audit of 10 December 2026, finding 10).
+export const CALORIE_GOAL_MIN = 800;
+export const CALORIE_GOAL_MAX = 8000;
+const CALORIE_GOAL_RANGE = 'Set a goal between 800 and 8,000 kcal';
+export const calorieGoalSchema = z.coerce
+  .number({ error: 'Calorie goal must be a number' })
+  .refine(Number.isInteger, 'Calorie goal must be a whole number')
+  .min(CALORIE_GOAL_MIN, CALORIE_GOAL_RANGE)
+  .max(CALORIE_GOAL_MAX, CALORIE_GOAL_RANGE);
+
 // A friend's email address for an invite. invite_friend() in the database
 // checks the same three things again (it is the check that counts); this one
 // exists so the person sees a sentence. The address is trimmed and lowercased

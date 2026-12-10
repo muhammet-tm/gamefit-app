@@ -1,20 +1,47 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
+import { supabase } from '@/api/supabase';
 import { useGameFit } from '@/lib/GameFitContext';
+import { SPLASH_MAX_MS, SPLASH_MIN_MS, splashTarget } from '@/lib/startRoute';
 import { Wordmark } from '@/components/brand/Logo';
 import CoachPup from '@/components/brand/CoachPup';
 
 export default function Splash() {
   const navigate = useNavigate();
-  const { isAuthenticated } = useGameFit();
+  const { loading } = useGameFit();
+  const [minShown, setMinShown] = useState(false);
+  const [capReached, setCapReached] = useState(false);
+  // Whether this browser holds a session; null until it has been read.
+  const [hasSession, setHasSession] = useState(null);
+  const sent = useRef(false);
+
+  // It used to decide after a fixed 2.5 s from isAuthenticated, which is
+  // false while the profile is still loading and false again when that load
+  // fails on the network, so a signed-in person on a slow connection landed
+  // on /login. The rule is in src/lib/startRoute.js.
+  useEffect(() => {
+    const min = setTimeout(() => setMinShown(true), SPLASH_MIN_MS);
+    const cap = setTimeout(() => setCapReached(true), SPLASH_MAX_MS);
+    let live = true;
+    supabase.auth.getSession().then(
+      ({ data }) => { if (live) setHasSession(!!data?.session); },
+      () => { if (live) setHasSession(false); },
+    );
+    return () => {
+      live = false;
+      clearTimeout(min);
+      clearTimeout(cap);
+    };
+  }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      navigate(isAuthenticated ? '/dashboard' : '/login', { replace: true });
-    }, 2500);
-    return () => clearTimeout(timer);
-  }, [isAuthenticated, navigate]);
+    if (sent.current) return;
+    const target = splashTarget({ minShown, capReached, profileLoading: loading, hasSession });
+    if (!target) return;
+    sent.current = true;
+    navigate(target, { replace: true });
+  }, [minShown, capReached, loading, hasSession, navigate]);
 
   return (
     <main className="min-h-screen flex flex-col items-center justify-center"

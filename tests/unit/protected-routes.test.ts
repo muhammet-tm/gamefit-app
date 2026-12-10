@@ -54,7 +54,7 @@ test('guard: decides from the stored session, not a network call, and remembers 
   assert.match(guard, /status === 'signed-out'\) return <Navigate to="\/login" replace \/>/, 'a sign-out is not remembered as a return page');
   assert.match(guard, /<Navigate to="\/login" replace state=\{\{ from: `\$\{location\.pathname\}\$\{location\.search\}` \}\} \/>/);
   const login = source('src/pages/Login.jsx');
-  assert.match(login, /const returnTo = safeReturnPath\(useLocation\(\)\.state\?\.from\);/);
+  assert.match(login, /const returnTo = safeReturnPath\(location\.state\?\.from\);/);
   assert.match(login, /window\.location\.href = returnTo;/);
   assert.doesNotMatch(login, /window\.location\.href = '\/dashboard'/);
 });

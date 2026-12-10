@@ -1,3 +1,5 @@
+import { dubaiDay, dubaiHour } from './activityDay.js';
+
 // The AI coach's identity, in one place. The coach is the pup: the same name
 // is used in the chat, onboarding, notifications, legal pages and the
 // server prompt (supabase/functions/_shared/coach.ts keeps its own copy,
@@ -54,10 +56,10 @@ export function coachMoment(user, now = new Date()) {
   const week = Number(user?.weekly_workout_count) || 0;
   const streak = Number(user?.current_streak) || 0;
   const last = user?.last_workout_date ? new Date(user.last_workout_date) : null;
-  const today = last
-    && last.getFullYear() === now.getFullYear()
-    && last.getMonth() === now.getMonth()
-    && last.getDate() === now.getDate();
+  // Days and the evening are Dubai's, the calendar the server counts the
+  // streak in (app audit of 10 December 2026, finding 7). The device's own
+  // midnight is not when the streak ends for anyone outside UTC+4.
+  const today = last && dubaiDay(last) === dubaiDay(now);
 
   if (!last) {
     return { pose: 'wave', line: 'Log your first workout and your streak starts today.', action: 'train' };
@@ -71,8 +73,8 @@ export function coachMoment(user, now = new Date()) {
   if (week >= goal) {
     return { pose: 'sleep', line: 'Rest day. You already hit this week’s target.', action: null };
   }
-  if (streak > 0 && now.getHours() >= 18) {
-    return { pose: 'worried', line: `Your ${streak}-day streak ends at midnight. Ten minutes keeps it alive.`, action: 'train' };
+  if (streak > 0 && dubaiHour(now) >= 18) {
+    return { pose: 'worried', line: `Your ${streak}-day streak ends at midnight UAE time. Ten minutes keeps it alive.`, action: 'train' };
   }
   const left = goal - week;
   return {

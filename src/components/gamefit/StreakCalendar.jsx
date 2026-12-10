@@ -4,6 +4,7 @@ import { Flame, ChevronLeft, ChevronRight, Trophy, Zap, Star, Gift } from 'lucid
 import { supabase } from '@/api/supabase';
 import { useGameFit } from '@/lib/GameFitContext';
 import { pluralize } from '@/lib/plural';
+import { activeDubaiDays, dubaiMonthWindow, dubaiToday, monthGrid, shiftMonth } from '@/lib/streakCalendar';
 
 // Monthly streak calendar — flames mark active days, with the current streak
 // as the hero number and honest milestone rewards beneath (the 3- and 7-day
@@ -17,15 +18,13 @@ const MILESTONES = [
 
 const DAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-function monthWindow(year, month) {
-  // [start, end) as local dates
-  return [new Date(year, month, 1), new Date(year, month + 1, 1)];
-}
-
+// Every date here is a Dubai date, the calendar the server counts the streak
+// in (src/lib/streakCalendar.js). It used the device's time zone.
 export default function StreakCalendar() {
   const { user } = useGameFit();
   const now = new Date();
-  const [view, setView] = useState({ year: now.getFullYear(), month: now.getMonth() });
+  const todayInDubai = dubaiToday(now);
+  const [view, setView] = useState({ year: todayInDubai.year, month: todayInDubai.month });
   const [activeDays, setActiveDays] = useState(new Set());
   const [loading, setLoading] = useState(true);
 
@@ -33,7 +32,7 @@ export default function StreakCalendar() {
     let alive = true;
     (async () => {
       setLoading(true);
-      const [start, end] = monthWindow(view.year, view.month);
+      const [start, end] = dubaiMonthWindow(view.year, view.month);
       const { data } = await supabase
         .from('workouts')
         .select('created_at')
@@ -41,21 +40,15 @@ export default function StreakCalendar() {
         .lt('created_at', end.toISOString())
         .limit(200);
       if (!alive) return;
-      const days = new Set(
-        (data || []).map(w => new Date(w.created_at).getDate()),
-      );
-      setActiveDays(days);
+      setActiveDays(activeDubaiDays((data || []).map(w => w.created_at), view.year, view.month));
       setLoading(false);
     })();
     return () => { alive = false; };
   }, [view.year, view.month, user.last_workout_date]);
 
-  const [start] = monthWindow(view.year, view.month);
-  const daysInMonth = new Date(view.year, view.month + 1, 0).getDate();
-  const firstWeekday = (start.getDay() + 6) % 7; // Monday-first
-  const isCurrentMonth = view.year === now.getFullYear() && view.month === now.getMonth();
-  const today = now.getDate();
-  const monthLabel = start.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const { daysInMonth, firstWeekday, label: monthLabel } = monthGrid(view.year, view.month);
+  const isCurrentMonth = view.year === todayInDubai.year && view.month === todayInDubai.month;
+  const today = todayInDubai.day;
 
   const cells = [
     ...Array(firstWeekday).fill(null),
@@ -66,11 +59,7 @@ export default function StreakCalendar() {
   const nextMilestone = MILESTONES.find(m => m.days > streak);
 
   const canGoForward = !isCurrentMonth;
-  const nav = (dir) => setView(v => {
-    const d = new Date(v.year, v.month + dir, 1);
-    if (d > now) return v;
-    return { year: d.getFullYear(), month: d.getMonth() };
-  });
+  const nav = (dir) => setView(v => shiftMonth(v, dir));
 
   return (
     <div className="rounded-2xl p-4"

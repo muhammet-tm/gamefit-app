@@ -1,12 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Calendar, ChevronLeft, ChevronRight, Dumbbell, Flame, Inbox, Zap } from 'lucide-react';
+import { AlertCircle, Calendar, ChevronLeft, ChevronRight, Dumbbell, Flame, Inbox, Zap } from 'lucide-react';
 import ScreenHeader from '@/components/gamefit/ScreenHeader';
 import ScreenTransition from '@/components/gamefit/ScreenTransition';
 import { callRpc } from '@/api/supabase';
 import { useGameFit } from '@/lib/GameFitContext';
 import { pluralize } from '@/lib/plural';
+import { monthlyView } from '@/lib/monthlySummary';
 import BottomNav from '@/components/gamefit/BottomNav';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -17,23 +18,35 @@ export default function MonthlySummary() {
   const now = new Date();
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // The latest answer, labelled with the month it is for. Only an answer for
+  // the month on screen is shown (src/lib/monthlySummary.js), and only the
+  // newest request may set it, so a slow answer for a month already left
+  // cannot replace the current one.
+  const [answer, setAnswer] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const latest = useRef(0);
 
   useEffect(() => {
-    const fetchStats = async () => {
-      setLoading(true);
-      try {
-        const res = await callRpc('get_monthly_stats', { p_month: month, p_year: year });
-        setStats(res);
-      } catch (err) {
+    latest.current += 1;
+    const request = latest.current;
+    callRpc('get_monthly_stats', { p_month: month, p_year: year }).then(
+      (res) => {
+        if (request === latest.current) setAnswer({ month, year, stats: res });
+      },
+      (err) => {
         console.error('Failed to fetch monthly stats:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchStats();
-  }, [month, year]);
+        if (request === latest.current) setAnswer({ month, year, error: true });
+      },
+    );
+  }, [month, year, attempt]);
+
+  const view = monthlyView({ month, year }, answer);
+  const stats = view === 'stats' ? answer.stats : null;
+
+  const retry = () => {
+    setAnswer(null);
+    setAttempt((n) => n + 1);
+  };
 
   const handlePrevMonth = () => {
     if (month === 1) {
@@ -73,11 +86,22 @@ export default function MonthlySummary() {
           </button>
         </div>
 
-      {loading ? (
-        <div className="flex justify-center items-center h-64">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'var(--gf-gold)' }} />
+      {view === 'loading' ? (
+        <div className="flex justify-center items-center h-64" role="status" aria-label={`Loading ${MONTHS[month - 1]} ${year}`}>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'var(--gf-gold)' }} aria-hidden="true" />
         </div>
-      ) : !stats || stats.stats.totalWorkouts === 0 ? (
+      ) : view === 'error' ? (
+        <div className="px-5 pt-10 text-center" role="alert">
+          <AlertCircle size={36} strokeWidth={1.5} aria-hidden="true" className="mx-auto mb-3" style={{ color: 'var(--gf-error)' }} />
+          <p className="font-body text-sm mb-4" style={{ color: 'var(--gf-text-primary)' }}>
+            Your {MONTHS[month - 1]} {year} summary could not be loaded. Check your connection and try again.
+          </p>
+          <button type="button" onClick={retry} className="px-5 py-2.5 rounded-xl font-heading font-black text-sm"
+            style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-primary)', border: '1px solid var(--gf-border)' }}>
+            Try again
+          </button>
+        </div>
+      ) : view === 'empty' ? (
         <div className="px-5 pt-10 text-center">
           <Inbox size={36} strokeWidth={1.5} aria-hidden="true" className="mx-auto mb-3" style={{ color: 'var(--gf-text-secondary)' }} />
           <p className="font-body text-sm" style={{ color: 'var(--gf-text-secondary)' }}>

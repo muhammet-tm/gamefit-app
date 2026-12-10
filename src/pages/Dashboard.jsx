@@ -23,7 +23,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { pluralize } from '@/lib/plural';
 import CoachPup from '@/components/brand/CoachPup';
 import { COACH_NAME, coachMoment } from '@/lib/coach';
-import { shouldOpenOnboarding, markOnboardingOpened } from '@/lib/onboardingGate';
+import { shouldOpenOnboarding } from '@/lib/onboardingGate';
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -34,9 +34,7 @@ export default function Dashboard() {
   // Every sign-in path lands here, so this is where a new account is handed
   // to the wizard (see src/lib/onboardingGate.js).
   useEffect(() => {
-    const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
-    if (!shouldOpenOnboarding({ loading, isAuthenticated, user }, storage)) return;
-    markOnboardingOpened(user.id, storage);
+    if (!shouldOpenOnboarding({ loading, isAuthenticated, user })) return;
     navigate('/onboarding', { replace: true });
   }, [loading, isAuthenticated, user, navigate]);
 
