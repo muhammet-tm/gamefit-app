@@ -82,7 +82,7 @@ export function partA(): PartARow[] {
     const baseline = JSON.stringify(requestFor(profile, stateById(BASELINE)));
     for (const state of STATES) {
       const request = requestFor(profile, state);
-      const block = adaptationFor({ ratings: state.ratings, workouts: state.workouts, now: NOW });
+      const block = adaptationFor({ profile: profile.profile, body: { type: 'plan', ...profile.plan }, ratings: state.ratings, workouts: state.workouts, now: NOW });
       // The decision as the rule function gives it for the ratings the server
       // would read: inside the window, newest first.
       const inWindow = [...state.ratings]
@@ -153,7 +153,7 @@ function coachCalls(options: RunOptions): Call[] {
           instruction: adaptationLine(request.system),
         },
         request,
-        post: postProcessingFor({ profile: profile.profile, body: { type: 'plan', ...profile.plan } }),
+        post: postProcessingFor({ profile: profile.profile, body: { type: 'plan', ...profile.plan }, ratings: state.ratings, workouts: state.workouts, now: NOW }),
         expected_output_tokens: 1000,
       })));
     }

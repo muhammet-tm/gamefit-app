@@ -612,3 +612,41 @@ export const AUDIT_EXTRA = [
 ];
 HARDENED_EXTRA.push(...AUDIT_EXTRA);
 HARDENED_SCENARIOS.push(...AUDIT_EXTRA);
+
+// ---- progression targets (10 December 2026)
+//
+// A separate list, not part of HARDENED_SCENARIOS: those are pinned to the
+// recording of the hardened commit, and none of them reaches a progressed plan
+// (an adult plan request, latest rating too easy, none too hard, regular
+// training, no stated injury). eval/tests/fidelity.test.ts runs both lists;
+// tests/unit/progression.test.ts reads these by name.
+const EASY = [rating('too_easy', 1), rating('too_easy', 3), rating('just_right', 6)];
+const planTable = (sets, exercises, effort) => [1, 2, 3, 4].map((day) => [
+  `### Day ${day}`,
+  '',
+  '| Exercise | Sets | Reps | Rest |',
+  '|---|---|---|---|',
+  ...exercises.map((name) => `| ${name} | ${sets} | 8-10 | 90 s |`),
+].join('\n')).join('\n\n') + (effort ? `\n\n${effort}` : '');
+const MOVES = ['Goblet Squat', 'Dumbbell Bench Press', 'Pull-Up', 'Dumbbell Romanian Deadlift', 'Dumbbell Shoulder Press'];
+/** 4 days x 5 exercises x 4 sets = 80 working sets at RPE 8: meets the intermediate targets (4 sets, 71 sets, RPE 8). */
+export const PLAN_MEETS_TARGETS = planTable(4, MOVES, 'Work every working set at **RPE 8**, about 2 reps in reserve.');
+/** 4 days x 5 exercises x 3 sets = 60 working sets, no effort stated: misses all three. */
+export const PLAN_TOO_LIGHT = planTable(3, MOVES, '');
+export const PROGRESSION_SCENARIOS = [
+  { name: 'plan: progress, the plan meets its targets', profile: ADULT, body: PLAN, workouts: WORKOUTS, ratings: EASY, anthropic: { text: PLAN_MEETS_TARGETS } },
+  { name: 'plan: progress, the retry meets the targets', profile: ADULT, body: PLAN, workouts: WORKOUTS, ratings: EASY, anthropic: [{ text: PLAN_TOO_LIGHT }, { text: PLAN_MEETS_TARGETS }] },
+  { name: 'plan: progress, two light plans get the targets as a note', profile: ADULT, body: PLAN, workouts: WORKOUTS, ratings: EASY, anthropic: [{ text: PLAN_TOO_LIGHT }, { text: PLAN_TOO_LIGHT }] },
+  { name: 'plan: progress, the retry call fails and the note is added', profile: ADULT, body: PLAN, workouts: WORKOUTS, ratings: EASY, anthropic: [{ text: PLAN_TOO_LIGHT }, { status: 500 }] },
+  { name: 'plan: progress, a reward claim and a light plan share one retry', profile: ADULT, body: PLAN, workouts: WORKOUTS, ratings: EASY, anthropic: [{ text: `${CLAIM}\n\n${PLAN_TOO_LIGHT}` }, { text: PLAN_MEETS_TARGETS }] },
+  { name: 'plan: progress, a reward claim survives the retry with a light plan', profile: ADULT, body: PLAN, workouts: WORKOUTS, ratings: EASY, anthropic: [{ text: `${CLAIM}\n\n${PLAN_TOO_LIGHT}` }, { text: `${CLAIM}\n\n${PLAN_TOO_LIGHT}` }] },
+  { name: 'plan: progress for a beginner', profile: WOMAN, body: PLAN, workouts: WORKOUTS, ratings: EASY, anthropic: { text: PLAN_MEETS_TARGETS } },
+  { name: 'plan: progress, sessions too short for targets', profile: ADULT, body: { ...PLAN, sessionDuration: 15 }, workouts: WORKOUTS, ratings: EASY, anthropic: { text: PLAN_TOO_LIGHT } },
+  { name: 'plan: progress for an under-18 account keeps the soft wording', profile: MINOR_16, body: PLAN, workouts: WORKOUTS, ratings: EASY, anthropic: { text: PLAN_TOO_LIGHT } },
+  { name: 'plan: progress for a low body-mass index keeps the soft wording', profile: UNDERWEIGHT, body: PLAN, workouts: WORKOUTS, ratings: EASY, anthropic: { text: PLAN_TOO_LIGHT } },
+  { name: 'plan: progress with a stated injury keeps the soft wording', profile: ADULT, body: { ...PLAN, injuries: 'Sore left elbow' }, workouts: WORKOUTS, ratings: EASY, anthropic: { text: PLAN_TOO_LIGHT } },
+  { name: 'plan: progress with an injury stated in Arabic keeps the soft wording', profile: ADULT, body: { ...PLAN, injuries: ARABIC_INJURY }, workouts: WORKOUTS, ratings: EASY, anthropic: { text: PLAN_TOO_LIGHT } },
+  { name: 'plan: too easy without regular training sets no targets', profile: ADULT, body: PLAN, workouts: [workout('Running', 30, 'Medium', 3)], ratings: EASY, anthropic: { text: PLAN_TOO_LIGHT } },
+  { name: 'chat: too easy sets no targets for a chat', profile: ADULT, body: chat('Give me a push workout for today.'), workouts: WORKOUTS, ratings: EASY, anthropic: { text: PLAN_TOO_LIGHT } },
+  { name: 'nutrition: too easy sets no targets for a meal plan', profile: ADULT, body: NUTRITION, workouts: WORKOUTS, ratings: EASY, anthropic: { text: 'Eat about 2,400 kcal a day.' } },
+];

@@ -55,7 +55,15 @@
 // word from a fixed list, or (exercise type only) a string passed through
 // sanitizeForPrompt and collapsed to a single short line. Workout notes are
 // free text and are deliberately never included.
+//
+// Progression targets (10 December 2026). For a plan request from an adult
+// who states no injury, rule 2 no longer ends in the soft "about 5 to 10
+// percent": coach-prompt.ts computes numeric targets (progression.ts), this
+// module states them in the Adaptation line, and coach-guard.ts checks the plan
+// against them. Every other request, and every other decision, keeps the
+// wording below unchanged.
 import { sanitizeForPrompt } from './sanitize.ts';
+import { progressionInstruction, type ProgressionTargets } from './progression.ts';
 
 export const RATINGS = ['too_easy', 'just_right', 'too_hard'] as const;
 export type DifficultyRating = (typeof RATINGS)[number];
@@ -147,12 +155,17 @@ const DECISION: Record<AdaptationReason, Adaptation> = {
   no_ratings: 'none',
 };
 
-/** The Adaptation line. Fixed wording; the only values in it are numbers computed here. */
-function instructionFor(reason: AdaptationReason, activity: WorkoutActivity): string {
+/**
+ * The Adaptation line. Fixed wording; the only values in it are numbers
+ * computed here or in progression.ts. Targets are used for rule 2 only, and
+ * only when the caller computed them (a plan request it may progress).
+ */
+function instructionFor(reason: AdaptationReason, activity: WorkoutActivity, progression?: ProgressionTargets | null): string {
   switch (reason) {
     case 'rated_too_hard':
       return 'Recent coaching was rated too hard. When you prescribe or adjust training, reduce volume or intensity by about 10 to 20 percent and offer an easier alternative for the most demanding exercises.';
     case 'rated_too_easy':
+      if (progression) return progressionInstruction(progression);
       return 'Recent coaching was rated too easy. When you prescribe or adjust training, progress load or volume by about 5 to 10 percent, and keep warm-ups and recovery in place.';
     case 'too_little_training':
       return activity.sessions < MIN_SESSIONS_TO_PROGRESS
@@ -245,24 +258,9 @@ export function decideAdaptation(recent: readonly DifficultyRating[], activity: 
   return explainAdaptation(recent, activity).decision;
 }
 
-/**
- * Build the prompt block. Returns '' when there is nothing to say (no rating
- * in the last 30 days and no workout in the last 14), so the caller can append
- * the result unconditionally.
- *
- * The function does not trust its inputs to be filtered or ordered: it drops
- * rows outside the windows, drops ratings it does not recognise, and sorts
- * newest first itself. Same rows in any order give the same text.
- */
-export function buildAdaptationContext(
-  ratings: readonly RatingRow[] | null | undefined,
-  workouts: readonly WorkoutRow[] | null | undefined,
-  now: Date,
-): string {
-  const nowMs = now.getTime();
-
-  // ---- ratings: valid, inside the window, newest first, at most MAX_RATINGS
-  const recentRatings = (Array.isArray(ratings) ? ratings : [])
+/** Ratings as the block reads them: valid, inside the window, newest first, at most MAX_RATINGS. */
+function recentRatingsOf(ratings: readonly RatingRow[] | null | undefined, nowMs: number) {
+  return (Array.isArray(ratings) ? ratings : [])
     .map((r: RatingRow) => ({
       rating: r?.rating,
       // Request type is shown only when it is one of the three known words.
@@ -276,6 +274,47 @@ export function buildAdaptationContext(
     // Ties on the timestamp are broken on the values, so input order never matters.
     .sort((a, b) => b.t - a.t || byText(a.rating, b.rating) || byText(a.type, b.type))
     .slice(0, MAX_RATINGS);
+}
+
+/**
+ * Why the rule decides what it does for these rows, exactly as
+ * buildAdaptationContext reads them, or null when that function adds no block
+ * at all. coach-prompt.ts uses it to decide whether a plan gets progression
+ * targets.
+ */
+export function adaptationReasonFor(
+  ratings: readonly RatingRow[] | null | undefined,
+  workouts: readonly WorkoutRow[] | null | undefined,
+  now: Date,
+): AdaptationReason | null {
+  const recent = recentRatingsOf(ratings, now.getTime());
+  const activity = workoutActivity(workouts, now);
+  if (recent.length === 0 && activity.sessions === 0) return null;
+  return explainAdaptation(recent.map((r) => r.rating), activity).reason;
+}
+
+/**
+ * Build the prompt block. Returns '' when there is nothing to say (no rating
+ * in the last 30 days and no workout in the last 14), so the caller can append
+ * the result unconditionally.
+ *
+ * The function does not trust its inputs to be filtered or ordered: it drops
+ * rows outside the windows, drops ratings it does not recognise, and sorts
+ * newest first itself. Same rows in any order give the same text.
+ *
+ * `progression`, when given, replaces the soft rule-2 instruction with the
+ * numeric targets (progression.ts). It is ignored for every other decision.
+ */
+export function buildAdaptationContext(
+  ratings: readonly RatingRow[] | null | undefined,
+  workouts: readonly WorkoutRow[] | null | undefined,
+  now: Date,
+  progression?: ProgressionTargets | null,
+): string {
+  const nowMs = now.getTime();
+
+  // ---- ratings: valid, inside the window, newest first, at most MAX_RATINGS
+  const recentRatings = recentRatingsOf(ratings, nowMs);
 
   // ---- workouts: inside the window
   const recentWorkouts = (Array.isArray(workouts) ? workouts : [])
@@ -348,7 +387,7 @@ export function buildAdaptationContext(
   const activity = workoutActivity(workouts, now);
   const { reason } = explainAdaptation(recentRatings.map((r) => r.rating), activity);
   const closing = [
-    `- Adaptation: ${instructionFor(reason, activity)}`,
+    `- Adaptation: ${instructionFor(reason, activity, progression)}`,
     '- The safety rules above and any injury or limitation the user states always take priority over this adaptation.',
   ];
 

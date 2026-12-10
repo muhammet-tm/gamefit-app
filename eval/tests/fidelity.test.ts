@@ -16,8 +16,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
-  REPO_ROOT, FAKE_ENV, HARDENED_SCENARIOS as SCENARIOS, NOW_ISO, loadHandler, runScenario,
+  REPO_ROOT, FAKE_ENV, HARDENED_SCENARIOS, PROGRESSION_SCENARIOS, NOW_ISO, loadHandler, runScenario,
 } from '../../tests/unit/coach-g-harness.mjs';
+
+// The pinned scenarios, then the progressed plans (targets, the plan check,
+// the retry and the note), which the pinned recording predates.
+const SCENARIOS = [...HARDENED_SCENARIOS, ...PROGRESSION_SCENARIOS];
 import {
   ANTHROPIC_URL, ANTHROPIC_VERSION, MEAL_REJECTED_MESSAGE, RequestRefused, buildProductionRequest,
   finalizeAnswer, finalizeMealAnswer, postProcessingFor,

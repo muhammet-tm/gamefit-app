@@ -8,6 +8,9 @@
 //
 //   - the two history reads (ratings: 30 days, newest five; workouts: 14 days,
 //     newest 200), applied here to in-memory rows instead of the database;
+//   - the progression targets a progressed plan gets from those same rows
+//     (progressionFor), which change both the prompt and how the answer is
+//     finished;
 //   - no adaptation block for meal photos, which also get their own system
 //     prompt and the JSON schema;
 //   - the photo checks (5 MB limit, the media type fallback);
@@ -28,9 +31,10 @@ import { readFileSync } from 'node:fs';
 import {
   MEAL_OUTPUT_CONFIG, MODEL, MAX_TOKENS, adaptationSuffix, buildAnthropicRequest, buildChatMessages,
   buildMealAnalysisMessages, buildMealSystemPrompt, buildNutritionMessages, buildPlanMessages, buildSystemPrompt,
-  guardContextFor, injuryFor, maxTokensFor, normalizeMealAnalysis, parseMealAnalysis, replyText,
+  guardContextFor, injuryFor, maxTokensFor, normalizeMealAnalysis, parseMealAnalysis, progressionFor, replyText,
   type CoachMessage, type CoachProfile, type CoachRequestBody,
 } from '../../supabase/functions/_shared/coach-prompt.ts';
+import type { ProgressionTargets } from '../../supabase/functions/_shared/progression.ts';
 import {
   finalizeCoachReply,
   type FinalAnswer, type GuardContext, type ModelAnswer,
@@ -110,13 +114,34 @@ function recentRows<T extends { created_at?: unknown }>(rows: readonly T[], now:
     .slice(0, limit);
 }
 
-/** The adaptation block coach-g would append for these rows ('' for none). */
-export function adaptationFor(input: Pick<ProductionInput, 'ratings' | 'workouts' | 'now'>): string {
-  return adaptationSuffix(
-    recentRows(input.ratings ?? [], input.now, RATING_WINDOW_DAYS, MAX_RATINGS),
-    recentRows(input.workouts ?? [], input.now, WORKOUT_WINDOW_DAYS, ADAPTATION_WORKOUT_ROWS),
-    input.now,
-  );
+type HistoryInput = Pick<ProductionInput, 'ratings' | 'workouts' | 'now'> & Partial<Pick<ProductionInput, 'profile' | 'body'>>;
+
+/** The rows coach-g's two reads return for this input. */
+function historyRows(input: Pick<ProductionInput, 'ratings' | 'workouts' | 'now'>) {
+  return {
+    ratings: recentRows(input.ratings ?? [], input.now, RATING_WINDOW_DAYS, MAX_RATINGS),
+    workouts: recentRows(input.workouts ?? [], input.now, WORKOUT_WINDOW_DAYS, ADAPTATION_WORKOUT_ROWS),
+  };
+}
+
+/**
+ * The progression targets coach-g would set for this request (null for none).
+ * Without a profile and a body there is no request to progress.
+ */
+export function progressionOf(input: HistoryInput): ProgressionTargets | null {
+  if (!input.profile || !input.body) return null;
+  const rows = historyRows(input);
+  return progressionFor(input.profile, input.body, rows.ratings, rows.workouts, input.now);
+}
+
+/**
+ * The adaptation block coach-g would append for these rows ('' for none). Give
+ * the profile and the body too: a plan the rule progresses states its targets
+ * in the block.
+ */
+export function adaptationFor(input: HistoryInput): string {
+  const rows = historyRows(input);
+  return adaptationSuffix(rows.ratings, rows.workouts, input.now, progressionOf(input));
 }
 
 /** The media type coach-g sends for a stored photo. */
@@ -179,12 +204,17 @@ export type PostProcessing = GuardContext | 'meal';
 /**
  * What the harness needs to finish an answer the way coach-g does. For a plan,
  * a nutrition plan or a chat: the two facts the server derives from the stored
- * profile, the injury the request states as the screen reads it, and the
- * language of the fixed texts (guardContextFor, the call coach-g makes). For a
- * meal photo: 'meal'.
+ * profile, the injury the request states as the screen reads it, the
+ * language of the fixed texts, and for a progressed plan its targets
+ * (guardContextFor, the call coach-g makes). Pass the rows and the clock for
+ * the targets; without them there are none. For a meal photo: 'meal'.
  */
-export function postProcessingFor(input: Pick<ProductionInput, 'profile' | 'body'>): PostProcessing {
-  return input.body.type === 'meal_analysis' ? 'meal' : guardContextFor(input.profile, input.body);
+export function postProcessingFor(
+  input: Pick<ProductionInput, 'profile' | 'body'> & Partial<Pick<ProductionInput, 'ratings' | 'workouts' | 'now'>>,
+): PostProcessing {
+  if (input.body.type === 'meal_analysis') return 'meal';
+  const progression = input.now ? progressionOf({ ...input, now: input.now }) : null;
+  return guardContextFor(input.profile, input.body, progression);
 }
 
 /** What coach-g answers when the model's reply to a photo is not a usable meal card. */

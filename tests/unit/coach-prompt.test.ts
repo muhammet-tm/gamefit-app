@@ -449,8 +449,10 @@ test('the modules that build and check prompts are pure: no Deno, no network, no
     .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   const importsOf = (source: string) => [...source.matchAll(/from\s+'([^']+)'/g)].map((m) => m[1]).sort();
   const expected: Record<string, string[]> = {
-    'coach-prompt.ts': ['./adaptation.ts', './coach-guard.ts', './coach.ts', './history-tag.ts', './injury.ts', './sanitize.ts'],
-    'coach-guard.ts': ['./coach.ts', './injury.ts'],
+    'coach-prompt.ts': ['./adaptation.ts', './coach-guard.ts', './coach.ts', './history-tag.ts', './injury.ts', './progression.ts', './sanitize.ts'],
+    'coach-guard.ts': ['./coach.ts', './injury.ts', './progression.ts'],
+    'adaptation.ts': ['./progression.ts', './sanitize.ts'],
+    'progression.ts': [],
     'injury.ts': [],
     'history-tag.ts': [],
     'meal-path.ts': [],
