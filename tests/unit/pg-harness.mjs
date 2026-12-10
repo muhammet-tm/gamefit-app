@@ -71,12 +71,19 @@ const SUPABASE_SHIM = `
   $$;
 `;
 
-/** Boot a database and apply every migration, oldest first. */
-export async function createDatabase() {
+/**
+ * Boot a database and apply every migration, oldest first. With `before`, stop
+ * at the first migration whose file name sorts at or after it, to see the
+ * database as it stood before that migration (a pre-apply check is computed
+ * that way).
+ */
+export async function createDatabase({ before } = {}) {
   const db = await PGlite.create();
   await db.exec(SUPABASE_SHIM);
 
-  const files = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
+  const files = readdirSync(MIGRATIONS_DIR)
+    .filter((f) => f.endsWith('.sql') && (!before || f < before))
+    .sort();
   for (const file of files) {
     try {
       await db.exec(readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8'));
