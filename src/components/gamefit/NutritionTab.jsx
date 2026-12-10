@@ -5,6 +5,7 @@ import {
   UtensilsCrossed, Moon, Flame, Beef, Wheat, Droplet, Pencil, TriangleAlert,
 } from 'lucide-react';
 import { supabase, updateProfile, invokeFunction } from '@/api/supabase';
+import { usePremium } from '@/hooks/usePremium';
 import ActionSheet, { SelectTrigger } from '@/components/gamefit/ActionSheet';
 import NutritionPlanCard from '@/components/gamefit/NutritionPlanCard';
 import { MEAL_NAME_MAX_LENGTH, MEAL_TYPES, mealEntrySchema, validate } from '@/lib/validation';
@@ -319,7 +320,8 @@ function MealEstimateSheet({ result, onSave, onRetake, onClose }) {
 }
 
 export default function NutritionTab({ user, atLimit, onLimitHit, incrementAIRequests }) {
-  const isPremium = user.account_type === 'premium';
+  // The server's live answer, not account_type alone (src/lib/premiumStatus.js).
+  const { isPremium } = usePremium();
   const fileInputRef = useRef(null);
 
   const [meals, setMeals] = useState([]);

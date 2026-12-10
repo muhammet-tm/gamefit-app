@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bell, Check, ChevronRight, LogOut, Moon, Shield, Sun, Trash2, Zap } from 'lucide-react';
+import { Bell, Check, ChevronRight, CreditCard, LogOut, Moon, Shield, Sun, Trash2, Zap } from 'lucide-react';
 import ActionSheet, { SelectTrigger } from '@/components/gamefit/ActionSheet';
 import ScreenHeader from '@/components/gamefit/ScreenHeader';
 import ScreenTransition from '@/components/gamefit/ScreenTransition';
@@ -19,6 +19,9 @@ import ReauthPrompt from '@/components/gamefit/ReauthPrompt';
 import { isReauthRequired, hasPendingDeletion, clearPendingDeletion } from '@/lib/reauth';
 import { format } from 'date-fns';
 import { track } from '@/lib/analytics';
+import { usePremium } from '@/hooks/usePremium';
+import { billingEntry } from '@/lib/premiumStatus';
+import { hidePurchases } from '@/lib/platform';
 
 const FITNESS_GOALS = ['Lose Weight', 'Build Muscle', 'Improve Endurance', 'Stay Active', 'General Fitness'];
 
@@ -77,7 +80,13 @@ export default function Profile() {
     if (!editing) setForm(formFrom(user));
   }, [user, editing]);
 
-  const isPremium = user.account_type === 'premium';
+  // The server's live answer, not account_type alone (src/lib/premiumStatus.js).
+  const { isPremium, manageable } = usePremium();
+  // Web: a button to the Stripe Customer Portal. Store apps: text only, since
+  // they may not link to purchases (src/lib/platform.js).
+  const manageEntry = billingEntry({ native: hidePurchases, premium: isPremium, manageable });
+  const [portalLoading, setPortalLoading] = useState(false);
+  const [portalError, setPortalError] = useState('');
 
   React.useEffect(() => {
     if (!awaitingPremium) return undefined;
@@ -149,6 +158,30 @@ export default function Profile() {
     setSaved(true);
     setEditing(false);
     setTimeout(() => setSaved(false), 2000);
+  };
+
+  // Cancel, change the card, or read invoices: Stripe's own portal, for this
+  // account's customer only (supabase/functions/billing). It returns to
+  // /profile. The button stays busy while the browser leaves.
+  const openPortal = async () => {
+    const tryAgain = 'Could not open subscription management. Please try again.';
+    setPortalLoading(true);
+    setPortalError('');
+    try {
+      const res = await invokeFunction('billing', { action: 'portal' });
+      if (typeof res?.url === 'string' && res.url.startsWith('https://')) {
+        window.location.assign(res.url);
+        return;
+      }
+      setPortalError(tryAgain);
+    } catch (err) {
+      // The function's own refusals carry `error` and a sentence for people
+      // in `message`. Anything else (no connection, a gateway page) would
+      // read "Edge Function returned a non-2xx status code", so it gets the
+      // plain sentence instead.
+      setPortalError(err?.error && err?.message ? err.message : tryAgain);
+    }
+    setPortalLoading(false);
   };
 
   const handleLogout = () => {
@@ -361,15 +394,51 @@ export default function Profile() {
               <ChevronRight size={16} color="var(--gf-gold-text)" />
             </button>
           ) : (
-            <div className="px-4 py-3.5 flex items-center justify-between"
+            <div className="px-4 py-3.5 flex items-center gap-3"
               style={{ borderBottom: '1px solid var(--gf-border)' }}>
-              <div className="flex items-center gap-3">
-                <Check size={18} strokeWidth={2.4} aria-hidden="true" />
-                {/* --gf-success, not the dark theme's literal #5FBF7C, which
-                    was 2.27:1 on the light theme's white. */}
-                <span className="font-body font-semibold text-sm" style={{ color: 'var(--gf-success)' }}>Premium Active</span>
+              <Check size={18} strokeWidth={2.4} aria-hidden="true" />
+              {/* --gf-success, not the dark theme's literal #5FBF7C, which
+                  was 2.27:1 on the light theme's white. */}
+              <span className="font-body font-semibold text-sm" style={{ color: 'var(--gf-success)' }}>Premium Active</span>
+            </div>
+          )}
+
+          {/* Managing the subscription (11 December 2026). The old row said
+              "Manage" on a span that did nothing, so there was no way to
+              cancel. A lapsed or past-due payer is not Premium but still has
+              a subscription to fix or cancel, so this row follows the Stripe
+              customer, not the Premium state. */}
+          {manageEntry === 'portal' && (
+            <button type="button" onClick={openPortal} disabled={portalLoading} aria-busy={portalLoading}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left"
+              style={{ borderBottom: '1px solid var(--gf-border)', opacity: portalLoading ? 0.6 : 1 }}>
+              <div className="flex items-center gap-3 min-w-0">
+                <CreditCard size={16} color="var(--gf-text-secondary)" aria-hidden="true" className="flex-shrink-0" />
+                <div className="min-w-0">
+                  <span className="block font-body font-medium text-sm" style={{ color: 'var(--gf-text-primary)' }}>
+                    {portalLoading ? 'Opening…' : 'Manage subscription'}
+                  </span>
+                  <span className="block font-body text-xs" style={{ color: 'var(--gf-text-secondary)' }}>
+                    Cancel, change your card, or see invoices
+                  </span>
+                </div>
               </div>
-              <span className="text-sm font-body" style={{ color: 'var(--gf-gold-text)' }}>Manage →</span>
+              <ChevronRight size={16} color="var(--gf-text-secondary)" aria-hidden="true" className="flex-shrink-0" />
+            </button>
+          )}
+          {manageEntry === 'website' && (
+            <div className="px-4 py-3.5 flex items-center gap-3"
+              style={{ borderBottom: '1px solid var(--gf-border)' }}>
+              <CreditCard size={16} color="var(--gf-text-secondary)" aria-hidden="true" className="flex-shrink-0" />
+              <p className="font-body text-sm" style={{ color: 'var(--gf-text-secondary)' }}>
+                Manage your subscription on the GameFit website.
+              </p>
+            </div>
+          )}
+          {portalError && (
+            <div role="alert" className="mx-4 my-3 px-4 py-3 rounded-xl text-sm font-body"
+              style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: 'var(--gf-error)', border: '1px solid rgba(239,68,68,0.3)' }}>
+              {portalError}
             </div>
           )}
 

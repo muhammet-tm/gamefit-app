@@ -5,6 +5,7 @@ import {
   Check, Stethoscope, Loader2,
 } from 'lucide-react';
 import { useGameFit } from '@/lib/GameFitContext';
+import { usePremium } from '@/hooks/usePremium';
 import BottomNav from '@/components/gamefit/BottomNav';
 import PremiumModal from '@/components/gamefit/PremiumModal';
 import NutritionTab from '@/components/gamefit/NutritionTab';
@@ -32,7 +33,8 @@ export default function Coach() {
   const { user, incrementAIRequests } = useGameFit();
   const [tab, setTab] = useState('plan');
   const [showPremium, setShowPremium] = useState(false);
-  const isPremium = user.account_type === 'premium';
+  // The server's live answer, not account_type alone (src/lib/premiumStatus.js).
+  const { isPremium } = usePremium();
   const requestsLeft = AI_LIMIT - user.ai_requests_this_month;
   const atLimit = !isPremium && user.ai_requests_this_month >= AI_LIMIT;
 
