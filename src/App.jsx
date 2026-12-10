@@ -9,6 +9,7 @@ import { AuthProvider } from '@/lib/AuthContext';
 import { TabStackProvider } from '@/lib/TabStackNavigation';
 import RouteMeta from '@/lib/RouteMeta';
 import AdminRoute from '@/components/AdminRoute';
+import RequireSession from '@/components/RequireSession';
 
 // Splash is the first paint, so it stays in the main chunk — lazy-loading the
 // very first screen would only add a round trip before anything appears.
@@ -79,22 +80,28 @@ function App() {
             <Route path="/register" element={<Register />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
-            <Route path="/onboarding" element={<Onboarding />} />
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/dashboard/*" element={<Dashboard />} />
-            <Route path="/train" element={<Train />} />
-            <Route path="/train/*" element={<Train />} />
-            <Route path="/coach" element={<Coach />} />
-            <Route path="/coach/*" element={<Coach />} />
-            <Route path="/leaderboard" element={<Leaderboard />} />
-            <Route path="/leaderboard/*" element={<Leaderboard />} />
-            <Route path="/marketplace" element={<Marketplace />} />
-            <Route path="/marketplace/*" element={<Marketplace />} />
-            <Route path="/avatar" element={<AvatarScreen />} />
-            <Route path="/avatar/*" element={<AvatarScreen />} />
-            <Route path="/profile" element={<Profile />} />
-            <Route path="/profile/*" element={<Profile />} />
-            <Route path="/monthly-summary" element={<MonthlySummary />} />
+            {/* Signed-in screens. A visitor with no session is sent to /login
+                and brought back afterwards; these used to render an empty
+                account with placeholder numbers. */}
+            <Route element={<RequireSession fallback={<RouteFallback />} />}>
+              <Route path="/onboarding" element={<Onboarding />} />
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/dashboard/*" element={<Dashboard />} />
+              <Route path="/train" element={<Train />} />
+              <Route path="/train/*" element={<Train />} />
+              <Route path="/coach" element={<Coach />} />
+              <Route path="/coach/*" element={<Coach />} />
+              <Route path="/leaderboard" element={<Leaderboard />} />
+              <Route path="/leaderboard/*" element={<Leaderboard />} />
+              <Route path="/marketplace" element={<Marketplace />} />
+              <Route path="/marketplace/*" element={<Marketplace />} />
+              <Route path="/avatar" element={<AvatarScreen />} />
+              <Route path="/avatar/*" element={<AvatarScreen />} />
+              <Route path="/profile" element={<Profile />} />
+              <Route path="/profile/*" element={<Profile />} />
+              <Route path="/monthly-summary" element={<MonthlySummary />} />
+              <Route path="/avatar-coach" element={<AvatarCoach />} />
+            </Route>
             <Route element={<AdminRoute />}>
               <Route path="/admin" element={<Admin />} />
             </Route>
@@ -103,7 +110,6 @@ function App() {
             <Route path="/delete-account" element={<DeleteAccount />} />
             <Route path="/premium" element={<Premium />} />
             <Route path="/strava/callback" element={<StravaCallback />} />
-            <Route path="/avatar-coach" element={<AvatarCoach />} />
             {import.meta.env.DEV && (
               <Route path="/avatar-gallery" element={<AvatarGallery />} />
             )}
