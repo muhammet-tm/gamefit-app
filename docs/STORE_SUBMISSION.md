@@ -41,13 +41,25 @@ three store answers to the same domain.
 3. Create your signing key once: **Build → Generate Signed Bundle → Create new keystore**. SAVE the keystore file + passwords in your password manager — losing them means you can never update the app.
 4. Build → Generate Signed Bundle (AAB) → upload the `.aab` in Play Console.
 
-Each time the web app changes: `npm run build && npx cap sync android` then rebuild.
+Each time the web app changes: `npm run build:native && npx cap sync android` then rebuild.
+
+Use `npm run build:native`, not `npm run build`, for the app stores. The
+native build writes the content security policy into `index.html` as a
+`<meta>` element, because the apps load local files and never receive the
+header that Vercel sends to browsers. It is the same policy as `vercel.json`
+minus the four directives a `<meta>` element cannot carry (`frame-ancestors`,
+`report-uri`, `report-to`, `sandbox`); see `scripts/csp-policy.mjs`. A plain
+`npm run build` produces an app with no policy at all. The native build
+refuses to run on Vercel, and every build stops if `VITE_SUPABASE_URL` is not
+the Supabase project the policy allows.
 
 ## Building the iOS app (requires a Mac — you're on Windows)
 
 Recommended: **Codemagic** (codemagic.io) free tier — 500 macOS build minutes/month.
 1. Sign up with GitHub, add the `gamefit-app` repo.
 2. Use their Capacitor workflow; connect your Apple Developer account for signing.
+   Set its web build step to `npm run build:native && npx cap sync ios` (not
+   `npm run build`), for the reason given in the Android section above.
 3. It produces a signed `.ipa` and can upload straight to App Store Connect.
 Alternative: any physical Mac with Xcode (open `ios/App/App.xcworkspace`).
 
