@@ -438,7 +438,15 @@ test('strava-auth: every call to Strava carries a 15-second timeout, and a timeo
   const seen: { url: string; signal: AbortSignal | null | undefined }[] = [];
   // A Strava that never answers. The timeout is asked for at 15 s and fires
   // at once here; without a signal this fetch would hang the test instead.
-  signals.timeout = (ms: number) => { asked.push(ms); return realTimeout(1); };
+  // Fired from a plain setTimeout, not AbortSignal.timeout(1): that timer is
+  // unref'd, so with only this fetch pending Node can end the test run first
+  // ("Promise resolution is still pending"), which is what CI did on Linux.
+  signals.timeout = (ms: number) => {
+    asked.push(ms);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), 1);
+    return controller.signal;
+  };
   globalThis.fetch = ((url: string, init?: RequestInit) => new Promise((_, reject) => {
     seen.push({ url: String(url), signal: init?.signal });
     const signal = init?.signal;
