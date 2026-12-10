@@ -59,8 +59,10 @@ export async function updateProfile(fields) {
  * carrying the server's JSON body (message, premium_required, ...) so screens
  * can show friendly messages.
  */
-export async function invokeFunction(name, body = {}) {
-  const { data, error } = await supabase.functions.invoke(name, { body });
+export async function invokeFunction(name, body = {}, client = supabase) {
+  // `client` is the app's own unless a caller signed in on a separate,
+  // short-lived one (src/api/reauth-client.js) and must call with that session.
+  const { data, error } = await client.functions.invoke(name, { body });
   if (error) {
     let details = {};
     try {

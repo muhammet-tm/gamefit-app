@@ -15,6 +15,8 @@ import BottomNav from '@/components/gamefit/BottomNav';
 import PremiumModal from '@/components/gamefit/PremiumModal';
 import BadgeGrid from '@/components/gamefit/BadgeGrid';
 import PersonalRecords from '@/components/gamefit/PersonalRecords';
+import ReauthPrompt from '@/components/gamefit/ReauthPrompt';
+import { isReauthRequired, hasPendingDeletion, clearPendingDeletion } from '@/lib/reauth';
 import { format } from 'date-fns';
 import { track } from '@/lib/analytics';
 
@@ -34,6 +36,10 @@ export default function Profile() {
   const [showDelete, setShowDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  // The server refused for want of a recent sign-in: the sheet asks for one.
+  const [needsReauth, setNeedsReauth] = useState(false);
+  // Back from signing in with Google to finish a deletion (src/lib/reauth.js).
+  const [resumedDeletion, setResumedDeletion] = useState(false);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({
     first_name: user.first_name,
@@ -85,17 +91,51 @@ export default function Profile() {
     navigate('/login', { replace: true });
   };
 
+  // Back from a Google sign-in that was asked for before deleting: reopen the
+  // sheet once this account has loaded. Nothing is deleted until the person
+  // taps Delete Forever again. The marker is checked only with a real id,
+  // because a check without one would discard it as another account's.
+  const resumeChecked = React.useRef(false);
+  React.useEffect(() => {
+    if (resumeChecked.current || !user.id) return;
+    resumeChecked.current = true;
+    if (hasPendingDeletion(window.sessionStorage, user.id)) {
+      setResumedDeletion(true);
+      setShowDelete(true);
+    }
+  }, [user.id]);
+
+  const closeDelete = () => {
+    setShowDelete(false);
+    setNeedsReauth(false);
+    setResumedDeletion(false);
+    setDeleteError('');
+    clearPendingDeletion(window.sessionStorage);
+  };
+
+  const finishDeletion = async () => {
+    clearPendingDeletion(window.sessionStorage);
+    await logout();
+    navigate('/login', { replace: true });
+  };
+
   // Permanent server-side deletion (required by Apple/Google policies and
   // GDPR/PDPL). Cancels any subscription, wipes all data, removes the login.
+  // The server also requires a sign-in from the last 10 minutes and answers
+  // `reauthentication_required` otherwise; the sheet then asks for one.
   const handleDeleteAccount = async () => {
     setDeleting(true);
     setDeleteError('');
     try {
       await invokeFunction('delete-account', { confirm: 'DELETE' });
-      await logout();
-      navigate('/login', { replace: true });
+      await finishDeletion();
     } catch (err) {
-      setDeleteError(err.message || 'Could not delete the account. Please try again.');
+      if (isReauthRequired(err)) {
+        setNeedsReauth(true);
+        setResumedDeletion(false);
+      } else {
+        setDeleteError(err.message || 'Could not delete the account. Please try again.');
+      }
       setDeleting(false);
     }
   };
@@ -304,7 +344,7 @@ export default function Profile() {
             <span className="font-body font-medium text-sm" style={{ color: 'var(--gf-error)' }}>Sign Out</span>
           </button>
 
-          <button onClick={() => setShowDelete(true)} className="w-full px-4 py-3.5 flex items-center gap-3">
+          <button onClick={() => { setNeedsReauth(false); setResumedDeletion(false); setShowDelete(true); }} className="w-full px-4 py-3.5 flex items-center gap-3">
             <Trash2 size={16} color="var(--gf-error)" aria-hidden="true" />
             <span className="font-body text-sm" style={{ color: 'var(--gf-error)' }}>Delete Account</span>
           </button>
@@ -337,33 +377,43 @@ export default function Profile() {
       {/* Delete confirm */}
       {showDelete && (
         <div className="fixed inset-0 z-50 flex items-end" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}
-          onClick={() => setShowDelete(false)}>
-          <div className="w-full rounded-t-3xl p-6" onClick={e => e.stopPropagation()}
+          onClick={() => { if (!deleting) closeDelete(); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-account-heading"
+            className="w-full rounded-t-3xl p-6 overflow-y-auto max-h-[92vh]" onClick={e => e.stopPropagation()}
             style={{
               backgroundColor: 'var(--gf-bg-surface)',
               paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom))'
             }}>
-            <h2 className="font-heading font-black text-xl mb-2" style={{ color: 'var(--gf-error)' }}>Delete Account?</h2>
+            <h2 id="delete-account-heading" className="font-heading font-black text-xl mb-2" style={{ color: 'var(--gf-error)' }}>Delete Account?</h2>
             <p className="font-body text-sm mb-3" style={{ color: 'var(--gf-text-secondary)' }}>
               This permanently erases your account: profile, workouts, XP, coins, badges and
               purchased items. Any active Premium subscription is cancelled. This cannot be undone.
             </p>
+            {resumedDeletion && !needsReauth && (
+              <p role="status" className="font-body text-sm mb-3" style={{ color: 'var(--gf-text-primary)' }}>
+                You are back from signing in. Tap Delete Forever to finish deleting your account.
+              </p>
+            )}
             {deleteError && (
-              <div className="mb-3 px-4 py-3 rounded-xl text-sm font-body"
+              <div role="alert" className="mb-3 px-4 py-3 rounded-xl text-sm font-body"
                 style={{ backgroundColor: 'rgba(239,68,68,0.1)', color: 'var(--gf-error)', border: '1px solid rgba(239,68,68,0.3)' }}>
                 {deleteError}
               </div>
             )}
-            <div className="flex gap-3">
-              <button onClick={() => setShowDelete(false)} disabled={deleting}
-                className="flex-1 py-3.5 rounded-xl font-heading font-black text-base"
-                style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-secondary)' }}>Cancel</button>
-              <button onClick={handleDeleteAccount} disabled={deleting}
-                className="flex-1 py-3.5 rounded-xl font-heading font-black text-base"
-                style={{ backgroundColor: 'var(--gf-error)', color: 'var(--gf-on-error)', opacity: deleting ? 0.6 : 1 }}>
-                {deleting ? 'Deleting…' : 'Delete Forever'}
-              </button>
-            </div>
+            {needsReauth ? (
+              <ReauthPrompt userId={user.id} onDeleted={finishDeletion} onCancel={closeDelete} />
+            ) : (
+              <div className="flex gap-3">
+                <button onClick={closeDelete} disabled={deleting}
+                  className="flex-1 py-3.5 rounded-xl font-heading font-black text-base"
+                  style={{ backgroundColor: 'var(--gf-bg-elevated)', color: 'var(--gf-text-secondary)' }}>Cancel</button>
+                <button onClick={handleDeleteAccount} disabled={deleting}
+                  className="flex-1 py-3.5 rounded-xl font-heading font-black text-base"
+                  style={{ backgroundColor: 'var(--gf-error)', color: 'var(--gf-on-error)', opacity: deleting ? 0.6 : 1 }}>
+                  {deleting ? 'Deleting…' : 'Delete Forever'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
