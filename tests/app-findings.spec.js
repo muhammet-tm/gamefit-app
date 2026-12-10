@@ -1,4 +1,5 @@
 import { test, expect, waitForCaptcha } from './fixtures.js';
+import { dubaiWeekStart } from '../src/lib/activityDay.js';
 
 /**
  * The low findings of the 10 December 2026 app audit, fixed on 11 December.
@@ -49,7 +50,7 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
  *   userFails     GET /auth/v1/user fails on the network
  *   logoutDelayMs how long the sign-out call takes
  *   profileWrite  status for a profile PATCH (default 204)
- *   workouts      rows for any GET of /rest/v1/workouts
+ *   workouts      rows for any GET of /rest/v1/workouts, or (url) => rows
  *   rpc           { name: (body) => [status, answer] | answer }
  * `seen` records what the page sent.
  */
@@ -83,7 +84,10 @@ async function stubSupabase(page, opts = {}) {
     }
     return route.fulfill(json({ ...PROFILE, ...opts.profile }));
   });
-  await page.route(/\/rest\/v1\/workouts/, (route) => route.fulfill(json(opts.workouts ?? [])));
+  await page.route(/\/rest\/v1\/workouts/, (route) => {
+    const rows = opts.workouts;
+    return route.fulfill(json(typeof rows === 'function' ? rows(new URL(route.request().url())) : (rows ?? [])));
+  });
   for (const [name, answer] of Object.entries(opts.rpc ?? {})) {
     await page.route(new RegExp(`/rest/v1/rpc/${name}(\\?|$)`), async (route) => {
       const body = route.request().postDataJSON();
@@ -288,5 +292,43 @@ test.describe('finding 11: the Monthly Summary shows the month it names', () => 
     await page.waitForTimeout(3500);
     await expect(page.getByText(label(thisMonth), { exact: true })).toBeVisible();
     await expect(workoutsTile(page)).toHaveText('5');
+  });
+});
+
+// ================================================================ 13. this week
+test.describe('finding 13: "This week" counts training days since Monday (Dubai)', () => {
+  const weekStart = dubaiWeekStart(new Date()).getTime();
+  const at = (ms) => new Date(weekStart + ms).toISOString();
+  const HOUR = 3_600_000;
+  const row = (createdAt, i) => ({
+    id: `w${i}`, user_id: USER_ID, exercise_type: 'Running', duration_min: 30, intensity_level: 'Medium',
+    xp_earned: 90, coins_earned: 9, notes: '', created_at: createdAt,
+  });
+  const thisWeekTile = (page) => page.getByText('This week', { exact: true }).locator('xpath=preceding-sibling::p[1]');
+
+  test('two workouts on one day are one day, and last Sunday is not this week', async ({ page }) => {
+    // Monday 01:00 and 02:00 in Dubai, and Sunday 23:00 the night before:
+    // all inside a rolling seven days, which used to count 3.
+    await stubSupabase(page, { workouts: [at(2 * HOUR), at(HOUR), at(-HOUR)].map(row) });
+    await plantSession(page);
+    await page.goto('/dashboard');
+    await expect(thisWeekTile(page)).toHaveText('1 / 3');
+  });
+
+  test('a full page of this week\'s workouts reads the rest of the week before counting', async ({ page }) => {
+    // The newest 20 are all on Wednesday; the full week also has Monday and Tuesday.
+    const page20 = Array.from({ length: 20 }, (_, i) => at(2 * 24 * HOUR + (20 - i) * 60_000));
+    const week = [...page20, at(24 * HOUR + HOUR), at(HOUR)];
+    const asked = [];
+    await stubSupabase(page, {
+      workouts: (url) => {
+        asked.push(url.search);
+        return (url.searchParams.get('select') === 'created_at' ? week : page20).map(row);
+      },
+    });
+    await plantSession(page);
+    await page.goto('/dashboard');
+    await expect(thisWeekTile(page)).toHaveText('3 / 3');
+    expect(asked.some((q) => /created_at=gte\./.test(q) && /user_id=eq\./.test(q))).toBe(true);
   });
 });

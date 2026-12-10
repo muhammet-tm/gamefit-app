@@ -6,6 +6,8 @@ import { normalizeKit } from '@/components/avatar/kitbag';
 import { track, identify, resetAnalytics } from '@/lib/analytics';
 import { dubaiMonth, liveStreak } from '@/lib/activityDay';
 import { SIGNUP_PROFILE_KEY, pendingSignupFields } from '@/lib/signupProfile';
+import { addTrainingDay } from '@/lib/activityDay';
+import { trainingDaysForWeek } from '@/lib/weekTraining';
 
 const GameFitContext = createContext(null);
 
@@ -128,9 +130,9 @@ export function GameFitProvider({ children }) {
       if (stale()) return;
 
       const rows = workoutsRes.data ?? [];
-      const weeklyCount = rows.filter(
-        w => Date.now() - new Date(w.created_at) < 7 * 24 * 60 * 60 * 1000,
-      ).length;
+      // Training days in this Dubai week, Monday to Sunday (activityDay.js).
+      const weeklyCount = await trainingDaysForWeek(me.id, rows, 20);
+      if (stale()) return;
 
       const nameParts = (me.full_name || '').split(' ');
 
@@ -248,7 +250,7 @@ export function GameFitProvider({ children }) {
       ...prev,
       total_xp: prev.total_xp + (workout.xp_earned || 0),
       coins: prev.coins + (workout.coins_earned || 0),
-      weekly_workout_count: prev.weekly_workout_count + 1,
+      weekly_workout_count: addTrainingDay(prev.weekly_workout_count, prev.last_workout_day),
       last_workout_date: optimistic.logged_at,
     }));
 

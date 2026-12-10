@@ -134,3 +134,62 @@ test('11: the screen labels each answer with its month and lets only the newest 
   assert.match(page, /view === 'error' \?/);
   assert.match(page, /Try again/);
 });
+
+// ================================================================ 13. this week
+
+test('13: the Dubai week starts on Monday 00:00 Dubai time, which is Sunday 20:00 UTC', async () => {
+  const { dubaiWeekStart } = await import('../../src/lib/activityDay.js');
+  // Thursday 11 December 2026, midday in Dubai.
+  assert.equal(dubaiWeekStart(new Date('2026-12-11T08:00:00Z')).toISOString(), '2026-12-06T20:00:00.000Z');
+  // Monday 00:30 in Dubai is still Sunday in UTC, and already the new week.
+  assert.equal(dubaiWeekStart(new Date('2026-12-06T20:30:00Z')).toISOString(), '2026-12-06T20:00:00.000Z');
+  // Sunday 23:59 in Dubai belongs to the week before.
+  assert.equal(dubaiWeekStart(new Date('2026-12-06T19:59:00Z')).toISOString(), '2026-11-29T20:00:00.000Z');
+  // Across a month and a year.
+  assert.equal(dubaiWeekStart(new Date('2027-01-01T10:00:00Z')).toISOString(), '2026-12-27T20:00:00.000Z');
+});
+
+test('13: "This week" counts training days since Monday, not workouts in a rolling 7 days', async () => {
+  const { trainingDaysThisWeek } = await import('../../src/lib/activityDay.js');
+  const now = new Date('2026-12-11T08:00:00Z'); // Thursday in Dubai
+  assert.equal(trainingDaysThisWeek([], now), 0);
+  // Two workouts on Tuesday (Dubai) are one training day.
+  assert.equal(trainingDaysThisWeek(['2026-12-08T05:00:00Z', '2026-12-08T15:00:00Z'], now), 1);
+  // 21:00 UTC on Tuesday is already Wednesday in Dubai: two days.
+  assert.equal(trainingDaysThisWeek(['2026-12-08T05:00:00Z', '2026-12-08T21:00:00Z'], now), 2);
+  // Last Saturday and Sunday (Dubai) are inside a rolling 7 days but not this week.
+  assert.equal(trainingDaysThisWeek(['2026-12-05T10:00:00Z', '2026-12-06T19:00:00Z'], now), 0);
+  // Monday 00:10 Dubai counts; Sunday 23:50 Dubai does not.
+  assert.equal(trainingDaysThisWeek(['2026-12-06T20:10:00Z', '2026-12-06T19:50:00Z'], now), 1);
+  assert.equal(trainingDaysThisWeek([null, 'not a date'] as unknown as string[], now), 0);
+});
+
+test('13: a full page whose oldest row is this week asks for the rest of the week', async () => {
+  const { pageCoversWeek } = await import('../../src/lib/activityDay.js');
+  const now = new Date('2026-12-11T08:00:00Z');
+  const thisWeek = Array.from({ length: 20 }, () => '2026-12-10T06:00:00Z');
+  assert.equal(pageCoversWeek(thisWeek.slice(0, 19), 20, now), true, 'fewer rows than asked for: that is all of them');
+  assert.equal(pageCoversWeek(thisWeek, 20, now), false, 'a full page inside the week may be missing older rows');
+  assert.equal(pageCoversWeek([...thisWeek.slice(0, 19), '2026-12-01T06:00:00Z'], 20, now), true);
+});
+
+test('13: logging a second workout on the same Dubai day adds no training day', async () => {
+  const { addTrainingDay } = await import('../../src/lib/activityDay.js');
+  const now = new Date('2026-12-11T08:00:00Z'); // 2026-12-11 in Dubai
+  assert.equal(addTrainingDay(2, '2026-12-11', now), 2);
+  assert.equal(addTrainingDay(2, '2026-12-10', now), 3);
+  assert.equal(addTrainingDay(0, null, now), 1);
+  assert.equal(addTrainingDay(undefined, null, now), 1);
+});
+
+test('13: the context counts through the week rule, both on load and when a workout is logged', () => {
+  const ctx = source('src/lib/GameFitContext.jsx');
+  assert.doesNotMatch(ctx, /7 \* 24 \* 60 \* 60 \* 1000/, 'no rolling seven days');
+  assert.match(ctx, /const weeklyCount = await trainingDaysForWeek\(me\.id, rows, 20\);\s*\n\s*if \(stale\(\)\) return;/);
+  assert.match(ctx, /weekly_workout_count: addTrainingDay\(prev\.weekly_workout_count, prev\.last_workout_day\),/);
+  // The page size passed matches the query it describes.
+  assert.match(ctx, /\.order\('created_at', \{ ascending: false \}\)\.limit\(20\)/);
+  const loader = source('src/lib/weekTraining.js');
+  assert.match(loader, /\.eq\('user_id', userId\)/);
+  assert.match(loader, /\.gte\('created_at', dubaiWeekStart\(now\)\.toISOString\(\)\)/);
+});
