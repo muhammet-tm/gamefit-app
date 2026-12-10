@@ -16,12 +16,30 @@ const CLIENT_SECRET = Deno.env.get('STRAVA_CLIENT_SECRET') ?? '';
 // catch answers with its usual generic error.
 const STRAVA_TIMEOUT_MS = 15_000;
 
+// Strava's rate limits are per application, shared by every user, so each
+// user may make at most 10 calls to Strava in 15 minutes. The database keeps
+// the count (consume_strava_call, migration 20261211120004); it is consulted
+// immediately before every fetch below, and a refusal answers 429 without
+// calling Strava.
+const THROTTLED_MESSAGE = 'Too many Strava requests. Please wait a few minutes and try again.';
+
+class StravaThrottled extends Error {}
+
+async function takeStravaCall(userId: string): Promise<void> {
+  const { data, error } = await serviceClient().rpc('consume_strava_call', { p_user_id: userId });
+  // Fails closed: if the count cannot be read, Strava is not called. The
+  // handler's catch answers with its usual generic error.
+  if (error) throw new Error(`consume_strava_call failed: ${error.message}`);
+  if (data !== true) throw new StravaThrottled();
+}
+
 async function refreshIfNeeded(userId: string, conn: {
   access_token: string; refresh_token: string; expires_at: number;
 }): Promise<string | null> {
   const now = Math.floor(Date.now() / 1000);
   if (conn.expires_at - 300 > now) return conn.access_token; // still valid
 
+  await takeStravaCall(userId);
   const res = await fetch('https://www.strava.com/oauth/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -89,6 +107,7 @@ Deno.serve(withCors(async (req) => {
       const { code } = body;
       if (!code) return json({ error: 'code required' }, 400);
 
+      await takeStravaCall(user.id);
       const tokenRes = await fetch('https://www.strava.com/oauth/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -141,6 +160,7 @@ Deno.serve(withCors(async (req) => {
       const token = await refreshIfNeeded(user.id, conn);
       if (!token) return json({ error: 'Strava connection expired — please reconnect.' }, 401);
 
+      await takeStravaCall(user.id);
       const activitiesRes = await fetch(
         'https://www.strava.com/api/v3/athlete/activities?per_page=10',
         { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(STRAVA_TIMEOUT_MS) },
@@ -164,6 +184,7 @@ Deno.serve(withCors(async (req) => {
 
     return json({ error: 'Unknown action' }, 400);
   } catch (error) {
+    if (error instanceof StravaThrottled) return json({ error: THROTTLED_MESSAGE }, 429);
     console.error('strava-auth error:', (error as Error).message);
     return json({ error: 'Something went wrong. Please try again.' }, 500);
   }

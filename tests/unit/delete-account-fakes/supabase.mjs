@@ -10,6 +10,11 @@
 //                   folder like Supabase Storage (folders have id null) and
 //                   deleted by remove()
 //   storageError    returned as the error of every list()
+//
+// and one more for strava-auth's per-user limit (held migrations of
+// 11 December 2026):
+//   rpcResult       what rpc() returns, { data, error }; unset, every call
+//                   is allowed ({ data: true, error: null })
 
 const state = () => globalThis.__deleteAccount;
 
@@ -43,10 +48,19 @@ export function createClient(_url, key, options) {
         },
       },
     },
+    async rpc(name, args) {
+      const s = state();
+      s.trace.push(['rpc', name, args]);
+      return s.rpcResult ?? { data: true, error: null };
+    },
     from(table) {
       const chain = {
         select: () => chain,
         eq: () => chain,
+        update(values) {
+          state().trace.push(['from.update', table, values]);
+          return chain;
+        },
         async single() {
           const s = state();
           s.trace.push(['from', table]);
