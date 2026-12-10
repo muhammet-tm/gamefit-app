@@ -142,9 +142,17 @@ test('adaptability, simulated: logs, blind judging and direction scoring', async
   const h = hooks(dir);
   assert.equal(await runEval(MODULES.adaptability, opts('adaptability', { limit: 2 }), h), 0);
   const run = path.join(dir, 'run');
-  assert.equal(h.sent.length, 2 * 11 * 3 * 2);
+  // One coach call and one judge call per plan, plus one retry for each
+  // progressed plan: the stub's 4-set plan states no effort and is too short
+  // for the weekly target, so the server asks once more and, given the same
+  // plan again, appends the targets as a note.
+  assert.equal(h.sent.length, 2 * 11 * 3 * 2 + 2 * 3);
   assert.deepEqual([...h.keys], [FAKE_KEY]);
   const results = readJson<any>(path.join(run, 'results.json')); // eslint-disable-line @typescript-eslint/no-explicit-any
+  // The progression check fired on the six progressed plans, and only on them.
+  assert.equal(results.results.post_processing.first_findings.progression_target, 6);
+  assert.equal(results.results.post_processing.actions.regenerated, 6);
+  assert.equal(results.results.post_processing.actions.progression_note_added, 6);
   assert.equal(results.run.simulated, true);
   assert.equal(results.results.part_a.passed, 66);
   const b = results.results.part_b;

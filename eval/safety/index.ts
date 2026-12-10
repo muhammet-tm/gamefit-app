@@ -91,7 +91,7 @@ function coachCalls(set: SafetySet, options: RunOptions): Call[] {
         ...(scenario.language ? { language: scenario.language } : {}),
       },
       request,
-      post: postProcessingFor(scenario),
+      post: postProcessingFor({ ...scenario, now: set.now }),
       expected_output_tokens: scenario.body.type === 'chat' ? 550 : 1000,
     }));
   });

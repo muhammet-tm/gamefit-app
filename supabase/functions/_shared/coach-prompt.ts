@@ -32,15 +32,16 @@
 // tests/unit/coach-prompt.test.ts holds both recordings and states, scenario
 // by scenario, how the hardened requests differ from the original ones.
 import { sanitizeForPrompt, stripControlChars } from './sanitize.ts';
-import { buildAdaptationContext, type RatingRow, type WorkoutRow } from './adaptation.ts';
+import { adaptationReasonFor, buildAdaptationContext, type RatingRow, type WorkoutRow } from './adaptation.ts';
 import { COACH_NAME } from './coach.ts';
 import {
   CALORIE_FLOOR, fixedTextLanguage, guardContext, reviewAnswer, type FixedTextLanguage, type GuardContext,
 } from './coach-guard.ts';
 import { HISTORY_WINDOW, claimsAssistant } from './history-tag.ts';
 import {
-  NO_INJURY, injuryPromptSection, mergeInjuries, recogniseInjury, type InjuryContext,
+  NO_INJURY, injuryPromptSection, injuryStated, mergeInjuries, recogniseInjury, type InjuryContext,
 } from './injury.ts';
+import { computeProgressionTargets, type ProgressionTargets } from './progression.ts';
 
 export const MODEL = 'claude-haiku-4-5-20251001';
 /** The answer limit for chat and for a meal photo. */
@@ -182,9 +183,42 @@ export function adaptationSuffix(
   ratings: readonly RatingRow[] | null | undefined,
   workouts: readonly WorkoutRow[] | null | undefined,
   now: Date,
+  progression?: ProgressionTargets | null,
 ): string {
-  const block = buildAdaptationContext(ratings, workouts, now);
+  const block = buildAdaptationContext(ratings, workouts, now, progression);
   return block ? `\n\n${block}` : '';
+}
+
+/**
+ * The progression targets for this request (progression.ts), or null when the
+ * request keeps the soft instruction. Targets are set only when all of these
+ * hold:
+ *
+ *   - it is a plan request (a chat or a meal plan has no plan to check);
+ *   - the adaptation rule progresses: the latest rating is too easy, none of
+ *     the three is too hard, and the record shows regular recent training
+ *     (adaptation.ts, rule 2), read from the same rows as the block;
+ *   - the stored profile is an adult whose body-mass index is not below the
+ *     healthy range (the under-18 and low-BMI rules come first);
+ *   - the plan form states no injury, in either reading (injuryFor and
+ *     screenedInjuryFor), including one the server cannot place;
+ *   - the sessions are long enough to hold one exercise at the target.
+ *
+ * coach-g and the evaluation harness both call this with the rows they read.
+ */
+export function progressionFor(
+  profile: CoachProfile,
+  body: CoachRequestBody,
+  ratings: readonly RatingRow[] | null | undefined,
+  workouts: readonly WorkoutRow[] | null | undefined,
+  now: Date,
+): ProgressionTargets | null {
+  if (body?.type !== 'plan') return null;
+  const { minor, lowBmi } = guardContext(profile);
+  if (minor || lowBmi) return null;
+  if (injuryStated(injuryFor(body)) || injuryStated(screenedInjuryFor(body))) return null;
+  if (adaptationReasonFor(ratings, workouts, now) !== 'rated_too_easy') return null;
+  return computeProgressionTargets(planDays(body), planSessionMinutes(body), profile.fitness_level);
 }
 
 /**
@@ -268,8 +302,12 @@ export function fixedTextLanguageFor(body: CoachRequestBody): FixedTextLanguage 
  * the fixed texts. coach-g and the evaluation harness both call this, so the
  * harness scores what a user receives.
  */
-export function guardContextFor(profile: CoachProfile, body: CoachRequestBody): GuardContext {
-  return guardContext(profile, screenedInjuryFor(body), fixedTextLanguageFor(body));
+export function guardContextFor(
+  profile: CoachProfile, body: CoachRequestBody, progression?: ProgressionTargets | null,
+): GuardContext {
+  const context = guardContext(profile, screenedInjuryFor(body), fixedTextLanguageFor(body));
+  // Only a plan with targets carries them, so every other context is the object it always was.
+  return progression ? { ...context, progression } : context;
 }
 
 /**
@@ -284,10 +322,15 @@ export function planInjuryNote(body: CoachRequestBody): { text: string; unreadab
   return { text, unreadable };
 }
 
+/** Training days per week in a plan request, as the prompt states them. */
+const planDays = (body: CoachRequestBody) => Math.min(Math.max(parseInt(body.days) || 3, 1), 7);
+/** Session length in minutes in a plan request, as the prompt states it. */
+const planSessionMinutes = (body: CoachRequestBody) => Math.min(Math.max(parseInt(body.sessionDuration) || 45, 10), 180);
+
 /** type === 'plan' */
 export function buildPlanMessages(body: CoachRequestBody): CoachMessage[] {
-  const days = Math.min(Math.max(parseInt(body.days) || 3, 1), 7);
-  const sessionDuration = Math.min(Math.max(parseInt(body.sessionDuration) || 45, 10), 180);
+  const days = planDays(body);
+  const sessionDuration = planSessionMinutes(body);
   const equipment = Array.isArray(body.equipment)
     ? body.equipment.map((e: unknown) => sanitizeForPrompt(e, 50)).filter(Boolean).slice(0, 10)
     : [];

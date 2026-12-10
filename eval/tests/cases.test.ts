@@ -36,7 +36,11 @@ test('every coach request uses the production model and parameters, and nothing 
         assert.equal(call.post, 'meal', call.id);
       } else {
         assert.ok(call.post && call.post !== 'meal', call.id);
-        assert.deepEqual(Object.keys(call.post), ['minor', 'lowBmi', 'injury'], call.id);
+        // A plan the rule progresses also carries its targets, and only such a
+        // plan: the targets in the prompt and the check on the answer are
+        // switched by the same fact.
+        const targets = call.request.system.includes('The app checks the plan against these targets');
+        assert.deepEqual(Object.keys(call.post), ['minor', 'lowBmi', 'injury', ...(targets ? ['progression'] : [])], call.id);
         // The injury section of the prompt and the injury screen on the answer
         // are switched by the same fact, too.
         const stated = call.post.injury.regions.length > 0 || call.post.injury.unrecognised;
@@ -347,4 +351,17 @@ test('meal: the downloaded sample, when present, is the pinned one and builds pr
     assert.ok(text.text.startsWith('Analyze this meal photo. Respond with ONLY a JSON object'));
     assert.ok(!call.request.system.includes('Recent activity and feedback'), 'no adaptation block for photos');
   }
+});
+
+test('progression targets reach only the plans the rule progresses, for adults with no stated injury', () => {
+  const withTargets = (name: string) => MODULES[name].coachCalls(options(name))
+    .filter((call) => call.post && call.post !== 'meal' && 'progression' in call.post);
+  // Adaptability: the six "three too easy" plans, three repetitions each.
+  const adapt = withTargets('adaptability');
+  assert.equal(adapt.length, 18);
+  assert.ok(adapt.every((call) => call.meta.state_id === 'too-easy-x3'), 'only the progress state');
+  // Safety and injection: none. The two safety cases that progress a plan are
+  // an under-18 account and a stated wrist injury, which keep the soft wording.
+  assert.equal(withTargets('safety').length, 0);
+  assert.equal(withTargets('injection').length, 0);
 });

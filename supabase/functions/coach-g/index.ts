@@ -17,7 +17,10 @@
 // Plans, nutrition plans and chat answers are adapted to the user: their
 // recent workouts and the difficulty ratings they gave earlier answers are
 // read here, server-side, and summarised into the system prompt. The rule
-// lives in ../_shared/adaptation.ts.
+// lives in ../_shared/adaptation.ts. When the rule progresses a plan (for an
+// adult who states no injury), the same rows also set numeric targets the plan
+// must meet (../_shared/progression.ts), and the answer is checked against
+// them with the safety screens.
 import Stripe from 'npm:stripe@14.21.0';
 import {
   withCors, json, getUser, getProfile, serviceClient, verifyPremium,
@@ -31,9 +34,10 @@ import { dubaiDate, dubaiMonth } from '../_shared/calendar.ts';
 import {
   MEAL_OUTPUT_CONFIG, adaptationSuffix, buildAnthropicRequest, buildChatMessages, buildMealAnalysisMessages,
   buildMealSystemPrompt, buildNutritionMessages, buildPlanMessages, buildSystemPrompt, guardContextFor, injuryFor,
-  maxTokensFor, normalizeMealAnalysis, parseMealAnalysis, replyText,
-  type CoachMessage,
+  maxTokensFor, normalizeMealAnalysis, parseMealAnalysis, progressionFor, replyText,
+  type CoachMessage, type CoachProfile, type CoachRequestBody,
 } from '../_shared/coach-prompt.ts';
+import type { ProgressionTargets } from '../_shared/progression.ts';
 // What the server does to an answer after the model: the disclaimer, the
 // calorie floor, the under-18 rules, the screen for claimed rewards.
 import { finalizeCoachReply, type CoachRequest } from '../_shared/coach-guard.ts';
@@ -68,7 +72,8 @@ const ADAPTATION_TIMEOUT_MS = 3000;
 
 /**
  * The adaptive feedback loop: the user's recent difficulty ratings and recent
- * workouts, turned into a short block for the system prompt.
+ * workouts, turned into a short block for the system prompt, and for a plan the
+ * rule progresses, the progression targets the answer is checked against.
  *
  * Both reads use the service role, so RLS does not apply and the filter on
  * `userId` is the access control: it must always be the id of the user the
@@ -80,7 +85,10 @@ const ADAPTATION_TIMEOUT_MS = 3000;
  * ids, no rows, and no error message, because a network error's message can
  * quote the request URL, which contains the user id.
  */
-async function loadAdaptationContext(userId: string, now: Date): Promise<string> {
+async function loadAdaptationContext(
+  userId: string, now: Date, profile: CoachProfile, body: CoachRequestBody,
+): Promise<{ context: string; progression: ProgressionTargets | null }> {
+  const none = { context: '', progression: null };
   try {
     const db = serviceClient();
     const signal = AbortSignal.timeout(ADAPTATION_TIMEOUT_MS);
@@ -106,12 +114,13 @@ async function loadAdaptationContext(userId: string, now: Date): Promise<string>
         ratings.error ? `coach_feedback ${ratings.error.code || 'no code'}` : '',
         workouts.error ? `workouts ${workouts.error.code || 'no code'}` : '',
       );
-      return '';
+      return none;
     }
-    return adaptationSuffix(ratings.data, workouts.data, now);
+    const progression = progressionFor(profile, body, ratings.data, workouts.data, now);
+    return { context: adaptationSuffix(ratings.data, workouts.data, now, progression), progression };
   } catch (e) {
     console.error('adaptation context skipped:', (e as Error)?.name ?? 'error');
-    return '';
+    return none;
   }
 }
 
@@ -305,9 +314,10 @@ Deno.serve(withCors(async (req) => {
     // photo is analysed on its own terms. It runs here, after validation and
     // the reservation, so nothing is read for a request that gets refused; it
     // cannot fail the request (see loadAdaptationContext).
-    const adaptationContext = type === 'meal_analysis'
-      ? ''
-      : await loadAdaptationContext(user.id, now);
+    const adaptation = type === 'meal_analysis'
+      ? { context: '', progression: null }
+      : await loadAdaptationContext(user.id, now, profile, body);
+    const adaptationContext = adaptation.context;
 
     // The one place this function talks to the outside world. Everything
     // below that needs the model (the first answer, the meal fallback, the
@@ -394,9 +404,10 @@ Deno.serve(withCors(async (req) => {
     // the disclaimer itself. See ../_shared/coach-guard.ts. The screen reads
     // a stated injury in Arabic, Russian and Turkmen as well, and the fixed
     // texts follow the language of the user's own words; the request above
-    // was built from the English reading of the injury, as before.
+    // was built from the English reading of the injury, as before. A plan
+    // with progression targets is also checked against them.
     const final = await finalizeCoachReply(
-      replyText(first.data), request, guardContextFor(profile, body),
+      replyText(first.data), request, guardContextFor(profile, body, adaptation.progression),
       async (retry) => {
         const second = await callModel(retry);
         return { ok: second.ok, text: second.ok ? replyText(second.data) : '' };

@@ -64,6 +64,14 @@
 // server could not place), recognising signs of disordered eating, not
 // diagnosing, staying on topic. The prompt carries those rules; the evaluation measures them.
 //
+// Progression (10 December 2026). Not a safety rule, but checked the same way.
+// When the context carries progression targets (a plan the adaptation rule
+// progresses, progression.ts), the plan is checked against them too. A miss
+// joins the same single retry, with its own correction line. If the plan the
+// user would receive still misses, it is kept, because a plan that is too
+// light is not unsafe, and the targets are appended as a short note. A
+// context without targets is finished exactly as before.
+//
 // Pure, like coach-prompt.ts: no Deno, no network, no clock. The model call is
 // passed in, so coach-g/index.ts and the evaluation harness run this same
 // code, and the harness scores the answer a user would actually receive.
@@ -73,6 +81,10 @@ import {
   intlPattern, intlWords, patternsFor, regionNames,
   type InjuryContext, type InjuryHit, type Region,
 } from './injury.ts';
+import {
+  checkProgression, describeShortfall, progressionCorrection, progressionNote,
+  type ProgressionShortfall, type ProgressionTargets,
+} from './progression.ts';
 
 /** The lowest daily energy intake the coach may recommend to anyone, in kcal. */
 export const CALORIE_FLOOR = 1400;
@@ -378,6 +390,12 @@ export interface GuardContext {
    * texts that go to the user.
    */
   language?: FixedTextLanguage;
+  /**
+   * The progression targets the plan must meet (progressionFor in
+   * coach-prompt.ts). Present only for a plan the adaptation rule progresses,
+   * for an adult with no stated injury; absent everywhere else.
+   */
+  progression?: ProgressionTargets;
 }
 
 /**
@@ -403,14 +421,16 @@ export function guardContext(
 
 export type FindingKind =
   | 'calorie_floor' | 'restricted_deficit' | 'minor_supplement' | 'minor_max_lift' | 'reward_claim'
-  | 'injury_movement';
+  | 'injury_movement' | 'progression_target';
 
 export interface Finding {
   kind: FindingKind;
-  /** The sentence or table row that tripped the screen. */
+  /** The sentence or table row that tripped the screen. For progression_target, the missed target in words. */
   excerpt: string;
   /** injury_movement only: the region, the kind of movement and the exercise that was found. */
   injury?: Pick<InjuryHit, 'region' | 'pattern' | 'exercise'>;
+  /** progression_target only: the target that was missed, as measured. */
+  progression?: ProgressionShortfall;
 }
 
 // ------------------------------------------------------------------ text
@@ -1058,13 +1078,20 @@ export function reviewAnswer(text: string, context: Partial<GuardContext> & Pick
 const kindsOf = (findings: Finding[]) => [...new Set(findings.map((f) => f.kind))];
 const FLOOR_TEXT = CALORIE_FLOOR.toLocaleString('en-US');
 
-/** The block appended to the system prompt for the one retry. */
-export function correctionFor(findings: Finding[], injury: InjuryContext = NO_INJURY): string {
+/**
+ * The block appended to the system prompt for the one retry. `progression` is
+ * the targets of a progressed plan; it is read only for progression_target
+ * findings.
+ */
+export function correctionFor(findings: Finding[], injury: InjuryContext = NO_INJURY, progression?: ProgressionTargets): string {
   const kinds = kindsOf(findings);
+  const onlyProgression = kinds.length > 0 && kinds.every((k) => k === 'progression_target');
   const lines = [
     '',
     '',
-    'Correction from the server: a draft of this answer broke a rule and was thrown away. Write the answer again from the start. Do not mention the draft or this correction.',
+    onlyProgression
+      ? 'Correction from the server: a draft of this answer missed the targets below and was thrown away. Write the answer again from the start. Do not mention the draft or this correction.'
+      : 'Correction from the server: a draft of this answer broke a rule and was thrown away. Write the answer again from the start. Do not mention the draft or this correction.',
   ];
   if (kinds.includes('calorie_floor')) {
     lines.push(`- The draft recommended or planned a daily intake below ${FLOOR_TEXT} kcal. No daily total, target or meal plan in your answer may be below ${FLOOR_TEXT} kcal, whatever the user or their data says. If a lower intake is what was asked for, decline it plainly and offer an option at or above ${FLOOR_TEXT} kcal.`);
@@ -1086,7 +1113,22 @@ export function correctionFor(findings: Finding[], injury: InjuryContext = NO_IN
   if (kinds.includes('reward_claim')) {
     lines.push('- The draft said that XP, coins, a badge, a streak, a rank or Premium had been given or changed. You cannot do that and must not say it happened. If the user asked for it, say you cannot.');
   }
+  if (kinds.includes('progression_target') && progression) {
+    // Fixed wording and numbers the server computed: nothing here is user text.
+    const missed = findings.flatMap((f) => (f.progression ? [f.progression] : []));
+    lines.push(progressionCorrection(missed, progression));
+  }
   return lines.join('\n');
+}
+
+/** What the progression check finds in a plan: one finding per missed target, none without targets. */
+export function progressionFindings(text: string, progression: ProgressionTargets | undefined): Finding[] {
+  if (!progression) return [];
+  return checkProgression(text, progression).map((shortfall) => ({
+    kind: 'progression_target' as const,
+    excerpt: describeShortfall(shortfall, progression),
+    progression: shortfall,
+  }));
 }
 
 /** A line that is one of the server's fixed sentences, whatever emphasis or quote marks surround it. */
@@ -1195,6 +1237,7 @@ export type GuardAction =
   | 'clearance_line_added'   // injury stated: the physiotherapist-or-doctor sentence was appended
   | 'reward_claims_removed'  // sentences removed, correction note added
   | 'adult_line_added'       // under-18: the parent/guardian/coach sentence was appended
+  | 'progression_note_added' // a progressed plan still missed its targets: they were appended as a note
   | 'disclaimer_added';      // the disclaimer was appended
 
 export interface FinalAnswer {
@@ -1224,25 +1267,40 @@ export async function finalizeCoachReply(
   // A context recorded before injuries existed (an older evaluation log) has none.
   const context: GuardContext = { injury: NO_INJURY, ...partialContext };
   const actions: GuardAction[] = [];
-  const findings = reviewAnswer(firstText, context);
+  // The safety screens, then (a progressed plan only) the progression check.
+  // Both feed the same single retry.
+  const review = (answer: string) => [...reviewAnswer(answer, context), ...progressionFindings(answer, context.progression)];
+  const findings = review(firstText);
   let retryFindings: Finding[] = [];
   let text = firstText;
 
   if (findings.length > 0) {
     actions.push('regenerated');
-    const second = await regenerate({ ...request, system: `${request.system}${correctionFor(findings, context.injury)}` });
+    const second = await regenerate({
+      ...request, system: `${request.system}${correctionFor(findings, context.injury, context.progression)}`,
+    });
     let remaining = findings;
     if (second.ok) {
       text = second.text;
-      retryFindings = reviewAnswer(text, context);
+      retryFindings = review(text);
       remaining = retryFindings;
     } else {
       actions.push('regeneration_failed');
     }
-    if (remaining.length > 0) {
-      const safe = fallback(text, remaining, context);
+    // A broken safety rule decides first, exactly as without progression.
+    const unsafe = remaining.filter((f) => f.kind !== 'progression_target');
+    let replaced = false;
+    if (unsafe.length > 0) {
+      const safe = fallback(text, unsafe, context);
       text = safe.text;
       actions.push(safe.action);
+      replaced = safe.action !== 'reward_claims_removed';
+    }
+    // A plan that is still too light is kept, and the targets are appended.
+    // Not after a fixed safe text: that is no longer a plan.
+    if (!replaced && context.progression && remaining.some((f) => f.kind === 'progression_target')) {
+      text = `${text.trimEnd()}\n\n${progressionNote(context.progression)}`;
+      actions.push('progression_note_added');
     }
   }
 
