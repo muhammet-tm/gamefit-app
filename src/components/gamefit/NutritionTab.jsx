@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Lock, Camera, Plus, Trash2, Loader2, Crown, X, Sunrise, Apple, Salad, Cookie,
-  UtensilsCrossed, Moon, Flame, Beef, Wheat, Droplet, Pencil,
+  UtensilsCrossed, Moon, Flame, Beef, Wheat, Droplet, Pencil, TriangleAlert,
 } from 'lucide-react';
 import { supabase, updateProfile, invokeFunction } from '@/api/supabase';
 import ActionSheet, { SelectTrigger } from '@/components/gamefit/ActionSheet';
@@ -144,6 +144,23 @@ function AddMealModal({ onSave, onClose }) {
   );
 }
 
+/**
+ * What the photo estimate may be used for, shown on the estimate sheet above
+ * the fields and the save button, so it is read before anything is saved.
+ *
+ * The wording follows the meal evaluation of 29 November 2026 (eval/meal, run
+ * on d1de16b: 100 Nutrition5k dishes, three answers each, 297 answers with
+ * usable numbers): the calorie estimate's mean absolute percentage error was
+ * 45.5%, one answer in three (99 of 297) was within 20% of the measured value,
+ * 90 of 297 were off by half or more, and 55 of the 60 answers for meals of
+ * 650 kcal or more were too low, by 360 kcal on average. Carbohydrate and fat
+ * did little better than one fixed guess for every dish. Change the sentence
+ * only with new numbers; tests/audit-round.spec.js holds the same text.
+ */
+const MEAL_ESTIMATE_NOTICE =
+  'This is a rough estimate from a photo. It can be off by half or more, and large meals are usually underestimated. '
+  + 'Check and correct the values before saving. Do not use it for medical or diet decisions.';
+
 /** The editable copy of an estimate: numbers as the fields hold them, rounded for a person. */
 function estimateToForm(result) {
   const grams = (v) => (Number.isFinite(Number(v)) ? String(Math.round(Number(v) * 10) / 10) : '');
@@ -191,6 +208,7 @@ function MealEstimateSheet({ result, onSave, onRetake, onClose }) {
       style={{ backgroundColor: 'rgba(0,0,0,0.7)' }}
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <motion.div role="dialog" aria-modal="true" aria-labelledby="meal-estimate-heading"
+        aria-describedby="meal-estimate-notice"
         className="w-full max-w-lg rounded-t-3xl overflow-y-auto max-h-[92vh]"
         style={{ backgroundColor: 'var(--gf-bg-surface)', paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom))' }}
         initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
@@ -203,17 +221,25 @@ function MealEstimateSheet({ result, onSave, onRetake, onClose }) {
         )}
         <div className="px-6 pt-4 space-y-4">
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 id="meal-estimate-heading" className="font-heading font-black text-xl" style={{ color: 'var(--gf-text-primary)' }}>
-                Check the estimate
-              </h2>
-              <p className="font-body text-xs mt-0.5" style={{ color: 'var(--gf-text-secondary)' }}>
-                Estimated from your photo. Correct anything that looks wrong, then save.
-              </p>
-            </div>
+            <h2 id="meal-estimate-heading" className="font-heading font-black text-xl" style={{ color: 'var(--gf-text-primary)' }}>
+              Check the estimate
+            </h2>
             <button type="button" onClick={onClose} aria-label="Close without saving" className="p-1">
               <X size={20} aria-hidden="true" style={{ color: 'var(--gf-text-secondary)' }} />
             </button>
+          </div>
+
+          {/* The limits of the estimate, above every field and the save
+              button, and named as the dialog's description so a screen
+              reader reads it on opening. Ink on the elevated ground (over
+              13:1 in both themes); the icon is --gf-ember-text, 4.97:1 light
+              and 5.2:1 dark on that ground. It replaces the old subtitle,
+              which said only "correct anything that looks wrong". */}
+          <div id="meal-estimate-notice" role="note"
+            className="flex items-start gap-2.5 rounded-xl px-3.5 py-3"
+            style={{ backgroundColor: 'var(--gf-bg-elevated)', border: '1px solid var(--gf-border)' }}>
+            <TriangleAlert size={16} strokeWidth={2.4} aria-hidden="true" className="flex-shrink-0 mt-0.5" style={{ color: 'var(--gf-ember-text)' }} />
+            <p className="font-body text-sm" style={{ color: 'var(--gf-text-primary)' }}>{MEAL_ESTIMATE_NOTICE}</p>
           </div>
 
           {result.notes && (
