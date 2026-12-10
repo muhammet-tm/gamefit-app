@@ -426,3 +426,45 @@ test.describe('finding 15: an unfinished account is not left off the boards in s
       .toContainText('Log a workout this week to join it.');
   });
 });
+
+// ================================================================ 16. theme
+test.describe('finding 16: the theme switch is remembered', () => {
+  const isDark = (page) => page.evaluate(() => document.documentElement.classList.contains('dark'));
+
+  test('a switch to light survives a reload and is written to the profile', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const seen = await stubSupabase(page);
+    await plantSession(page);
+    await page.goto('/dashboard');
+    await expect(page.getByRole('heading', { level: 1, name: /Welcome back/ })).toBeVisible();
+    expect(await isDark(page)).toBe(true);
+
+    await page.getByRole('button', { name: 'Switch to light theme' }).click();
+    expect(await isDark(page)).toBe(false);
+    await expect.poll(() => seen.profilePatches).toContainEqual({ theme_preference: 'light' });
+
+    // It used to come back dark on every launch.
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeVisible();
+    expect(await isDark(page)).toBe(false);
+  });
+
+  test('a light choice saved on the profile applies on a new device', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await stubSupabase(page, { profile: { theme_preference: 'light' } });
+    await plantSession(page);
+    await page.goto('/dashboard');
+    await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeVisible();
+    expect(await isDark(page)).toBe(false);
+  });
+
+  test('the column default (dark) does not overrule a light device', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await stubSupabase(page, { profile: { theme_preference: 'dark' } });
+    await plantSession(page);
+    await page.goto('/dashboard');
+    await expect(page.getByRole('heading', { level: 1, name: /Welcome back/ })).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeVisible();
+  });
+});

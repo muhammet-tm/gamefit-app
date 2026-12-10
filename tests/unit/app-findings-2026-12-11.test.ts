@@ -257,3 +257,48 @@ test('15: the leaderboard says why the player is missing from the global board',
   assert.match(page, /boardAbsence\(\{ view, scope, settled: !showLoading && !error, me: myEntry, entriesCount: entries\.length, user \}\)/);
   assert.match(page, /<Link to="\/onboarding"/);
 });
+
+// ================================================================ 16. theme
+
+test('16: the stored choice wins, then a profile saying light, then the device setting', async () => {
+  const { initialTheme, themeAfterLoad } = await import('../../src/lib/theme.js');
+  assert.equal(initialTheme({ stored: 'light', prefersDark: true }), 'light');
+  assert.equal(initialTheme({ stored: null, prefersDark: true }), 'dark');
+  assert.equal(initialTheme({ stored: null, prefersDark: false }), 'light');
+  assert.equal(initialTheme({ stored: 'purple', prefersDark: undefined }), 'dark');
+
+  assert.equal(themeAfterLoad({ stored: 'dark', profileTheme: 'light', current: 'dark' }), 'dark');
+  // A light choice made on another device.
+  assert.equal(themeAfterLoad({ stored: null, profileTheme: 'light', current: 'dark' }), 'light');
+  // 'dark' is also the column default, so it does not overrule the device.
+  assert.equal(themeAfterLoad({ stored: null, profileTheme: 'dark', current: 'light' }), 'light');
+  assert.equal(themeAfterLoad({ stored: null, profileTheme: undefined, current: 'dark' }), 'dark');
+});
+
+test('16: the stored theme survives a broken or odd storage', async () => {
+  const { readStoredTheme, storeTheme, THEME_KEY } = await import('../../src/lib/theme.js');
+  const items = new Map<string, string>();
+  const storage = { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => { items.set(k, v); } };
+  assert.equal(readStoredTheme(storage), null);
+  storeTheme(storage, 'light');
+  assert.equal(items.get(THEME_KEY), 'light');
+  assert.equal(readStoredTheme(storage), 'light');
+  storeTheme(storage, 'sepia');
+  assert.equal(readStoredTheme(storage), 'light', 'only dark or light is stored');
+  items.set(THEME_KEY, 'sepia');
+  assert.equal(readStoredTheme(storage), null);
+  const broken = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
+  assert.equal(readStoredTheme(broken), null);
+  assert.doesNotThrow(() => storeTheme(broken, 'dark'));
+  assert.equal(readStoredTheme(null), null);
+});
+
+test('16: the switch stores the choice and writes it to the profile', () => {
+  const ctx = source('src/lib/GameFitContext.jsx');
+  const toggle = between(ctx, 'const toggleTheme = useCallback(() => {', '}, [theme, isAuthenticated]);');
+  assert.match(toggle, /storeTheme\(deviceStorage\(\), next\);/);
+  assert.match(toggle, /updateProfile\(\{ theme_preference: next \}\)/);
+  assert.doesNotMatch(toggle, /\.catch\(\(\) => \{\}\)/, 'a failed write is logged, not swallowed');
+  assert.match(ctx, /initialTheme\(\{\s*\n\s*stored: readStoredTheme\(deviceStorage\(\)\),/);
+  assert.match(ctx, /setTheme\(t => themeAfterLoad\(\{/);
+});
