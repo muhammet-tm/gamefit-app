@@ -2413,11 +2413,21 @@ than `account_type`; streak calendar in Dubai days; CSP pinned to the
 project's Supabase origin with a report endpoint, and a meta CSP for the
 native shells; Stripe live keys before public traffic.
 
-### Held migrations (branch `feat/held-migrations-2026-12-11`, local, not applied)
+### The five migrations of 11 December 2026 (applied, merge `4592baf`)
 
-The database items held above are drafted as five migrations on a local
-branch (never pushed: the Supabase GitHub integration applies whatever lands
-on `main`). Nothing has run against the hosted project.
+The database items that were held are five migrations, drafted on branch
+`feat/held-migrations-2026-12-11` and applied to production on 11 December
+2026 after the owner approved them and the read-only check below passed
+(c1 to c8 all 0, c9 and c10 true, only these five pending, no meal photos
+stored yet). Read back from production afterwards: the photo-count function
+is owned by `postgres` (bypasses RLS) and answers true for a signed-in user;
+the upload policy calls it; `log_pr` is closed to anon; `consume_strava_call`
+is service-role only; `friend_blocks` has RLS and no client grants; all seven
+size constraints and three triggers exist; `strava-auth` went to v44 and its
+live source matches the repo; CI on `4592baf` passed in every job, including
+the signed-in tests. `npx supabase db query --linked` runs read-only
+SQL through the Management API with the CLI login (copy `supabase/.temp` from
+the main checkout into a worktree first).
 
 - `20261211120001_quotas.sql`: profile text columns at most 100 characters,
   `avatar_config` 8192 bytes, `connected_apps` 20 entries; `meal_logs` 100 and
@@ -2439,9 +2449,8 @@ on `main`). Nothing has run against the hosted project.
   revoked from client roles on every public table. Default privileges are
   unchanged, so a future table's migration must revoke them itself.
 
-**Before approving, run the read-only check in the header of the quotas
-migration** in the SQL editor. Apply only if c1 to c8 are 0 and c9 and c10 are
-true; c9 or c10 false means every photo upload would fail. Tests: 39 PGlite
+The check that gated it is in the header of the quotas migration; c9 or c10
+false would have meant every photo upload failed. Tests: 39 PGlite
 tests in `tests/unit/held-migrations-2026-12-11.test.mjs` (34 fail with the
 migrations removed), the authorization matrix at 260 cases (was 234). PGlite
 is one connection, so the race fixes are checked by where the lock sits, not
