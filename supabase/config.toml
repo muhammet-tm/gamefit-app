@@ -440,3 +440,9 @@ verify_jwt = false
 # setting it already runs with. Being listed here also means the Supabase
 # GitHub integration redeploys it with the others on a push to main.
 verify_jwt = true
+
+[functions.csp-report]
+# Browsers post content security policy reports with no credentials at all, so
+# there is no JWT to verify. The function stores nothing, reads at most 64 KB,
+# logs a redacted summary and answers 204 (see _shared/csp-report.ts).
+verify_jwt = false

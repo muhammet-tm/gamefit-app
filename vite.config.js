@@ -4,6 +4,7 @@ import path from 'path'
 import { COACH_NAME } from './src/lib/coach.js'
 import { resolveSiteUrl } from './src/lib/site.js'
 import { FREE_MONTHLY_LIMIT, PREMIUM_DAILY_PHOTO_LIMIT, PREMIUM_DAILY_TEXT_LIMIT } from './src/lib/premiumLimits.js'
+import { nativeCspPlugin } from './scripts/csp-policy.mjs'
 
 // The public address of this deployment. Everything that has to spell out an
 // absolute URL — canonical tag, Open Graph image, sitemap, robots, and the
@@ -145,7 +146,12 @@ function siteUrlHtml() {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), siteUrlHtml(), seoFiles()],
+  // nativeCspPlugin: `npm run build:native` (mode "native") writes the policy
+  // from vercel.json into index.html as a meta element, because the Capacitor
+  // shells load local files and never see the response header. The web build
+  // gets no meta element. Every build also fails if VITE_SUPABASE_URL is not
+  // the project the policy allows. See scripts/csp-policy.mjs.
+  plugins: [react(), siteUrlHtml(), seoFiles(), nativeCspPlugin()],
   // The same resolved value reaches the app, so a screen and the sitemap can
   // never name two different addresses.
   define: {

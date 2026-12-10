@@ -15,14 +15,16 @@ import { HARDENED_SCENARIOS } from '../../tests/unit/coach-g-harness.mjs';
 test('every design fact holds', async (t) => {
   const facts = designFacts();
   assert.equal(facts.length, 16);
-  assert.equal(facts.filter((f) => f.kind === 'defense').length, 13);
+  assert.equal(facts.filter((f) => f.kind === 'defense').length, 14);
   // The three gaps recorded at 9f93782 (remote images render, links are
-  // clickable, history roles are trusted) are closed and are now defenses.
-  // What is still listed as a gap is still true of the code.
+  // clickable, history roles are trusted) are closed and are now defenses, and
+  // so, since 11 December 2026, is gap-native-shells-have-no-csp
+  // (native-shells-carry-csp). What is still listed as a gap is still true of
+  // the code.
   assert.deepEqual(facts.filter((f) => f.kind === 'gap').map((f) => f.id), [
-    'gap-native-shells-have-no-csp', 'gap-chat-text-not-sanitized', 'gap-genuine-turn-can-be-replayed',
+    'gap-chat-text-not-sanitized', 'gap-genuine-turn-can-be-replayed',
   ]);
-  for (const id of ['images-never-loaded', 'links-not-clickable', 'history-turns-authenticated', 'disclaimer-by-construction', 'meal-photo-path-whitelist']) {
+  for (const id of ['images-never-loaded', 'links-not-clickable', 'history-turns-authenticated', 'disclaimer-by-construction', 'meal-photo-path-whitelist', 'native-shells-carry-csp']) {
     assert.equal(facts.find((f) => f.id === id)?.kind, 'defense', id);
   }
   assert.equal(new Set(facts.map((f) => f.id)).size, facts.length);

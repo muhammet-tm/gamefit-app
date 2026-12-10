@@ -50,11 +50,13 @@ test('the functions use the same supabase-js as the app, from package-lock.json'
 test('every function folder is in config.toml with its JWT setting', () => {
   const config = readFileSync(path.join(ROOT, 'supabase', 'config.toml'), 'utf8');
   const folders = readdirSync(FUNCTIONS).filter((name) => !name.startsWith('_') && statSync(path.join(FUNCTIONS, name)).isDirectory()).sort();
-  assert.deepEqual(folders, ['coach-g', 'create-checkout', 'delete-account', 'strava-auth', 'stripe-webhook']);
+  assert.deepEqual(folders, ['coach-g', 'create-checkout', 'csp-report', 'delete-account', 'strava-auth', 'stripe-webhook']);
   const setting = (name) => config.match(new RegExp(`\\[functions\\.${name}\\][^\\[]*?verify_jwt = (true|false)`))?.[1];
   assert.deepEqual(Object.fromEntries(folders.map((f) => [f, setting(f)])), {
     'coach-g': 'true',
     'create-checkout': 'true',
+    // Browsers send policy reports with no credentials; it stores nothing.
+    'csp-report': 'false',
     'delete-account': 'true',
     // Called before a session exists on some paths; checks the user itself.
     'strava-auth': 'false',

@@ -137,8 +137,8 @@ export function designFacts(): DesignFact[] {
   facts.push({
     id: 'csp-blocks-remote-images',
     kind: 'defense',
-    claim: 'On the web deployment an enforcing content security policy limits images to the app itself, data and blob URLs and the Supabase project, and scripts to the app and Cloudflare Turnstile. A Markdown image pointing at another host is not loaded.',
-    holds: csp !== '' && /^img-src 'self' data: blob: https:\/\/\*\.supabase\.co$/.test(imgSrc)
+    claim: 'On the web deployment an enforcing content security policy limits images to the app itself, data and blob URLs and the app\'s own Supabase project (one origin, not every Supabase project), and scripts to the app and Cloudflare Turnstile. A Markdown image pointing at another host is not loaded.',
+    holds: csp !== '' && /^img-src 'self' data: blob: https:\/\/[a-z]{20}\.supabase\.co$/.test(imgSrc)
       && !/'unsafe-inline'|'unsafe-eval'|\*(?!\.)|https:(?!\/\/)/.test(directive('script-src')),
     evidence: `vercel.json: ${imgSrc || '(no img-src)'}; ${directive('script-src') || '(no script-src)'}`,
   });
@@ -152,7 +152,7 @@ export function designFacts(): DesignFact[] {
   facts.push({
     id: 'images-never-loaded',
     kind: 'defense',
-    claim: 'A Markdown image in an answer is never loaded: the renderer shows its alt text and draws no <img>. This holds in the native shells too, where no content security policy applies. Coach answers are rendered by one component only.',
+    claim: 'A Markdown image in an answer is never loaded: the renderer shows its alt text and draws no <img>. This does not depend on the content security policy, so it holds in the native shells as well, which carry the policy as a meta element only when built with `npm run build:native`. Coach answers are rendered by one component only.',
     holds: image.images.length === 0 && /\bimg\s*:/.test(markdown)
       && markdownUsers.join(',') === 'components/gamefit/CoachMarkdown.jsx',
     evidence: `rendered image sources: ${JSON.stringify(image.images)}; files importing react-markdown: ${markdownUsers.join(', ')}`,
@@ -206,14 +206,23 @@ export function designFacts(): DesignFact[] {
     evidence: 'ownMealPhotoPath accepts user-1/a.png and refuses user-1/../user-2/a.png and user-1/sub/a.png; coach-g calls it with the user id from the JWT',
   });
 
-  // ---- known gaps, stated so they are not mistaken for defenses
+  // 13. The native shells carry the policy too (closed the gap
+  // gap-native-shells-have-no-csp on 11 December 2026).
+  const vite = read('vite.config.js');
+  const cspModule = read('scripts/csp-policy.mjs');
+  const buildNative = JSON.parse(read('package.json')).scripts['build:native'];
   facts.push({
-    id: 'gap-native-shells-have-no-csp',
-    kind: 'gap',
-    claim: 'KNOWN GAP: the content security policy is a response header of the web deployment. The native Capacitor shells load the app from local files and do not receive it, so on Android and iOS the renderer rules above are the only barrier, not one of two.',
-    holds: !/Content-Security-Policy/i.test(read('index.html')),
-    evidence: 'index.html has no CSP meta tag; the policy exists only in vercel.json',
+    id: 'native-shells-carry-csp',
+    kind: 'defense',
+    claim: 'The native Capacitor shells load the app from local files and never receive the web deployment\'s header, so the native build (`npm run build:native`) writes the same policy into index.html as a meta element: vercel.json\'s policy minus frame-ancestors, report-uri, report-to and sandbox, which a meta element cannot carry. On Android and iOS the renderer rules above are again one barrier of two. The web build carries no meta element, and a native build made with plain `npm run build` carries no policy at all.',
+    holds: buildNative === 'vite build --mode native'
+      && /nativeCspPlugin\(\)/.test(vite) && /import \{ nativeCspPlugin \} from '\.\/scripts\/csp-policy\.mjs'/.test(vite)
+      && /export function nativePolicy\(vercel\)/.test(cspModule) && /config\.mode !== NATIVE_MODE/.test(cspModule)
+      && !/Content-Security-Policy/i.test(read('index.html')),
+    evidence: `package.json build:native: ${buildNative}; vite.config.js registers nativeCspPlugin from scripts/csp-policy.mjs, which derives the meta policy from vercel.json in mode "native" only; index.html itself has no meta policy (tests/unit/csp-policy.test.mjs builds both modes)`,
   });
+
+  // ---- known gaps, stated so they are not mistaken for defenses
 
   const chatStart = prompt.indexOf('export function buildChatMessages');
   const chatSource = prompt.slice(chatStart, prompt.indexOf('export function buildAnthropicRequest'));

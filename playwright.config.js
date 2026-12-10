@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { BASE_URL, CSP_BASE_URL, CSP_PORT, E2E_PORT as PORT, IS_LOCAL } from './tests/support/servers.js';
 
 /**
  * Playwright configuration for GameFit.
@@ -9,8 +10,6 @@ import { defineConfig, devices } from '@playwright/test';
  * VITE_SITE_URL into index.html. Testing the dev server would pass while the
  * thing users receive was broken.
  */
-const PORT = Number(process.env.E2E_PORT) || 4173;
-const BASE_URL = process.env.E2E_BASE_URL || `http://localhost:${PORT}`;
 const isCI = !!process.env.CI;
 
 export default defineConfig({
@@ -58,8 +57,12 @@ export default defineConfig({
 
   // Only start a server when pointing at localhost. Set E2E_BASE_URL to run
   // the same suite against a deployed environment.
-  webServer: BASE_URL.includes('localhost')
-    ? {
+  //
+  // Two servers over the same build. Playwright starts them in this order and
+  // runs no test until both answer, so the second never serves a stale build
+  // to a test (it also reads dist/ on every request).
+  webServer: IS_LOCAL
+    ? [{
         command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,
         // Set through Playwright's env rather than inline in the command,
         // because `VAR=value cmd` is not valid syntax in the Windows shell
@@ -84,6 +87,15 @@ export default defineConfig({
         timeout: 180_000,
         stdout: 'pipe',
         stderr: 'pipe',
-      }
+      }, {
+        // The same dist/ with every header in vercel.json applied, which
+        // `vite preview` does not send. Only tests/csp.spec.js uses it.
+        command: `node tests/support/vercel-headers-server.mjs --port ${CSP_PORT}`,
+        url: `${CSP_BASE_URL}/`,
+        reuseExistingServer: false,
+        timeout: 180_000,
+        stdout: 'pipe',
+        stderr: 'pipe',
+      }]
     : undefined,
 });
