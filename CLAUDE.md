@@ -2407,15 +2407,46 @@ were held for the owner's decision (listed at the end).
   plant a stub session in storage (an `addInitScript` over
   `Storage.prototype.getItem`), which works in WebKit where routing does not.
 
-Held for the owner (each needs a migration or a product decision): per-user
-row and size limits on `meal_logs`, `coach_feedback`, profile text columns and
-photo count; a decline-blocks-reinvite table for friends; locks in `log_pr`
-and `respond_to_friend_invite`; revoke `log_pr` from anon and TRUNCATE etc.
-from client roles; a one-segment storage insert policy; a per-user Strava
-throttle; a Stripe billing portal (no way to cancel today); Premium shown from
-the server's live check rather than `account_type`; streak calendar in Dubai
-days; CSP pinned to the project's Supabase origin with a report endpoint, and
-a meta CSP for the native shells; Stripe live keys before public traffic.
+Held for the owner (each needs a product decision): a Stripe billing portal
+(no way to cancel today); Premium shown from the server's live check rather
+than `account_type`; streak calendar in Dubai days; CSP pinned to the
+project's Supabase origin with a report endpoint, and a meta CSP for the
+native shells; Stripe live keys before public traffic.
+
+### Held migrations (branch `feat/held-migrations-2026-12-11`, local, not applied)
+
+The database items held above are drafted as five migrations on a local
+branch (never pushed: the Supabase GitHub integration applies whatever lands
+on `main`). Nothing has run against the hosted project.
+
+- `20261211120001_quotas.sql`: profile text columns at most 100 characters,
+  `avatar_config` 8192 bytes, `connected_apps` 20 entries; `meal_logs` 100 and
+  `coach_feedback` 200 inserts per Dubai day (advisory lock per user and table;
+  a client `created_at` is replaced with the insert time); meal photos exactly
+  `<uid>/<file>`, 60 a day and 2000 in total. The photo cap counts files, not
+  bytes, and has no lock, so simultaneous uploads can overshoot slightly.
+- `20261211120002_friend_blocks.sql`: declining blocks the inviter (later
+  invites become dead letters, same answer as an unknown address); inviting
+  someone you blocked lifts your block; `respond_to_friend_invite` locks both
+  profiles in uuid order before invite rows, the order `invite_friend` uses.
+- `20261211120003_log_pr_lock_and_grants.sql`: profile lock before the
+  20-a-day count; EXECUTE revoked from public and anon.
+- `20261211120004_strava_throttle.sql` plus `strava-auth`: 10 Strava calls per
+  user per 15 minutes, 429 over the limit, fails closed if the check errors.
+  Merge both together (one push): the function refuses to call Strava without
+  the table. Strava is `comingSoon` in onboarding, so no user reaches it yet.
+- `20261211120005_revoke_table_extras.sql`: TRUNCATE, REFERENCES and TRIGGER
+  revoked from client roles on every public table. Default privileges are
+  unchanged, so a future table's migration must revoke them itself.
+
+**Before approving, run the read-only check in the header of the quotas
+migration** in the SQL editor. Apply only if c1 to c8 are 0 and c9 and c10 are
+true; c9 or c10 false means every photo upload would fail. Tests: 39 PGlite
+tests in `tests/unit/held-migrations-2026-12-11.test.mjs` (34 fail with the
+migrations removed), the authorization matrix at 260 cases (was 234). PGlite
+is one connection, so the race fixes are checked by where the lock sits, not
+by reproducing the race. The book chapter's Table 5 reports the dated
+1 December run (81 and 69 cases) and stays true after this lands.
 
 ## Sibling project: the marketing site (started 2026-08-08)
 
