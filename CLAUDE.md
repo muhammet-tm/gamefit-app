@@ -2265,10 +2265,15 @@ no finding. This phase fixes its hardening notes that need no migration:
   no per-session metadata, so it binds nobody.
 - **One live subscription per account.** `create-checkout` answers 409 when
   the account's stored Stripe customer, or any customer with its email, has a
-  subscription that is active, trialing, past_due, incomplete or unpaid, and
-  reuses the stored customer (`customer:`) instead of creating a new one. If
-  the profile cannot be read it answers 503 and starts nothing (changed in
-  phase 27; it used to proceed).
+  subscription that is active, trialing, past_due or incomplete. `unpaid` does
+  not block: Stripe has stopped retrying it, and with no billing portal it
+  would lock a lapsed payer out for good. Every session gets a customer (the
+  stored one, else one with the account's email, else a new one created with
+  idempotency key `gamefit-customer-<user id>`), and that customer's other
+  open Checkout sessions are expired first, so two tabs cannot both be paid;
+  if expiring fails it answers 503 and creates nothing. If the profile cannot
+  be read it answers 503 and starts nothing (changed in phase 27; it used to
+  proceed).
 - **No tokens in monitoring or analytics.** The web client uses the implicit
   flow, so after a sign-in the URL fragment holds session tokens.
   `src/lib/scrub-url.js` strips the query and fragment from every URL Sentry
@@ -2320,7 +2325,7 @@ failed-run Playwright reports from before 520dea2 may hold QA credentials
 until about 12 December 2026 (delete them and change the QA password if the
 E2E secrets were set then).
 
-## Phase 27: review and audit fixes (branch `fix/review-2026-12-10`, 10 December 2026)
+## Phase 27: review and audit fixes (merged to `main` as `6ff9835` and deployed, 10 December 2026)
 
 Seven findings from the chapter-revision code review plus a four-part audit
 (database, Edge Functions, frontend and config, app logic) of `b961c4f`.
@@ -2364,6 +2369,33 @@ were held for the owner's decision (listed at the end).
   user; premium is polled after checkout; pull-to-refresh reloads; level 10
   shows a full ring; PostHog `disable_capture_url_hashes` and
   `disable_session_recording`; Android `allowBackup="false"`.
+
+- **Independent review follow-ups (same merge).** The reset page measures the
+  recovery age on the token's own `iat`, so a phone with a slow clock still
+  opens a fresh link; signed in without a reset link it says so instead of
+  "invalid link". The resent confirmation email passes `emailRedirectTo`
+  `/login?verified=1`, because the guard accepts a confirmation only on
+  `/login`. "RPE 7/10" reads as 7. After a save the workout total is counted
+  again rather than +1 (a refresh during the save may already include it), and
+  a load still in flight at logout cannot put the old account back
+  (`sessionGeneration`).
+- **Deploy check.** Vercel succeeded; the Supabase integration redeployed only
+  the functions whose source changed (`coach-g` 49, `create-checkout` 44,
+  `delete-account` 9, `strava-auth` 43; `stripe-webhook` stayed at 46), and all
+  18 downloaded files matched `main`.
+- **Testing notes.** A new worktree has no `.env.local` (gitignored): copy it
+  from the main checkout before `npm run test:e2e`, or every page renders blank
+  and most tests fail on a missing `h1`. After a Playwright upgrade run
+  `npx playwright install chromium webkit`; the first run here failed 122 tests
+  on a missing browser executable. Against production on WebKit, the real
+  Turnstile widget logs "Blocked a frame with origin challenges.cloudflare.com"
+  as a page error on `/login`, `/register` and `/forgot-password`; it is
+  Cloudflare's, and local runs (test site key) do not show it.
+- **Known, not fixed.** The app routes (`/dashboard`, `/train`, and the rest)
+  are not behind `ProtectedRoute`, so a visitor who is not signed in sees an
+  empty dashboard instead of the sign-in page. No data leaks (RLS returns
+  nothing), but it is a UX gap; fixing it touches every route and needs the
+  signed-in journeys, which skip without `E2E_EMAIL`.
 
 Held for the owner (each needs a migration or a product decision): per-user
 row and size limits on `meal_logs`, `coach_feedback`, profile text columns and
