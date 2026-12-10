@@ -153,7 +153,9 @@ export default function Profile() {
 
   const handleLogout = () => {
     logout();
-    navigate('/login', { replace: true });
+    // signedOut: the sign-out is still finishing, so /login must not take
+    // the session it is removing as a reason to send the person back in.
+    navigate('/login', { replace: true, state: { signedOut: true } });
   };
 
   // Back from a Google sign-in that was asked for before deleting: reopen the

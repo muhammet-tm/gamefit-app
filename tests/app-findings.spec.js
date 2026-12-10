@@ -1,0 +1,171 @@
+import { test, expect, waitForCaptcha } from './fixtures.js';
+
+/**
+ * The low findings of the 10 December 2026 app audit, fixed on 11 December.
+ * Each describe block names its finding; the rules themselves are pinned in
+ * tests/unit/app-findings-2026-12-11.test.ts.
+ *
+ * Nothing here reaches the real project. Every Supabase call is answered by
+ * the stub below, and the signed-in tests put a stub session in the browser's
+ * storage (or sign in through the form against the stub). Playwright does not
+ * intercept cross-origin calls in WebKit, so the stubbed tests run in
+ * Chromium only, as in tests/friends.spec.js.
+ */
+
+const USER_ID = '00000000-0000-4000-8000-0000000000dd';
+const EMAIL = 'stub-findings@example.test';
+
+function fakeSession() {
+  const now = Math.floor(Date.now() / 1000);
+  const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const user = {
+    id: USER_ID, aud: 'authenticated', role: 'authenticated', email: EMAIL,
+    app_metadata: { provider: 'email' }, user_metadata: {}, created_at: new Date().toISOString(),
+  };
+  return {
+    access_token: [b64({ alg: 'HS256', typ: 'JWT' }),
+      b64({ sub: USER_ID, role: 'authenticated', aud: 'authenticated', exp: now + 3600, iat: now }), 'stub-signature'].join('.'),
+    token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: 'stub-refresh-token', user,
+  };
+}
+
+const PROFILE = {
+  id: USER_ID, email: EMAIL, first_name: 'Stub', last_name: 'Findings', onboarding_complete: true,
+  role: 'user', account_type: 'regular', total_xp: 540, current_level: 2, total_coins_earned: 0, total_coins_spent: 0,
+  current_streak: 0, best_streak: 0, last_workout_day: null, badges: [], owned_accessories: [], connected_apps: [],
+  weekly_goal: 3, theme_preference: 'dark', calorie_goal: null,
+  // Current shape, so the one-time avatar migration (a profile write) does not run.
+  avatar_config: { version: 3, class: 'warrior', body: 'male', skin_tone: 'tan', hair: 'short_black' },
+  created_at: '2026-11-01T00:00:00Z',
+};
+
+const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/**
+ * A stand-in for the project. `opts` changes one answer at a time:
+ *   profile       fields over PROFILE
+ *   userDelayMs   how long GET /auth/v1/user takes
+ *   userFails     GET /auth/v1/user fails on the network
+ *   logoutDelayMs how long the sign-out call takes
+ *   profileWrite  status for a profile PATCH (default 204)
+ *   workouts      rows for any GET of /rest/v1/workouts
+ *   rpc           { name: (body) => [status, answer] | answer }
+ * `seen` records what the page sent.
+ */
+async function stubSupabase(page, opts = {}) {
+  const session = fakeSession();
+  const seen = { token: 0, writes: [], profilePatches: [], rpc: [] };
+  await page.route(/\/(rest|auth|functions|storage)\/v1\//, (route) => {
+    const r = route.request();
+    if (r.method() !== 'GET' && r.method() !== 'HEAD') seen.writes.push(`${r.method()} ${new URL(r.url()).pathname}`);
+    return route.fulfill(json([]));
+  });
+  await page.route(/\/auth\/v1\/token/, (route) => { seen.token += 1; return route.fulfill(json(session)); });
+  await page.route(/\/auth\/v1\/logout/, async (route) => {
+    if (opts.logoutDelayMs) await wait(opts.logoutDelayMs);
+    return route.fulfill({ status: 204, body: '' });
+  });
+  await page.route(/\/auth\/v1\/user/, async (route) => {
+    if (opts.userDelayMs) await wait(opts.userDelayMs);
+    if (opts.userFails) return route.abort('failed');
+    return route.fulfill(json(session.user));
+  });
+  await page.route(/\/rest\/v1\/rpc\/record_app_open/, (route) => route.fulfill(json('2026-12-11')));
+  await page.route(/\/rest\/v1\/profiles/, (route) => {
+    const r = route.request();
+    if (r.method() === 'PATCH') {
+      seen.profilePatches.push(r.postDataJSON());
+      const status = opts.profileWrite ?? 204;
+      return route.fulfill(status === 204
+        ? { status, body: '' }
+        : json({ code: '23514', details: null, hint: null, message: 'write refused by the stub' }, status));
+    }
+    return route.fulfill(json({ ...PROFILE, ...opts.profile }));
+  });
+  await page.route(/\/rest\/v1\/workouts/, (route) => route.fulfill(json(opts.workouts ?? [])));
+  for (const [name, answer] of Object.entries(opts.rpc ?? {})) {
+    await page.route(new RegExp(`/rest/v1/rpc/${name}(\\?|$)`), async (route) => {
+      const body = route.request().postDataJSON();
+      seen.rpc.push({ name, body });
+      const out = await answer(body);
+      const [status, payload] = Array.isArray(out) ? out : [200, out];
+      return route.fulfill(json(payload, status));
+    });
+  }
+  return seen;
+}
+
+/** Put the stub session in this browser's storage, as if signed in earlier. */
+async function plantSession(page) {
+  await page.addInitScript((stored) => {
+    const read = Storage.prototype.getItem;
+    Storage.prototype.getItem = function getItem(key) {
+      const own = read.call(this, key);
+      return own === null && /^sb-[a-z0-9]+-auth-token$/.test(String(key)) ? stored : own;
+    };
+  }, JSON.stringify(fakeSession()));
+}
+
+async function signIn(page, seen) {
+  await page.goto('/login');
+  await page.getByRole('textbox', { name: 'Email address' }).fill(EMAIL);
+  await page.getByLabel('Password', { exact: true }).fill('not-a-real-password');
+  await waitForCaptcha(page);
+  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
+  expect(seen.token, 'the sign-in call escaped to the real Supabase project').toBeGreaterThan(0);
+}
+
+const path = (page) => new URL(page.url()).pathname;
+
+test.skip(({ browserName }) => browserName === 'webkit',
+  'Playwright does not intercept cross-origin Supabase calls in WebKit');
+
+// ===================================================== 9. signed-in users on /login
+test.describe('finding 9: a signed-in person is not sent to sign in', () => {
+  test('the splash waits for a slow profile load, then opens the app', async ({ page }) => {
+    await stubSupabase(page, { userDelayMs: 5000 });
+    await plantSession(page);
+    await page.goto('/');
+    // The old splash decided at 2.5 s, while the profile was still loading,
+    // and sent this person to /login.
+    await page.waitForTimeout(3500);
+    expect(path(page)).toBe('/');
+    await page.waitForURL(/\/dashboard$/, { timeout: 15_000 });
+    await expect(page.getByRole('heading', { level: 1, name: /Welcome back/ })).toBeVisible();
+  });
+
+  test('a profile load that fails on the network still opens the app for a stored session', async ({ page }) => {
+    await stubSupabase(page, { userFails: true });
+    await plantSession(page);
+    await page.goto('/');
+    await page.waitForURL(/\/dashboard$/, { timeout: 15_000 });
+    await page.waitForTimeout(1000);
+    expect(path(page)).toBe('/dashboard');
+  });
+
+  test('/login sends a signed-in visitor on to the app', async ({ page }) => {
+    await stubSupabase(page);
+    await plantSession(page);
+    await page.goto('/login');
+    await page.waitForURL(/\/dashboard$/, { timeout: 15_000 });
+  });
+
+  test('signing out from Profile stays on the sign-in form while the sign-out finishes', async ({ page }) => {
+    // The sign-out call takes 6 s, so the session is still stored when /login
+    // opens. Without the signedOut marker, /login would send the person
+    // straight back to the dashboard until the sign-out landed.
+    const seen = await stubSupabase(page, { logoutDelayMs: 6000 });
+    await signIn(page, seen);
+    await page.goto('/profile');
+    await page.getByRole('button', { name: 'Sign Out' }).click();
+    await page.getByRole('button', { name: 'Sign Out' }).last().click();
+    await page.waitForURL(/\/login$/);
+    for (let i = 0; i < 20; i += 1) {
+      await page.waitForTimeout(150);
+      expect(path(page)).toBe('/login');
+    }
+    await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible();
+  });
+});

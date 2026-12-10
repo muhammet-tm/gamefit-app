@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Check, ChevronDown, Eye, EyeOff, Lock, Mail, MailCheck, User } from 'lucide-react';
@@ -17,9 +17,30 @@ const FITNESS_GOALS = ['Lose Weight', 'Build Muscle', 'Improve Endurance', 'Stay
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   // The page a signed-out visitor tried to open (set by RequireSession).
-  const returnTo = safeReturnPath(useLocation().state?.from);
+  const returnTo = safeReturnPath(location.state?.from);
   const { login } = useGameFit();
+
+  // Someone who is already signed in has nothing to do here, so they go on
+  // to the app. Before, a signed-in person who reached /login (the splash
+  // sent them on a slow network) met the form again. Like RequireSession this
+  // reads the stored session, not Auth over the network. The Profile screen's
+  // sign-out says so in the router state: its sign-out is still finishing
+  // when this screen opens, and the session it is removing must not send the
+  // person straight back in.
+  const justSignedOut = location.state?.signedOut === true;
+  useEffect(() => {
+    if (justSignedOut) return undefined;
+    let live = true;
+    supabase.auth.getSession().then(
+      ({ data }) => { if (live && data?.session) navigate(returnTo, { replace: true }); },
+      () => {},
+    );
+    return () => { live = false; };
+    // Once, on arrival: a sign-in on this screen moves on by itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [mode, setMode] = useState('login'); // 'login' | 'signup'
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
