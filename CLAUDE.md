@@ -2391,11 +2391,21 @@ were held for the owner's decision (listed at the end).
   Turnstile widget logs "Blocked a frame with origin challenges.cloudflare.com"
   as a page error on `/login`, `/register` and `/forgot-password`; it is
   Cloudflare's, and local runs (test site key) do not show it.
-- **Known, not fixed.** The app routes (`/dashboard`, `/train`, and the rest)
-  are not behind `ProtectedRoute`, so a visitor who is not signed in sees an
-  empty dashboard instead of the sign-in page. No data leaks (RLS returns
-  nothing), but it is a UX gap; fixing it touches every route and needs the
-  signed-in journeys, which skip without `E2E_EMAIL`.
+- **Signed-out visitors are sent to sign in (fixed 11 December 2026, branch
+  `fix/protected-routes`).** The signed-in screens (`/onboarding`,
+  `/dashboard`, `/train`, `/coach`, `/leaderboard`, `/marketplace`, `/avatar`,
+  `/profile`, `/monthly-summary`, `/avatar-coach`) sit inside the layout route
+  `src/components/RequireSession.jsx`, which redirects to `/login` with the
+  page in router state; `/login` returns there after a password sign-in
+  (`safeReturnPath` in `src/lib/returnPath.js`: same-app paths only, never a
+  sign-in page). Two choices not to undo: the guard reads the stored session
+  (`getSession`), not `getUser`/`getMe`, because `getUser` answers "no user"
+  when the network fails and an offline phone would be signed out; and a
+  deliberate sign-out is not remembered as a return page. `/premium`, the
+  legal pages and `/strava/callback` stay public. The leaderboard-control
+  tests in `tests/friends.spec.js` used to open the page signed out; they now
+  plant a stub session in storage (an `addInitScript` over
+  `Storage.prototype.getItem`), which works in WebKit where routing does not.
 
 Held for the owner (each needs a migration or a product decision): per-user
 row and size limits on `meal_logs`, `coach_feedback`, profile text columns and

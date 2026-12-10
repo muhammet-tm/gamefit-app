@@ -191,16 +191,40 @@ async function openFriendsTab(page, seen) {
 const emailField = (page) => page.getByRole('textbox', { name: "Friend's email address" });
 const sendButton = (page) => page.getByRole('button', { name: 'Send invite' });
 
-// ----------------------------------------------------------------- signed out
-// Both browsers. A signed-out visitor still gets the page shell, which is
-// enough to check the controls. Nothing valid is ever submitted, so no invite
-// call is made, stubbed or not.
+// ------------------------------------------------------- stored session only
+// Both browsers. Since 11 December 2026 the leaderboard needs a session (a
+// signed-out visitor is sent to /login), so these tests put a session in the
+// browser's storage instead of signing in, which WebKit could not stub. The
+// page shell is enough to check the controls. Nothing valid is ever
+// submitted, so no invite call is made, stubbed or not.
 
 test.describe('leaderboard tabs', () => {
-  // The page asks for both boards as it opens. Signed out, the real project
-  // would only answer "not authenticated", but there is no reason to ask it.
   test.beforeEach(async ({ page }) => {
+    // The page asks for both boards as it opens; there is no reason to ask
+    // the real project. (In WebKit these routes do not intercept, and the
+    // project refuses the stub token, as it refused the anonymous calls
+    // before.)
+    const session = fakeSession();
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await page.route(/\/(rest|auth|functions|storage)\/v1\//, (route) => route.fulfill(json([])));
+    await page.route(/\/auth\/v1\/user/, (route) => route.fulfill(json(session.user)));
+    // A finished profile, so the app does not send the stub user to onboarding.
+    await page.route(/\/rest\/v1\/profiles/, (route) => route.fulfill(json({
+      id: USER_ID, email: OWN_EMAIL, first_name: 'Stub', last_name: 'User', onboarding_complete: true,
+      role: 'user', account_type: 'regular', total_xp: 0, current_level: 1, badges: [], owned_accessories: [],
+      connected_apps: [], weekly_goal: 3,
+      avatar_config: { version: 3, class: 'warrior', body: 'male', skin_tone: 'tan', hair: 'short_black' },
+    })));
     await page.route(/\/rest\/v1\/rpc\//, (route) => route.abort('failed'));
+    // Whatever the project's storage key is (sb-<ref>-auth-token), answer it
+    // with the stub session until the client writes one of its own.
+    await page.addInitScript((stored) => {
+      const read = Storage.prototype.getItem;
+      Storage.prototype.getItem = function getItem(key) {
+        const own = read.call(this, key);
+        return own === null && /^sb-[a-z0-9]+-auth-token$/.test(String(key)) ? stored : own;
+      };
+    }, JSON.stringify(session));
   });
 
   test('Global and Friends are a real tablist, and arrow keys move between them', async ({ page }) => {

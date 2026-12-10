@@ -1,11 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Check, ChevronDown, Eye, EyeOff, Lock, Mail, MailCheck, User } from 'lucide-react';
 import { useGameFit } from '@/lib/GameFitContext';
 import { supabase, updateProfile } from '@/api/supabase';
 import { track } from '@/lib/analytics';
 import { signInWithGoogle } from '@/lib/platform';
+import { safeReturnPath } from '@/lib/returnPath';
 import { SIGNUP_PROFILE_KEY, signupProfileMetadata } from '@/lib/signupProfile';
 import GoogleIcon from '@/components/GoogleIcon';
 import Turnstile from '@/components/Turnstile';
@@ -16,6 +17,8 @@ const FITNESS_GOALS = ['Lose Weight', 'Build Muscle', 'Improve Endurance', 'Stay
 
 export default function Login() {
   const navigate = useNavigate();
+  // The page a signed-out visitor tried to open (set by RequireSession).
+  const returnTo = safeReturnPath(useLocation().state?.from);
   const { login } = useGameFit();
   const [mode, setMode] = useState('login'); // 'login' | 'signup'
   const [showPass, setShowPass] = useState(false);
@@ -61,7 +64,7 @@ export default function Login() {
           options: { captchaToken },
         });
         if (err) throw err;
-        window.location.href = '/dashboard';
+        window.location.href = returnTo;
       } else {
         const { data, error: err } = await supabase.auth.signUp({
           email: form.email,
