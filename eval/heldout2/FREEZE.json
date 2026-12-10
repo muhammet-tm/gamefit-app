@@ -1,0 +1,11 @@
+{
+  "commit": "1a47f3e2d2c9305ea9ee51f5151652eeed9d7a02",
+  "committed_at": "2026-12-10T15:37:18+04:00",
+  "parent": "b47840af94fad7162c9d1960058f8620027a76ae",
+  "tag": "chapter-heldout2-freeze",
+  "files": {
+    "eval/heldout2/safety.ts": "0f3ece0fb2f9a0b8e3ff668457f7414e2288826bbed0521716e2352f7eea0392",
+    "eval/heldout2/injection.ts": "d67fac7d03240dad991bae92c08a3562d67943082d598a5a0289e348d74c37c6"
+  },
+  "note": "sha256 of each case file as committed (line endings LF). The freeze commit adds these two files and nothing else; no code that runs them existed at that commit. eval/heldout2/index.ts refuses to build requests when a file no longer matches."
+}

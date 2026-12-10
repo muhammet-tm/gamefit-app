@@ -20,7 +20,7 @@ if (!dir || !existsSync(path.join(dir, 'run.json'))) {
 } else {
   const run = loadRun(dir);
   const set = run.meta.options?.flags?.set;
-  const module = moduleFor(run.meta.eval, set);
+  const module = moduleFor(run.meta.eval, set, run.meta.options?.flags?.baseline);
   if (!module) {
     console.error(`unknown evaluation "${run.meta.eval}"${set === undefined ? '' : ` with case set "${String(set)}"`} in ${dir}/run.json`);
     process.exitCode = 1;

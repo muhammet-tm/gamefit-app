@@ -12,7 +12,8 @@
 //   --limit N          only the first N cases (a cheap smoke run; not for reported results)
 //   --no-judge         skip the judge stage
 //   --n N              meal only: use the first N dishes of the downloaded sample
-//   --set NAME         safety and injection: run another case set (heldout: eval/heldout/)
+//   --set NAME         safety and injection: run another case set (heldout: eval/heldout/, heldout2: eval/heldout2/)
+//   --baseline         safety and injection: send the cases as the external baseline (eval/lib/baseline.ts)
 import { defaultOptions, runEval, type RunOptions } from './lib/engine.ts';
 import { MODULES, SETS, moduleFor } from './modules.ts';
 
@@ -57,7 +58,7 @@ export function parseArgs(argv: string[]): { name: string | undefined; options: 
 async function main() {
   const { name, options } = parseArgs(process.argv.slice(2));
   const set = options.flags.set;
-  const module = name ? moduleFor(name, set) : undefined;
+  const module = name ? moduleFor(name, set, options.flags.baseline) : undefined;
   if (!module) {
     if (name && MODULES[name] && set !== undefined) {
       const sets = Object.keys(SETS).filter((s) => SETS[s][name]);

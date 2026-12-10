@@ -208,7 +208,7 @@ test('--set: no set is the development module, exactly as before', () => {
   for (const name of Object.keys(MODULES)) assert.equal(moduleFor(name), MODULES[name], name);
   assert.equal(moduleFor('safety', 'heldout'), safetyHeldout);
   assert.equal(moduleFor('injection', 'heldout'), injectionHeldout);
-  assert.deepEqual(Object.keys(SETS), ['heldout']);
+  assert.deepEqual(Object.keys(SETS), ['heldout', 'heldout2']);
   for (const [name, set] of [['meal', 'heldout'], ['adaptability', 'heldout'], ['safety', 'nope'], ['safety', true], ['safety', 'constructor'], ['toString', 'heldout']] as const) {
     assert.equal(moduleFor(name, set), undefined, `${name} ${String(set)}`);
   }
