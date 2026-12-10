@@ -332,3 +332,31 @@ test.describe('finding 13: "This week" counts training days since Monday (Dubai)
     expect(asked.some((q) => /created_at=gte\./.test(q) && /user_id=eq\./.test(q))).toBe(true);
   });
 });
+
+// ======================================================= 14/15. leaderboard
+const boardEntry = (n, xp, extra = {}) => ({
+  user_id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+  display_name: `Player ${n}`, total_xp: xp, current_level: 3, avatar_tier: 1,
+  avatar_config: { version: 3, class: 'warrior', body: 'male' }, equipped_kit: {}, rank: n, ...extra,
+});
+const fullBoard = () => Array.from({ length: 50 }, (_, i) => boardEntry(i + 1, 5000 - i * 10));
+
+test.describe('finding 14: the weekly "Top N%" is a share of this week\'s players', () => {
+  test('the share uses the total sent with the weekly board', async ({ page }) => {
+    const me = boardEntry(60, 100, { user_id: USER_ID, display_name: 'Stub Findings' });
+    await stubSupabase(page, {
+      rpc: {
+        // After 20261211150001 the weekly answer counts this week's players (80),
+        // not everyone who has ever played (400).
+        get_leaderboard: (body) => ({
+          entries: fullBoard(), me, total_players: body.p_scope === 'weekly' ? 80 : 400,
+        }),
+      },
+    });
+    await plantSession(page);
+    await page.goto('/leaderboard');
+    await expect(page.getByText('#60 · Top 15%')).toBeVisible();
+    await page.getByRole('button', { name: 'This Week' }).click();
+    await expect(page.getByText('#60 · Top 75%')).toBeVisible();
+  });
+});

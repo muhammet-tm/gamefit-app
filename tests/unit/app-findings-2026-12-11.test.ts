@@ -193,3 +193,16 @@ test('13: the context counts through the week rule, both on load and when a work
   assert.match(loader, /\.eq\('user_id', userId\)/);
   assert.match(loader, /\.gte\('created_at', dubaiWeekStart\(now\)\.toISOString\(\)\)/);
 });
+
+// ======================================================= 14. weekly Top N%
+
+test('14: the weekly "Top N%" divides by the total that came with the weekly answer', () => {
+  const page = source('src/pages/Leaderboard.jsx');
+  // The share uses the answer for the board and period on screen ...
+  assert.match(page, /const topPct = myEntry && fresh && data\.total_players > 0\s*\n\s*\? Math\.max\(1, Math\.round\(\(myEntry\.rank \/ data\.total_players\) \* 100\)\)/);
+  assert.match(page, /total_players: res\?\.total_players \|\| 0,/);
+  // ... and the server now sends the weekly count for the weekly board
+  // (tests/unit/weekly-board-sql.test.mjs runs it).
+  const sql = source('supabase/migrations/20261211150001_weekly_board_total.sql');
+  assert.match(sql, /'total_players', coalesce\(v_total, 0\)/);
+});
