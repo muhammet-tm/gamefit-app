@@ -2458,7 +2458,7 @@ is one connection, so the race fixes are checked by where the lock sits, not
 by reproducing the race. The book chapter's Table 5 reports the dated
 1 December run (81 and 69 cases) and stays true after this lands.
 
-## Phase 28: product items of 11 December 2026 (merged to `main` as `1a7f8bf`, `4566412` and `dc630e6`)
+## Phase 28: product items of 11 December 2026 (merged to `main` as `1a7f8bf`, `4566412`, `dc630e6` and `6c53fae`)
 
 These close the items Phase 27 held for the owner, except the Stripe live
 keys, and the remaining findings of the app audit of 10 December. CI passed
@@ -2545,14 +2545,22 @@ minutes trained (`src/lib/workoutTimer.js`), and below 1 minute it logs
 nothing. The calorie goal is limited to 800 to 8,000 kcal
 (`calorieGoalSchema`), the database's own CHECK.
 
-Held for the owner: migration `20261211150001_weekly_board_total.sql` makes
-`get_leaderboard` return the board's own total, so the weekly "Top N%" stops
-dividing by the all-time count. It was taken off the merged branch (commit
-`b65909d`) and lives on the local branch `feat/weekly-board-total-2026-12-11`,
-which reverts that commit and brings back its 8 PGlite tests. Run the
-read-only check in its header before applying; the expected answers are c1 1,
-c2 `7d548dcbdd00d4a86d412624abf81494`, c3 true, c4
-`{"search_path=public, pg_temp"}`, c5 true, c6 false.
+Migration `20261211150001_weekly_board_total.sql` makes `get_leaderboard`
+return the board's own total, so the weekly "Top N%" divides by this week's
+players instead of the all-time count. It was held off `dc630e6` (commit
+`b65909d`), then applied on 11 December 2026 through merge `6c53fae` after the
+owner approved it. Before the merge, the read-only check in its header
+returned the expected answers on production (c1 1, c2
+`7d548dcbdd00d4a86d412624abf81494`, c3 true, c4
+`{"search_path=public, pg_temp"}`, c5 true, c6 false), and production lacked
+only this migration. Read back afterwards: the version is recorded, the live
+body hashes to `84e3ba8f184600bef9bdf08b013bdb17` (the migration's own body),
+c1 and c3 to c6 are unchanged, and called as the one onboarded account the
+function returns a weekly total of 0 and an all-time total of 1, where the
+weekly total used to be the all-time 1. To call a `SECURITY DEFINER` RPC as a
+user from `npx supabase db query --linked`, set `request.jwt.claims` with
+`set_config(..., true)` in a subquery and make the call depend on it through a
+`lateral` join, so the setting is in place before the call.
 
 Testing lessons: Playwright's `page.clock.install()` also fakes
 `requestAnimationFrame`, which leaves Framer Motion fade-ins at opacity 0 even
@@ -2623,8 +2631,7 @@ From `LAUNCH_CHECKLIST.md` / `docs/STORE_SUBMISSION.md`, in rough order:
    Supabase before going public.
 5. **Billing and builds (Phase 28)**: save the Stripe Customer Portal
    settings in test mode now and in live mode with the live keys; build the
-   native shells only with `npm run build:native`; approve or decline the
-   weekly board migration on `feat/weekly-board-total-2026-12-11`.
+   native shells only with `npm run build:native`.
 
 No new unrequested work is queued — the next session should pick up from
 whichever of the above the user has acted on, or from a fresh instruction.
