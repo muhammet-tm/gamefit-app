@@ -78,14 +78,20 @@ test.describe('release candidate, signed in against a stubbed backend', () => {
     await page.getByRole('radio').first().click();
     await page.getByRole('button', { name: /^NEXT/ }).click();
 
+    // Nothing is chosen until the person chooses (13 December 2026: the
+    // picker used to start at 22). The first arrow press takes the number in
+    // the frame, 25; after that the arrows move as before.
     const age = page.getByRole('spinbutton', { name: 'Age' });
-    await expect(age).toHaveAttribute('aria-valuenow', '22');
+    await expect(age).not.toHaveAttribute('aria-valuenow');
+    await expect(age).toHaveAttribute('aria-valuetext', 'Not chosen');
     await age.focus();
     await page.keyboard.press('ArrowDown');
-    await expect(age).toHaveAttribute('aria-valuenow', '23');
-    await expect(age).toHaveAttribute('aria-valuetext', '23 yrs');
+    await expect(age).toHaveAttribute('aria-valuenow', '25');
+    await page.keyboard.press('ArrowDown');
+    await expect(age).toHaveAttribute('aria-valuenow', '26');
+    await expect(age).toHaveAttribute('aria-valuetext', '26 yrs');
     await page.keyboard.press('PageDown');
-    await expect(age).toHaveAttribute('aria-valuenow', '33');
+    await expect(age).toHaveAttribute('aria-valuenow', '36');
     // The minimum must stay put once scrolling has settled: before the top
     // padding was a snap point, mandatory snapping moved 16 on to 17.
     await page.keyboard.press('Home');

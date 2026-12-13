@@ -53,11 +53,28 @@ function OptionRow({ label, sublabel, Icon, selected, onSelect }) {
 // Page, Home and End keys set the value. Until 30 November 2026 it was a
 // scroll area nothing could focus, so a keyboard could not set an age,
 // weight or height at all (axe: scrollable-region-focusable).
-function ScrollPicker({ value, onChange, min, max, unit, label, step = 1 }) {
+//
+// `value` may be null: nothing chosen yet. Until 13 December 2026 the wizard
+// started age, weight and height at 22, 70 and 170, and NEXT passed all three
+// untouched, so an account that never set them (Google sign-in asks for no
+// age) was saved as a 22-year-old with a BMI of 24.2. The coach's under-18
+// and low-BMI rules read those fields, so neither could ever fire for that
+// person. Now the list rests at `startAt` with nothing chosen, and only the
+// person's own scroll, tap or key press chooses a value.
+function ScrollPicker({ value, onChange, min, max, unit, label, startAt, hintId, step = 1 }) {
   const items = [];
   for (let i = min; i <= max; i += step) items.push(i);
   const listRef = useRef(null);
   const ITEM_H = 64;
+  const chosen = value != null;
+  const resting = chosen ? value : startAt;
+
+  // Scroll events only choose a value once the person has wheeled, touched or
+  // pressed on the list. Positioning the list (on mount, or when the sign-up
+  // age arrives late) fires scroll events too, and before this gate the first
+  // of them would have chosen the resting value without anyone touching it.
+  const armed = useRef(false);
+  const arm = () => { armed.current = true; };
 
   const scrollTo = (val, smooth = true) => {
     const idx = items.indexOf(val);
@@ -66,22 +83,26 @@ function ScrollPicker({ value, onChange, min, max, unit, label, step = 1 }) {
     }
   };
 
-  React.useEffect(() => { scrollTo(value, false); }, []);
-  React.useEffect(() => { scrollTo(value, true); }, [value]);
+  React.useEffect(() => { scrollTo(resting, false); }, []);
+  React.useEffect(() => { if (chosen) scrollTo(value, true); }, [value]);
 
   const handleScroll = () => {
-    if (!listRef.current) return;
+    if (!listRef.current || !armed.current) return;
     const idx = Math.round(listRef.current.scrollTop / ITEM_H);
     const clampedIdx = Math.max(0, Math.min(idx, items.length - 1));
     if (items[clampedIdx] !== value) onChange(items[clampedIdx]);
   };
 
   const handleKey = (e) => {
-    const idx = items.indexOf(value);
+    const idx = items.indexOf(resting);
     const page = Math.max(1, Math.round(10 / step));
+    // With nothing chosen, the first arrow press (or Enter, or Space) chooses
+    // the number in the frame rather than its neighbour: what the person sees
+    // is what they get. Page, Home and End move from it as usual.
+    const pick = chosen ? {} : { ArrowUp: idx, ArrowDown: idx, Enter: idx, ' ': idx };
     const to = {
       ArrowUp: idx - 1, ArrowDown: idx + 1, PageUp: idx - page, PageDown: idx + page,
-      Home: 0, End: items.length - 1,
+      Home: 0, End: items.length - 1, ...pick,
     }[e.key];
     if (to === undefined) return;
     e.preventDefault();
@@ -94,14 +115,20 @@ function ScrollPicker({ value, onChange, min, max, unit, label, step = 1 }) {
 
   return (
     <div className="relative flex flex-col items-center" style={{ width: 240 }}>
-      {/* Center highlight — sits behind the scroll list */}
+      {/* Center highlight — sits behind the scroll list. Dashed and grey until
+          a value is chosen, so the resting number does not read as an answer. */}
       <div className="absolute pointer-events-none rounded-2xl z-10"
-        style={{ top: ITEM_H, height: ITEM_H, left: 0, right: 0, border: '2px solid #F4B044', backgroundColor: 'rgba(244, 176, 68,0.08)' }} />
+        style={{
+          top: ITEM_H, height: ITEM_H, left: 0, right: 0,
+          border: chosen ? '2px solid #F4B044' : '2px dashed #8A8A93',
+          backgroundColor: chosen ? 'rgba(244, 176, 68,0.08)' : 'transparent',
+        }} />
 
       <div ref={listRef} onScroll={handleScroll} onKeyDown={handleKey}
-        tabIndex={0} role="spinbutton" aria-label={label}
-        aria-valuemin={min} aria-valuemax={max} aria-valuenow={value}
-        aria-valuetext={unit ? `${value} ${unit}` : String(value)}
+        onWheel={arm} onTouchStart={arm} onPointerDown={arm}
+        tabIndex={0} role="spinbutton" aria-label={label} aria-describedby={hintId}
+        aria-valuemin={min} aria-valuemax={max} aria-valuenow={chosen ? value : undefined}
+        aria-valuetext={!chosen ? 'Not chosen' : unit ? `${value} ${unit}` : String(value)}
         className="overflow-y-scroll no-scrollbar relative z-0 rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4B044]"
         style={{ height: ITEM_H * 3, width: '100%', scrollSnapType: 'y mandatory' }}>
         {/* Top padding. It is a snap point too: without one, scrollTop 0 (the
@@ -112,7 +139,10 @@ function ScrollPicker({ value, onChange, min, max, unit, label, step = 1 }) {
         {items.map(v => {
           const isSelected = v === value;
           return (
-            <div key={v} onClick={() => { onChange(v); scrollTo(v); }} aria-hidden="true"
+            // Jump here too, for the same reason as the keys: a glide reports
+            // the old position first, and once the list is armed handleScroll
+            // would set the old value back.
+            <div key={v} onClick={() => { onChange(v); scrollTo(v, false); }} aria-hidden="true"
               className="flex items-center justify-center cursor-pointer"
               style={{ height: ITEM_H, scrollSnapAlign: 'start' }}>
               {isSelected ? (
@@ -131,6 +161,16 @@ function ScrollPicker({ value, onChange, min, max, unit, label, step = 1 }) {
         <div style={{ height: ITEM_H }} />
       </div>
     </div>
+  );
+}
+
+// Says why NEXT is greyed out while a picker has nothing chosen. It keeps its
+// height once a value is chosen, so the BMI line below does not jump.
+function PickerHint({ id, chosen }) {
+  return (
+    <p id={id} className="mt-3 min-h-5 font-body text-sm text-center" style={{ color: '#A1A1AA' }}>
+      {chosen ? '' : 'Scroll or tap a number to choose.'}
+    </p>
   );
 }
 
@@ -199,17 +239,21 @@ export default function Onboarding() {
 
   // All profile state
   const [gender, setGender] = useState(null);
-  const [age, setAge] = useState(22);
+  // Age, weight and height start unchosen, and steps 2 to 4 wait for an
+  // answer (canProceed). The coach's under-18 and low-BMI rules read these
+  // three fields, so a value nobody chose is worse than none: see the note on
+  // ScrollPicker above.
+  const [age, setAge] = useState(null);
   // Start from the age given at sign-up. The profile may still be loading
   // when this screen mounts, so adopt it when it arrives, unless the picker
-  // has been moved already. Without this the default of 22 overwrote it.
+  // has been moved already. A Google sign-in gives no age, so it stays null.
   const ageTouched = useRef(false);
   const pickAge = (value) => { ageTouched.current = true; setAge(value); };
   useEffect(() => {
     if (!loading && !ageTouched.current && user.age != null) setAge(user.age);
   }, [loading, user.age]);
-  const [weightKg, setWeightKg] = useState(70);
-  const [heightCm, setHeightCm] = useState(170);
+  const [weightKg, setWeightKg] = useState(null);
+  const [heightCm, setHeightCm] = useState(null);
   const [fitnessGoal, setFitnessGoal] = useState(null);
   const [fitnessLevel, setFitnessLevel] = useState(null);
   const [weeklyGoal, setWeeklyGoal] = useState(null);
@@ -229,6 +273,9 @@ export default function Onboarding() {
   const canProceed = () => {
     if (step === 0) return !!gender;
     if (step === 1) return !!athleteId;
+    if (step === 2) return age != null;
+    if (step === 3) return weightKg != null;
+    if (step === 4) return heightCm != null;
     if (step === 5) return !!fitnessGoal;
     if (step === 6) return !!fitnessLevel;
     if (step === 7) return !!weeklyGoal;
@@ -379,7 +426,9 @@ export default function Onboarding() {
       pose: 'listen',
       content: (
         <div className="w-full flex flex-col items-center">
-          <ScrollPicker value={age} onChange={pickAge} min={16} max={100} unit="yrs" label="Age" />
+          <ScrollPicker value={age} onChange={pickAge} min={16} max={100} startAt={25}
+            unit="yrs" label="Age" hintId="age-hint" />
+          <PickerHint id="age-hint" chosen={age != null} />
         </div>
       ),
     },
@@ -389,7 +438,22 @@ export default function Onboarding() {
       pose: 'point',
       content: (
         <div className="w-full flex flex-col items-center">
-          <ScrollPicker value={weightKg} onChange={setWeightKg} min={30} max={200} unit="kg" label="Weight" />
+          <ScrollPicker value={weightKg} onChange={setWeightKg} min={30} max={200} startAt={70}
+            unit="kg" label="Weight" hintId="weight-hint" />
+          <PickerHint id="weight-hint" chosen={weightKg != null} />
+        </div>
+      ),
+    },
+    // 4 — Height. The BMI line lives here, not on the weight step: it needs
+    // the height, which used to be the preset 170 when the weight step drew it.
+    {
+      mascotText: 'How tall are you?',
+      pose: 'reach',
+      content: (
+        <div className="w-full flex flex-col items-center">
+          <ScrollPicker value={heightCm} onChange={setHeightCm} min={120} max={220} startAt={170}
+            unit="cm" label="Height" hintId="height-hint" />
+          <PickerHint id="height-hint" chosen={heightCm != null} />
           {bmi && (
             <div className="mt-4 px-5 py-3 rounded-2xl w-full" style={{ backgroundColor: '#1E1E21', border: '1px solid #2E2E33' }}>
               <p className="font-body text-sm text-center" style={{ color: '#A1A1AA' }}>
@@ -399,16 +463,6 @@ export default function Onboarding() {
               </p>
             </div>
           )}
-        </div>
-      ),
-    },
-    // 4 — Height
-    {
-      mascotText: 'How tall are you?',
-      pose: 'reach',
-      content: (
-        <div className="w-full flex flex-col items-center">
-          <ScrollPicker value={heightCm} onChange={setHeightCm} min={120} max={220} unit="cm" label="Height" />
         </div>
       ),
     },
