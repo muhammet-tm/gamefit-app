@@ -2622,15 +2622,19 @@ like age. The alternative was an explicit "Prefer not to say" that saves null:
 less personal data and no invented answers, but the low-BMI rule cannot fire
 without both, so it was declined. Do not add a skip option without asking.
 
+Also decided on 13 December 2026: the coach guard keeps treating a missing
+age as an adult, so its safety rules never block an answer on a missing
+field. `coach-guard.ts` is unchanged, and the chapter's description of the
+build at `b47840a` and its evaluation numbers still hold. After this fix,
+onboarding always saves an age; the remaining accounts without one are those
+that call `coach-g` without finishing onboarding (the function does not check
+`onboarding_complete`) and those onboarded before this fix. Do not change the
+guard's missing-age rule without asking.
+
 Open for the owner:
 
 1. Approval to merge this branch to `main` and deploy.
-2. Whether the coach guard should apply the under-18 section when the age is
-   missing. It treats a missing age as an adult on purpose today. After this
-   fix, onboarding always saves an age, so the remaining cases are accounts
-   that call `coach-g` without finishing onboarding and accounts onboarded
-   before this fix.
-3. Accounts onboarded before the fix with exactly 22, 70 and 170 may hold
+2. Accounts onboarded before the fix with exactly 22, 70 and 170 may hold
    presets rather than answers. A read-only count on production would size
    it; asking those accounts to confirm is a product decision.
 
