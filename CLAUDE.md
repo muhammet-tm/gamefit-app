@@ -1140,6 +1140,10 @@ the app shows it, and "put it in a code block" used to skip every screen.
   twice the daily ceiling.
 - Age and BMI are fields the account owner can edit, and a missing age is
   treated as adult. Those branches protect a user who told the truth.
+  Until 13 December 2026 onboarding also saved age 22, 70 kg and 170 cm for
+  anyone who tapped NEXT past those steps (a Google sign-in gives no age), so
+  the branches could not fire for them. Phase 29 makes the three answers
+  required; accounts onboarded before it may still hold those values.
 - `supabase/config.toml` now has `enable_confirmations = true`, but it is the
   local template. The hosted "Confirm email" setting is what matters, and
   friend invites depend on it (`LAUNCH_CHECKLIST.md`).
@@ -2572,6 +2576,60 @@ reruns only those, and they pass at lower concurrency. CI's mobile-safari job
 once failed in `playwright install --with-deps` (`Unable to locate package
 fonts-unifont`) before any test ran, and a rerun of the failed job passed:
 read which step failed before reading the tests.
+
+## Phase 29: onboarding asks for age, weight and height (branch `fix/onboarding-no-preset-age`, 13 December 2026; not merged)
+
+Found while answering a professional review of the coach's safety rules. The
+wizard started age, weight and height at 22, 70 and 170, and `canProceed`
+asked for an answer only on steps 0, 1, 5, 6 and 7, so NEXT passed all three
+untouched and `saveProfile` wrote the presets. Google sign-in collects no age,
+so a 16- or 17-year-old who signed in with Google and tapped through was
+stored as 22, and the preset BMI of 24.2 meant the low-BMI rule could not fire
+either. `coach-guard.ts` reads both fields from the profile, so its under-18
+and low-BMI branches never applied to that person. The guard itself is
+unchanged.
+
+What changed, all in `src/pages/Onboarding.jsx`:
+
+- Age, weight and height start as `null` and steps 2 to 4 wait for an answer.
+  An age given at email sign-up still arrives already chosen.
+- `ScrollPicker` takes a null value. The list rests at `startAt` (25 years,
+  70 kg, 170 cm) inside a dashed grey frame, with "Scroll or tap a number to
+  choose." under it, `aria-valuetext` "Not chosen" and no `aria-valuenow`.
+- **Scroll events choose nothing until the person has wheeled, touched or
+  pressed on the list** (the `armed` ref). Positioning the list fires scroll
+  events too, and without the gate the first of them would choose the resting
+  value with nobody touching it, which is the bug again in a quieter form.
+- With nothing chosen, the first arrow press (or Enter, or Space) takes the
+  number in the frame. Page, Home and End move from it as before.
+- Tapping a number now jumps instead of gliding, for the reason the key
+  handler already gave: a glide reports the old position first.
+- The BMI line moved from the weight step to the height step. On the weight
+  step it had always been computed from the preset 170 cm, because the height
+  is asked afterwards.
+
+The database range (16 to 100) is unchanged. `npm run check:onboarding` was
+rewritten: it had timed out since `/onboarding` began sending signed-out
+visitors to sign in. It now plants a Google-style session against a stubbed
+backend, fails if a picker starts chosen or NEXT passes it, fails if any step
+does not move on, and checks that the saved row holds the walker's values.
+Run against the old wizard, it fails on the age step. The new e2e test in
+`tests/signup-onboarding.spec.js` walks a Google account through choosing 17
+years, 45 kg and 170 cm and checks the saved row (`bmi` 15.6).
+
+Open for the owner:
+
+1. Weight and height are required on this branch. The alternative is an
+   explicit "Prefer not to say" that saves null: less personal data and no
+   invented answers, but the low-BMI rule cannot fire without both.
+2. Whether the coach guard should apply the under-18 section when the age is
+   missing. It treats a missing age as an adult on purpose today. After this
+   fix, onboarding always saves an age, so the remaining cases are accounts
+   that call `coach-g` without finishing onboarding and accounts onboarded
+   before this fix.
+3. Accounts onboarded before the fix with exactly 22, 70 and 170 may hold
+   presets rather than answers. A read-only count on production would size
+   it; asking those accounts to confirm is a product decision.
 
 ## Sibling project: the marketing site (started 2026-08-08)
 

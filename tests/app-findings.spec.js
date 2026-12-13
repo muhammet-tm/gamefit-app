@@ -371,9 +371,13 @@ test.describe('finding 15: an unfinished account is not left off the boards in s
     await next.click();
     await page.getByRole('radiogroup', { name: 'Choose your athlete' }).getByRole('radio').first().click();
     await next.click(); // athlete
-    await next.click(); // age
-    await next.click(); // weight
-    await next.click(); // height
+    // Age, weight and height wait for an answer (13 December 2026); the
+    // first arrow press takes the number in the frame.
+    for (const name of ['Age', 'Weight', 'Height']) {
+      await page.getByRole('spinbutton', { name }).focus();
+      await page.keyboard.press('ArrowDown');
+      await next.click();
+    }
     await page.getByRole('button', { name: /Lose weight and get lean/ }).click();
     await next.click();
     await page.getByRole('button', { name: /I've never worked out/ }).click();
