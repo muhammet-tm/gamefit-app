@@ -2577,7 +2577,7 @@ once failed in `playwright install --with-deps` (`Unable to locate package
 fonts-unifont`) before any test ran, and a rerun of the failed job passed:
 read which step failed before reading the tests.
 
-## Phase 29: onboarding asks for age, weight and height (branch `fix/onboarding-no-preset-age`, 13 December 2026; not merged)
+## Phase 29: onboarding asks for age, weight and height (branch `fix/onboarding-no-preset-age`; merged to `main` as `36632a5` and deployed, 13 December 2026)
 
 Found while answering a professional review of the coach's safety rules. The
 wizard started age, weight and height at 22, 70 and 170, and `canProceed`
@@ -2631,10 +2631,16 @@ that call `coach-g` without finishing onboarding (the function does not check
 `onboarding_complete`) and those onboarded before this fix. Do not change the
 guard's missing-age rule without asking.
 
+Merged with the owner's approval and deployed on 13 December 2026: Vercel
+reported the production deployment of `36632a5` as `success` (GitHub
+deployments API), and the live alias, read with `X-Vercel-Cache: MISS`, served
+an Onboarding chunk of type `application/javascript` containing "Not chosen"
+and "Scroll or tap a number to choose." No Edge Function or migration changed,
+so nothing else needed deploying.
+
 Open for the owner:
 
-1. Approval to merge this branch to `main` and deploy.
-2. Accounts onboarded before the fix with exactly 22, 70 and 170 may hold
+1. Accounts onboarded before the fix with exactly 22, 70 and 170 may hold
    presets rather than answers. A read-only count on production would size
    it; asking those accounts to confirm is a product decision.
 
