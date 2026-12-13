@@ -2617,11 +2617,14 @@ Run against the old wizard, it fails on the age step. The new e2e test in
 `tests/signup-onboarding.spec.js` walks a Google account through choosing 17
 years, 45 kg and 170 cm and checks the saved row (`bmi` 15.6).
 
+Decided by the owner on 13 December 2026: weight and height stay required,
+like age. The alternative was an explicit "Prefer not to say" that saves null:
+less personal data and no invented answers, but the low-BMI rule cannot fire
+without both, so it was declined. Do not add a skip option without asking.
+
 Open for the owner:
 
-1. Weight and height are required on this branch. The alternative is an
-   explicit "Prefer not to say" that saves null: less personal data and no
-   invented answers, but the low-BMI rule cannot fire without both.
+1. Approval to merge this branch to `main` and deploy.
 2. Whether the coach guard should apply the under-18 section when the age is
    missing. It treats a missing age as an adult on purpose today. After this
    fix, onboarding always saves an age, so the remaining cases are accounts
