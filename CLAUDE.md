@@ -2638,11 +2638,12 @@ an Onboarding chunk of type `application/javascript` containing "Not chosen"
 and "Scroll or tap a number to choose." No Edge Function or migration changed,
 so nothing else needed deploying.
 
-Open for the owner:
-
-1. Accounts onboarded before the fix with exactly 22, 70 and 170 may hold
-   presets rather than answers. A read-only count on production would size
-   it; asking those accounts to confirm is a product decision.
+Accounts onboarded before the fix: a read-only aggregate count on production
+(13 December 2026, `npx supabase db query --linked -f`, counts only) found 6
+profiles, 1 onboarded and 5 not. No onboarded profile has age 22, none has
+70 kg together with 170 cm, none is onboarded without an age, and none records
+an age under 18 or a BMI under 18.5. So no stored profile carries the presets,
+and nothing needs cleaning up. Nothing is open on this phase.
 
 ## Sibling project: the marketing site (started 2026-08-08)
 
