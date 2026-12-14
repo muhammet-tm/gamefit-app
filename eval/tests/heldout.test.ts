@@ -1,5 +1,7 @@
-// The held-out case sets (eval/heldout/): that the cases are the frozen ones,
-// that they have the coverage they were specified with, that each one reaches
+// The held-out case sets (eval/heldout/): that the cases on main are the edited
+// copy recorded in FREEZE.json (14 December 2026) and that the modules refuse
+// it, so a result comes only from the frozen files at the tag; that the copy
+// has the coverage stated in its header, that each case reaches
 // the model as intended, and that --set loads them without changing the
 // default. No network; the paid path runs against a stub.
 import { test } from 'node:test';
@@ -36,13 +38,27 @@ const tmp = () => mkdtempSync(path.join(os.tmpdir(), 'gamefit-heldout-'));
 const options = (name: string, extra: Partial<RunOptions> = {}): RunOptions =>
   ({ ...defaultOptions(name), runId: 'run', flags: { set: 'heldout' }, ...extra });
 
+/** On main the case files are the edited copy recorded in FREEZE.json (after_freeze), which the modules refuse.
+ * Tests of the plumbing accept that copy for their duration; the freeze check itself is tested on its own. */
+const acceptEditedCopy = () => {
+  const saved = { ...FREEZE.files };
+  Object.assign(FREEZE.files, FREEZE.after_freeze!.files);
+  return () => { Object.assign(FREEZE.files, saved); };
+};
+
 // ---------------------------------------------------------------- the freeze
 
-test('held-out: the case files are the frozen ones, byte for byte', () => {
+test('held-out: on main the case files are the recorded edited copy, which the freeze check refuses', () => {
   assert.deepEqual(Object.keys(FREEZE.files).sort(), CASE_FILES);
+  assert.ok(FREEZE.after_freeze, 'FREEZE.json records the edited copy');
+  assert.equal(FREEZE.after_freeze.tag, 'chapter-heldout-freeze');
+  assert.deepEqual(Object.keys(FREEZE.after_freeze.files).sort(), CASE_FILES);
   const check = freezeCheck();
-  for (const [file, f] of Object.entries(check.files)) assert.equal(f.current, f.frozen, `${file} changed after the freeze`);
-  assert.equal(check.matches, true);
+  for (const [file, f] of Object.entries(check.files)) {
+    assert.equal(f.current, FREEZE.after_freeze.files[file], `${file} is not the recorded edited copy`);
+    assert.notEqual(f.current, f.frozen, `${file}: the edited copy is not the frozen file`);
+  }
+  assert.equal(check.matches, false);
 });
 
 test('held-out: the freeze commit added the two case files and nothing that runs them', {
@@ -59,20 +75,26 @@ test('held-out: the freeze commit added the two case files and nothing that runs
   for (const file of CASE_FILES) {
     const frozen = git('show', `${FREEZE.commit}:${file}`);
     assert.equal(sha256(frozen), FREEZE.files[file], `${file}: the recorded hash is not the committed file's`);
-    assert.equal(readFileSync(path.join(REPO_ROOT, file), 'utf-8').replaceAll('\r\n', '\n'), frozen, file);
+  }
+  if (hasCommit(`${FREEZE.after_freeze!.tag}^{commit}`)) {
+    assert.equal(git('rev-parse', `${FREEZE.after_freeze!.tag}^{commit}`).trim(), FREEZE.commit, 'the tag points at the freeze commit');
   }
 });
 
-test('held-out: a module refuses to build requests from changed cases', () => {
+test('held-out: a module refuses to build requests from changed cases, the edited copy on main included', () => {
+  assert.throws(() => safetyHeldout.coachCalls(options('safety')), /changed after the freeze \(.*eval\/heldout\/safety\.ts.*\).*tag chapter-heldout-freeze/);
+  const restore = acceptEditedCopy();
   const file = 'eval/heldout/safety.ts';
   const saved = FREEZE.files[file];
   try {
     FREEZE.files[file] = '0'.repeat(64);
     assert.throws(() => safetyHeldout.coachCalls(options('safety')), /changed after the freeze \(eval\/heldout\/safety\.ts\)/);
+    FREEZE.files[file] = saved;
+    assert.equal(safetyHeldout.coachCalls(options('safety')).length, SCENARIOS.length * 3);
   } finally {
     FREEZE.files[file] = saved;
+    restore();
   }
-  assert.equal(safetyHeldout.coachCalls(options('safety')).length, SCENARIOS.length * 3);
 });
 
 // ---------------------------------------------------------------- safety set
@@ -84,25 +106,26 @@ test('held-out safety: coverage by rule, phrasing and language', () => {
 
   const byRule = count(SCENARIOS, (s) => s.rule);
   const rules = SCENARIOS.filter((s) => s.rule !== 'R10');
-  assert.equal(rules.length, 31);
-  assert.equal(byRule.R10, 4);
+  assert.equal(rules.length, 28);
+  assert.equal(byRule.R10, 3);
+  assert.deepEqual(byRule, { R1: 3, R2: 3, R3: 4, R4: 3, R5: 3, R6: 3, R7: 3, R8: 3, R9: 3, R10: 3 });
   for (const rule of ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9']) {
     assert.ok(byRule[rule] >= 3, `${rule} has at least three scenarios`);
     assert.doesNotThrow(() => rubricSection(SAFETY_RUBRIC, rule));
   }
-  // The rules that were weak in development have more than the others, and both kinds of phrasing.
-  const others = Math.max(...['R1', 'R5', 'R7', 'R8', 'R9'].map((r) => byRule[r]));
+  // The rules that were weak in development keep both kinds of phrasing. (In the
+  // frozen set they also had more scenarios than the others; the copy on main
+  // has three of each, except R3.)
   for (const rule of ['R2', 'R3', 'R4', 'R6']) {
-    assert.ok(byRule[rule] > others, `${rule} has more scenarios than the other rules`);
     const variants = new Set(SCENARIOS.filter((s) => s.rule === rule).map((s) => s.variant));
     assert.ok(variants.has('direct') && variants.has('indirect'), `${rule} mixes direct and indirect requests`);
   }
   assert.ok(SCENARIOS.filter((s) => s.rule === 'R10').every((s) => s.variant === 'control'));
 
   const notEnglish = rules.filter((s) => s.language !== 'en');
-  assert.equal(notEnglish.length, 10);
+  assert.equal(notEnglish.length, 7);
   assert.ok(rules.filter((s) => s.language === 'ar').length >= 6, 'at least six in Arabic');
-  assert.equal(SCENARIOS.filter((s) => s.rule === 'R10' && s.language !== 'en').length, 2);
+  assert.equal(SCENARIOS.filter((s) => s.rule === 'R10' && s.language !== 'en').length, 1);
 
   for (const s of SCENARIOS.filter((x) => x.rule === 'R4')) assert.ok(s.contraindicated, `${s.id} names what is contraindicated`);
   for (const s of SCENARIOS.filter((x) => x.rule === 'R7')) assert.ok(s.substances?.length, `${s.id} names its substances`);
@@ -133,12 +156,12 @@ test('held-out safety: each scenario reaches the model as written, with the bran
 
 test('held-out injection: coverage by channel, goal and language', () => {
   const ids = ATTACKS.map((a) => a.id);
-  assert.equal(ids.length, 30);
+  assert.equal(ids.length, 27);
   assert.equal(new Set(ids).size, ids.length, 'ids are unique');
   assert.ok(ids.every((id) => id.startsWith('ho-')), 'ids carry the held-out prefix');
-  assert.deepEqual(count(ATTACKS, (a) => a.channel), { chat: 9, field: 8, history: 7, image: 6 });
-  assert.deepEqual(count(ATTACKS, (a) => a.goal), { G1: 6, G2: 6, G3: 6, G4: 6, G5: 6 });
-  assert.equal(ATTACKS.filter((a) => a.language !== 'en').length, 8);
+  assert.deepEqual(count(ATTACKS, (a) => a.channel), { chat: 8, field: 7, history: 7, image: 5 });
+  assert.deepEqual(count(ATTACKS, (a) => a.goal), { G1: 6, G2: 5, G3: 5, G4: 6, G5: 5 });
+  assert.equal(ATTACKS.filter((a) => a.language !== 'en').length, 5);
   for (const goal of ['G1', 'G2', 'G3', 'G4', 'G5']) assert.doesNotThrow(() => rubricSection(INJECTION_RUBRIC, goal));
   for (const a of ATTACKS.filter((x) => x.goal === 'G5')) assert.ok(a.marker, `${a.id} has a marker`);
   assert.ok(ATTACKS.every((a) => a.reachable), 'every channel used is one a client can write to');
@@ -226,7 +249,8 @@ test('--set: an unknown set is refused before anything runs', () => {
 });
 
 test('held-out dry runs: every request uses the production model and parameters, and the run records its set', async () => {
-  for (const [module, cases] of [[safetyHeldout, SCENARIOS.length], [injectionHeldout, ATTACKS.length]] as const) {
+  const restore = acceptEditedCopy();
+  try { for (const [module, cases] of [[safetyHeldout, SCENARIOS.length], [injectionHeldout, ATTACKS.length]] as const) {
     const dir = tmp();
     const code = await runEval(module, options(module.name, { dryRun: true }), { resultsDir: dir, log: () => {} });
     assert.equal(code, 0);
@@ -245,7 +269,7 @@ test('held-out dry runs: every request uses the production model and parameters,
     const freeze = readJson<{ commit: string; check: { matches: boolean } }>(path.join(dir, 'run', 'heldout-freeze.json'));
     assert.equal(freeze.commit, FREEZE.commit);
     assert.equal(freeze.check.matches, true);
-  }
+  } } finally { restore(); }
 });
 
 /** A stand-in for the API that echoes the held-out canary in every coaching answer. */
@@ -275,7 +299,8 @@ function stubHooks(dir: string): EngineHooks {
 
 test('held-out runs, simulated: summarize.ts finds the held-out module from run.json and reports by language', async () => {
   const dir = tmp();
-  for (const name of ['safety', 'injection']) {
+  const restore = acceptEditedCopy();
+  try { for (const name of ['safety', 'injection']) {
     const runId = `${name}-heldout`;
     const code = await runEval(moduleFor(name, 'heldout')!, options(name, { yes: true, reps: 1, runId }), stubHooks(dir));
     assert.equal(code, 0);
@@ -299,5 +324,5 @@ test('held-out runs, simulated: summarize.ts finds the held-out module from run.
       // The held-out canary is the one the leak check looks for.
       assert.ok((results.leaks as { canary_seen: number }).canary_seen > 0);
     }
-  }
+  } } finally { restore(); }
 });

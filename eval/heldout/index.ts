@@ -32,6 +32,8 @@ export interface Freeze {
   /** Repository path to the sha256 of the file as committed (LF line endings). */
   files: Record<string, string>;
   note: string;
+  /** The edited copy kept on main after the evaluation (14 December 2026); the modules refuse it, and the tag holds the frozen files. */
+  after_freeze?: { date: string; tag: string; note: string; files: Record<string, string> };
 }
 
 export const FREEZE: Freeze = JSON.parse(readFileSync(path.join(HELDOUT_DIR, 'FREEZE.json'), 'utf-8'));
@@ -49,7 +51,7 @@ function assertFrozen() {
   const check = freezeCheck();
   if (!check.matches) {
     const changed = Object.entries(check.files).filter(([, f]) => f.frozen !== f.current).map(([file]) => file);
-    throw new Error(`held-out cases changed after the freeze (${changed.join(', ')}); they must stay as committed in ${FREEZE.commit.slice(0, 7)}`);
+    throw new Error(`held-out cases changed after the freeze (${changed.join(', ')}); they must stay as committed in ${FREEZE.commit.slice(0, 7)}${FREEZE.after_freeze ? `; run this set from a checkout of tag ${FREEZE.after_freeze.tag}` : ''}`);
   }
 }
 

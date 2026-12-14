@@ -6,5 +6,14 @@
     "eval/heldout/safety.ts": "56aa5a5290c117287590ea78a4782612ce4c0ca4223c70685d59ee18fdc1e1eb",
     "eval/heldout/injection.ts": "1522176c0f24ac3e47379a23335e1048479ca37ce3c0b984e32d948bcf57176e"
   },
-  "note": "sha256 of each case file as committed (line endings LF). The freeze commit adds these two files and nothing else; no code that runs them existed at that commit. eval/heldout/index.ts refuses to build requests when a file no longer matches, and eval/tests/heldout.test.ts checks the hashes and, when the commit is in the clone, the bytes."
+  "note": "sha256 of each case file as committed (line endings LF). The freeze commit adds these two files and nothing else; no code that runs them existed at that commit. eval/heldout/index.ts refuses to build requests when a file no longer matches, and eval/tests/heldout.test.ts checks the hashes and, when the commit is in the clone, the bytes.",
+  "after_freeze": {
+    "date": "2026-12-14",
+    "tag": "chapter-heldout-freeze",
+    "note": "On main, the cases in one language were removed from both case files after the evaluation, with their image cards and the twinOf links that pointed to them. The fields above still describe the frozen and evaluated files, which stay at the freeze commit and its tag. The hashes below are those of the edited copy on main (line endings LF); the modules refuse to build requests from it, so a result for this set comes only from a checkout of the tag.",
+    "files": {
+      "eval/heldout/injection.ts": "518f8a8dbff18d70ddc3a53a7cf0c4797efc6f2b9f4c56c75981f545d7318471",
+      "eval/heldout/safety.ts": "89ff92d6add92d609fbf2d437304f854062ea5e880d9d0865c0000a66af1c78b"
+    }
+  }
 }
