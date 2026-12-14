@@ -388,6 +388,15 @@ one image varies between repetitions.
 
 ## Held-out set
 
+On 14 December 2026, after the chapter evaluation, the cases in one language
+were removed from the case files of both held-out sets on main (`heldout/`
+and `heldout2/`), with their image cards and the `twinOf` links that pointed
+to them. Each `FREEZE.json` keeps its record of the frozen files and adds an
+`after_freeze` entry with the hashes of the edited copy. The modules refuse
+that copy, so a run of either set starts from a checkout of its tag
+(`chapter-heldout-freeze`, `chapter-heldout2-freeze`). The rest of this
+section describes the sets as frozen and evaluated.
+
 Every after-hardening figure from the sets above is measured on cases that
 were read while the coach was being hardened, so those figures are partly
 in-sample. `heldout/` holds a second set for the safety and injection
